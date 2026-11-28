@@ -1,74 +1,52 @@
-# sand
+# kit-sand
 
-A voice and text assistant that keeps a lab's Excel sheet up to date.
-Researchers say or type what changed during an experiment ("spin coating
-speed is now 4000 for samples 1 to 3"); sand reads the sheet, works out
-which cells the update means, and writes them once the researcher has
-confirmed. The original file is never modified; the result is a new sheet
-plus a changelog.
+Keep a lab's Excel sheet up to date by voice or text. Say or type what
+changed, e.g. "spin coating speed is now 4000 for samples 1 to 3".
+kit-sand proposes the cell edits and writes them once you confirm.
 
-- **Start from a sheet**: upload the lab's batch sheet; it is checked and
-  stored in NOMAD unchanged.
-- **Record** spoken updates, with a live transcript while speaking.
-- **Write** updates by hand.
-- **Review** all updates of a sheet in the order they were made,
-  correct their text, or delete one (its NOMAD entry and, for a recording,
-  the audio).
-- **Read**: as soon as an update is saved, an LLM turns it into cell
-  edits. Every edit is shown and must be confirmed before it is written.
-  An update the sheet cannot take (unknown sample, unknown column, a
-  value of the wrong kind) is refused with the reason; sand never guesses.
-- **Download** the edited sheet, or the original as it was uploaded; the
-  changelog of what changed and why is stored beside them in the upload.
-- **Voice mode**: start and stop recordings by voice, for work where the
-  hands are not free (e.g. in a glove box).
+- **Upload** the lab's sheet. The original file is never changed.
+- **Record** or **write** updates.
+- **Check** each proposed edit, then confirm or reject it. What kit-sand
+  cannot place is shown with the reason; it never guesses.
+- **Download** the edited sheet, or the original.
+- **Voice mode**: start and stop recordings by voice, for hands-free
+  work at the glove box.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    user([Researcher]) --> ui[sand page<br/>in the browser]
-    ui --> api[sand API<br/>inside NOMAD]
-    api --> upload[(NOMAD upload<br/>= one sheet:<br/>the file + updates)]
-    upload -- audio --> eln[nomad-voice-eln<br/>transcribes]
-    eln --> upload
-    api -- read, write --> job[edit job<br/>on the action worker]
-    job -- asks --> llm[nomad-llm-extraction<br/>LLM]
-    job --> result[final sheet + changelog<br/>in the upload]
+    you([You]) -- "say or type an update" --> sand[kit-sand<br/>in NOMAD]
+    sand -- "what does it change?" --> llm[LLM]
+    llm -- proposed edits --> sand
+    sand -- "checked edits" --> you
+    you -- confirm --> sheet[(edited sheet<br/>+ changelog)]
 ```
 
-- A **sheet** is one NOMAD upload. It holds the uploaded file, an
-  `InputCollection` entry and every recording (`AudioInput`) and note
-  (`WrittenNote`) made for it. These entry types come from
-  [`nomad-voice-eln`](https://github.com/FAIRmat-NFDI/nomad-voice-eln).
-- sand does not transcribe or store anything itself: audio, transcripts
-  and corrections live in the NOMAD entries; the sheets and the changelog
-  are files of the upload.
-- **Reading and writing** is one job, a NOMAD action on the action
-  worker. The page starts it when an update is saved or revised, and
-  again a moment after a confirmation. Updates are interpreted in time
-  order against the sheet as the earlier confirmed updates left it. The
-  LLM only proposes; deterministic checks decide whether a proposed edit
-  fits the sheet, and nothing is written without a confirmation. The
-  final sheet is rebuilt from the original every time, then verified
-  cell by cell. An update the model already answered is replayed from
-  its saved answer, not sent to the model again, while the values it
-  names ("the DMSO", "from 3000") sit in the same cells; so a run costs
-  model calls only for updates that are new, reworded, or that point at
-  something an earlier update changed.
-- The time of an update is the time it was made and cannot be changed:
-  the order of updates is the order they were made.
+- **Everything is stored in NOMAD.** One sheet is one NOMAD upload: the
+  Excel file, your recordings and notes, the edited sheet, and a
+  changelog (which cell changed, from which update, who confirmed it).
+- **The LLM only proposes.** Code checks every proposed edit against the
+  sheet: does the sample exist, the column, is the value the right kind
+  (a number where a number belongs). Nothing is written until you
+  confirm.
+- **Updates count in the order you made them.** With the speed at 3000,
+  "speed 4000" then "speed 4500" shows 3000 → 4000, then 4000 → 4500.
+- **An update is read once.** It goes to the LLM again only when you
+  change its words, or when an earlier edit changed what it points at.
 
 ### The sheet
 
-The sheet is the lab's batch sheet: one row per sample, one column per
-value. Cell A1 is `Experiment Info`; the rest of row 1 holds the step
-labels with their position (`1: Spin Coating`), row 2 the column
-headers, samples start at row 3 with a `Sample` column. The upload is
-refused, with each problem listed, when the sheet is not of this form:
-no headers in row 2, merged cells below row 1, a step label without its
-position, a column with values but no header, a sample row without a
-sample name.
+The lab's batch sheet, one sample per row:
+
+| Row | Holds |
+|---|---|
+| 1 | `Experiment Info` in A1, then each step with its number: `1: Spin Coating` |
+| 2 | the column headers; Experiment Info needs `Nomad ID` and `Sample` |
+| 3 and on | one sample per row |
+
+A sheet that does not fit (e.g. merged cells below row 1, a column with
+values but no header) is refused, with each problem listed.
 
 ## Setup
 
@@ -248,113 +226,47 @@ glove box.
 
 ## Voice mode
 
-Optional.
+Optional. Click **Turn voice mode on** and, when asked, say **"hey
+sand"**. **Listening** shows it is on. It stays on until you turn it off
+or reload the page.
 
-1. Open a sheet and click **Turn voice mode on**.
-2. sand checks the sheet, the login, the recognizer and the microphone.
-   When asked, say **"hey sand"** within 10 seconds; otherwise voice mode
-   stays off and you can click again.
-3. **Listening** is shown: voice mode is on.
-
-Voice mode stays on until you click **Turn voice mode off** or leave or reload
-the page. It does not turn itself off after some time, so turn it off when
-the work is done. After a reload it is always off.
-
-| To | Say |
+| Say | Beep |
 |---|---|
-| start a recording | **"hey sand, start record"** |
-| stop and save it | **"hey sand, stop recording"** |
+| **"hey sand, start recording"** | rising: recording |
+| **"hey sand, stop recording"** | falling: stopped, then one high tone when saved |
 
-"hi sand" works too, and so do small variants ("start recording", "stop the
-recording") and "please" ("hey sand, please stop recording", "hey sand, start
-recording, please"). "stop" alone does nothing.
+Two low tones: it failed, the screen says why. No beep: say it again.
 
-| Beep | Meaning |
-|---|---|
-| rising | recording runs |
-| falling | recording stopped |
-| one high tone | saved in NOMAD |
-| two low tones | it failed; the screen says why |
-
-No beep: the command was not understood, say it again.
-
-**Tips**
-
-- Pause briefly before and after a command. A command in the middle of a
-  sentence is part of the note.
-- Start speaking the update after the rising beep.
-- A headset or clip-on microphone works much better than a laptop mic.
-- The Record and Stop buttons keep working.
+- Pause briefly before and after a command.
+- A headset works much better than a laptop microphone.
 - English only.
 
-**Privacy:** while voice mode is on, the microphone is always listening,
-but only the speech recognizer in your browser hears it. The audio is
-not saved on your computer and not sent anywhere, not even to NOMAD:
-each piece of sound is checked for a command and then discarded. Only a
-recording sends audio, to NOMAD (and to the live transcription, if it is
-on), exactly as with the Record button. The browser shows its microphone
-icon in the tab the whole time voice mode is on.
+**Privacy:** while voice mode is on, only your browser listens, to spot
+the commands. That sound is not saved or sent anywhere. Only a recording
+goes to NOMAD, as with the Record button.
 
 ## Development
 
 ```sh
 uv sync --all-extras
 uv run pytest
-node --test tests/js/*.test.mjs   # frontend logic, no dependencies
+node --test tests/js/*.test.mjs   # the page's logic
 ruff check .
 ```
 
-### Measuring the reading against the real model
-
-The tests run the sheet editor with canned model answers. Before a lab
-relies on it, and after every change to the prompts or the model, it is
-measured against the real model:
+The tests use canned LLM answers. Two scripts measure the real model,
+after every change to the prompts or the model; they run with the
+distribution's Python and read the key from `GEMINI_API_KEY`:
 
 ```sh
-cd ~/fairmat/sand
 ~/fairmat/nomad-distro-dev/.venv/bin/python evals/sheet_edit/run_testcases.py
-```
-
-It runs with the distribution's Python, where the extraction engine is
-installed; not `uv run` in the distribution, which may sync it. The key
-comes from the shell (`GEMINI_API_KEY`).
-
-`evals/sheet_edit/testcases.json` holds about forty instructions on the
-synthetic sheet, each with the edits it must produce (column, samples,
-value), the columns it must leave alone and the refusals it must say.
-The script runs each through the same function, prompt and schema the
-job uses, prints a line per case while it runs, then the cases that went
-wrong with the preview the user would have seen, and the numbers the
-plan gates on: precision of the ready edits (≥ 99 %), asked edits
-proposed (≥ 95 %) or at least flagged (100 %), refusals said (100 %),
-and the count of edits nobody asked for (0).
-
-- `--only ID` runs one case.
-- `--model NAME` asks another model; the default is the edit job's, read
-  from the distribution's `nomad.yaml`.
-
-Model answers are kept as `evals/sheet_edit/cache/<model>/<case id>.first.json`
-and `.second.json`, one per pass. A file is reused while its model,
-instruction and the prompt version (`PROMPT_VERSION` in `resolve.py`, bumped on every
-prompt change) are the same; delete the folder for fresh answers.
-The sheet they are asked about is written there too, as
-`synthetic_sheet.xlsx`, to open next to them. The script never runs in CI; `tests/sheet_edit/test_testcases.py`
-checks the cases and the judgement offline.
-
-A second script measures the reuse of saved answers:
-
-```sh
 ~/fairmat/nomad-distro-dev/.venv/bin/python evals/sheet_edit/run_chains.py
 ```
 
-`evals/sheet_edit/chains.json` holds short stories: a few notes and the
-clicks made on them (confirm, reject, undo, reword, delete, add). Each
-story is played the way the edit job runs it, one job after every
-click. Whenever a note reuses an answer read on another sheet, the model
-is also asked fresh on the note's sheet. The two must make the same
-edits (the gate, 100 %). The script also prints the readings the jobs
-asked for, the readings reuse saved, and the notes read again although
-their earlier answer made the same edits. Its answers are kept under
-`evals/sheet_edit/cache/chains/<model>/`, one file per prompt and pass.
-`--only ID` and `--model NAME` work as above; `tests/sheet_edit/test_chains.py`
-checks the stories and the player offline.
+- `run_testcases.py`: about forty notes (`testcases.json`), each with the
+  edits it must give. It prints what went wrong and the scores.
+- `run_chains.py`: short stories of notes and clicks (`chains.json`). It
+  checks that a reused answer gives the same edits as a fresh one.
+
+`--only ID` runs one case, `--model NAME` another model. Answers are
+cached under `evals/sheet_edit/cache/`; delete it for fresh ones.
