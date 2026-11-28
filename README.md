@@ -158,36 +158,6 @@ code, restart `poe start` and `poe cpuworker`.
 > (`/gui/v2/`). The classic GUI removes the new GUI's login. This may be
 > a bug.
 
-## Using it
-
-1. **Upload the sheet**: drop the `.xlsx` on the header (or **Choose a
-   file**), give it a name, upload. A refused sheet lists its problems;
-   fix the file and upload again. **Other sheets** opens one uploaded
-   earlier; the pencil next to the name renames it.
-2. **Record** or **write** updates: one change at a time, with the step,
-   the value and the samples ("step 2 spin coating, rotation speed 4000
-   for samples 1 to 3"). They appear on the right in the order they were
-   made. A transcript can be corrected there.
-3. Each update is **read** as soon as it is saved, against the sheet the
-   updates above it leave. Under it: the edits it proposes (old → new,
-   the samples), and in red what it could not place ("ambiguous",
-   "disputed", "not found", "not applied", each with why). Nothing
-   unclear is ever written. **Edits only** hides everything else.
-4. **Decide**: every proposed edit is ticked. **Untick** a wrong one and
-   say why; then **Recompute** reads the updates below it again without
-   it. **Confirm all** writes the ticked edits into a copy of the sheet;
-   those updates are then locked. **Reset all** takes every decision
-   back and the sheet back to the original; the updates' words stay.
-   **Read again** appears when a reading failed (e.g. the LLM could not
-   be reached).
-5. **Download** the edited sheet, or the original. The overview shows
-   the sheet's steps, what varies between samples, and the cells the
-   edits changed; the changelog in the upload lists every cell written,
-   the update it came from and who confirmed it.
-
-**Lab view** shows one step at a time with the recorder, for work at the
-glove box.
-
 ## Voice mode
 
 Optional. Click **Turn voice mode on** and, when asked, say **"hey
@@ -208,29 +178,3 @@ Two low tones: it failed, the screen says why. No beep: say it again.
 **Privacy:** while voice mode is on, only your browser listens, to spot
 the commands. That sound is not saved or sent anywhere. Only a recording
 goes to NOMAD, as with the Record button.
-
-## Development
-
-```sh
-uv sync --all-extras
-uv run pytest
-node --test tests/js/*.test.mjs   # the page's logic
-ruff check .
-```
-
-The tests use canned LLM answers. Two scripts measure the real model,
-after every change to the prompts or the model; they run with the
-distribution's Python and read the key from `GEMINI_API_KEY`:
-
-```sh
-~/fairmat/nomad-distro-dev/.venv/bin/python evals/sheet_edit/run_testcases.py
-~/fairmat/nomad-distro-dev/.venv/bin/python evals/sheet_edit/run_chains.py
-```
-
-- `run_testcases.py`: about forty notes (`testcases.json`), each with the
-  edits it must give. It prints what went wrong and the scores.
-- `run_chains.py`: short stories of notes and clicks (`chains.json`). It
-  checks that a reused answer gives the same edits as a fresh one.
-
-`--only ID` runs one case, `--model NAME` another model. Answers are
-cached under `evals/sheet_edit/cache/`; delete it for fresh ones.
