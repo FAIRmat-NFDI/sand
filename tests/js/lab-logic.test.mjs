@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { labNotes, labPages, notesOfStep, pageIndex, rowLayout } from "../../src/sand/apis/static/lab-logic.js";
+import { gotText, labNotes, labPages, notesOfStep, pageIndex, rowLayout } from "../../src/sand/apis/static/lab-logic.js";
 
 const ALL = [3, 4, 5];
 
@@ -141,4 +141,16 @@ test("a step's history is the notes recorded while it was shown, whatever they s
   ];
   assert.deepEqual(notesOfStep(items, "2: Spin Coating").map((i) => i.entry_id), ["a"]);
   assert.deepEqual(notesOfStep(items, "Experiment Info"), []);
+});
+
+test("the notes that got their text since the load before", () => {
+  const items = [
+    { entry_id: "a", label: "2: Spin Coating", text: "said before" },
+    { entry_id: "b", label: "3: Annealing", text: "new text" },
+    { entry_id: "c", label: "2: Spin Coating", text: "" },
+  ];
+  const got = gotText(items, new Set(["a"]));
+  assert.deepEqual(got.map((i) => i.entry_id), ["b"]);
+  // another step's note: nothing new in the shown step
+  assert.deepEqual(notesOfStep(got, "2: Spin Coating"), []);
 });

@@ -7,7 +7,7 @@
 
 import { selectedExperiment } from "./experiments.js";
 import { addInputsListener } from "./inputs.js";
-import { labNotes, labPages, notesOfStep, pageIndex, rowLayout } from "./lab-logic.js";
+import { gotText, labNotes, labPages, notesOfStep, pageIndex, rowLayout } from "./lab-logic.js";
 import { clearLiveTranscript } from "./live-transcript.js";
 
 const enterBtn = document.getElementById("lab-btn");
@@ -27,7 +27,7 @@ const liveEl = document.getElementById("live-transcript");
 let pages = [];
 let index = 0;
 let shownSheet = null; // entry id of the sheet the pages are of
-let transcribed = 0; // notes with their text, at the last load
+let withText = new Set(); // ids of the notes with their text, at the last load
 let inputs = []; // the sheet's notes, at the last load
 
 function el(tag, className, text) {
@@ -94,13 +94,14 @@ function renderNotes() {
 }
 
 // A note that got its text is no longer the big live text: it would be
-// shown twice.
+// shown twice. Only a note of the shown step counts: another step's is
+// not in this history.
 function showNotes(experiment, items) {
   inputs = items;
   renderNotes();
-  const now = items.filter((item) => item.text).length;
-  if (now > transcribed && document.body.classList.contains("lab-mode")) clearLiveTranscript();
-  transcribed = now;
+  const got = notesOfStep(gotText(items, withText), pages[index]?.label || "");
+  withText = new Set(items.filter((item) => item.text).map((item) => item.entry_id));
+  if (got.length && document.body.classList.contains("lab-mode")) clearLiveTranscript();
 }
 
 function render() {
@@ -136,7 +137,10 @@ export function labStepLabel() {
 }
 
 function go(delta) {
+  const before = index;
   index = Math.min(Math.max(index + delta, 0), pages.length - 1);
+  // what a stopped recording left is of the step before
+  if (index !== before) clearLiveTranscript();
   render();
 }
 
