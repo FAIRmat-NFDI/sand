@@ -158,21 +158,6 @@ code, restart `poe start` and `poe cpuworker`.
 > (`/gui/v2/`). The classic GUI removes the new GUI's login. This may be
 > a bug.
 
-### In a NOMAD Oasis
-
-The same, in your Oasis distribution (e.g. one made from
-[`nomad-distro-template`](https://github.com/FAIRmat-NFDI/nomad-distro-template)):
-
-- add sand, `nomad-voice-eln`, `nomad-llm-extraction` (with the branch
-  above) and `nomad-gui` to the distribution's plugins, as git
-  dependencies;
-- the same `include` and `options` in its `nomad.yaml`, with
-  `nomad_base_url` set to the Oasis' API, e.g.
-  `https://your-oasis.example/nomad-oasis/api/v1`;
-- the keys in the environment of the **CPU action worker** (LLM, Groq)
-  and of the **app** (Deepgram), e.g. in `docker-compose.yaml`; make sure
-  the CPU action worker runs.
-
 ### When something does not work
 
 | You see | Check |
