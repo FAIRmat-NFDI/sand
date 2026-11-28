@@ -149,13 +149,8 @@ code, restart `poe start` and `poe cpuworker`.
 
 ### 4. Open sand
 
-1. Log in to the new GUI: `http://localhost:8000/nomad-oasis/gui/v2/`.
-   This sets the login cookie sand uses. Keep that tab open: it renews
-   the login. (The classic GUI on port 3000 removes that cookie.)
-2. Open sand: in the GUI, *Dashboards* → **SAND**, or directly
-   `http://localhost:8000/nomad-oasis/dashboards/sand/` (with the
-   trailing slash). It opens in its own tab.
-3. Upload a sheet (see [Using it](#using-it)).
+1. Log in at `http://localhost:8000/nomad-oasis/gui/v2/` and keep the tab open.
+2. Open `http://localhost:8000/nomad-oasis/dashboards/sand/`.
 
 > [!NOTE]
 > Does the sand page often ask you to log in to NOMAD? Close every tab
