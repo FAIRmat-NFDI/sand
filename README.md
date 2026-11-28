@@ -157,6 +157,12 @@ code, restart `poe start` and `poe cpuworker`.
    trailing slash). It opens in its own tab.
 3. Upload a sheet (see [Using it](#using-it)).
 
+> [!NOTE]
+> Does the sand page often ask you to log in to NOMAD? Close every tab
+> of the classic NOMAD GUI (v1, e.g. port 3000) and use only the new one
+> (`/gui/v2/`). The classic GUI removes the new GUI's login. This may be
+> a bug.
+
 ### In a NOMAD Oasis
 
 The same, in your Oasis distribution (e.g. one made from
@@ -177,7 +183,7 @@ The same, in your Oasis distribution (e.g. one made from
 | You see | Check |
 |---|---|
 | no SAND under *Dashboards*, or 404 at `/dashboards/sand/` | `sand.apis:sand_api` in `include`; NOMAD restarted; the trailing slash |
-| sand asks you to log in although you are | log in at `/gui/v2/` in the same browser, not the classic GUI |
+| sand asks you to log in although you are, or often | log in at `/gui/v2/` in the same browser; close every classic GUI (v1) tab |
 | an update stays "Reading..." or "Waiting to be read" | the CPU worker runs (`poe cpuworker`), and has the LLM key; the Temporal UI at `http://localhost:8080` shows a failed job and why |
 | a recording is never transcribed | `GROQ_API_KEY` on the worker; `nomad_voice_eln...transcribe_action_entry_point` in `include` |
 | no live transcript while recording | `DEEPGRAM_API_KEY` where `poe start` runs; it is optional |
