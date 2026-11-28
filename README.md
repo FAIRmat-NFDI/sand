@@ -5,7 +5,6 @@ text. Say or type what changed, e.g. "spin coating speed is now 4000 for
 samples 1 to 3".
 kit-sand proposes the cell edits and writes them once you confirm.
 
-- **Upload** the batch sheet. The original file is never changed.
 - **Record** or **write** updates.
 - **Check** each proposed edit, then confirm or reject it. What kit-sand
   cannot place is shown with the reason; it never guesses.
