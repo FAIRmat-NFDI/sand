@@ -6,8 +6,7 @@ samples 1 to 3".
 kit-sand proposes the cell edits and writes them once you confirm.
 
 - **Record** or **write** updates.
-- **Check** each proposed edit, then confirm or reject it. What kit-sand
-  cannot place is shown with the reason; it never guesses.
+- **Check** each proposed edit, then confirm or reject it.
 - **Download** the edited sheet, or the original.
 - **Voice mode**: start and stop recordings by voice, for hands-free
   work at the glove box.
@@ -32,23 +31,11 @@ flowchart LR
   confirm.
 - **Updates count in the order you made them.** With the speed at 3000,
   "speed 4000" then "speed 4500" shows 3000 → 4000, then 4000 → 4500.
-- **An update is read once.** It goes to the LLM again only when you
-  change its words, or when an earlier edit changed what it points at.
 
 ### The sheet
 
-Not any Excel file: the lab's perovskite solar cell batch sheet, in its
-fixed layout. Experiment Info first, then the process steps in order
-(cleaning, spin coating, evaporation, ...), one sample per row:
-
-| Row | Holds |
-|---|---|
-| 1 | `Experiment Info` in A1, then each step with its number: `1: Spin Coating` |
-| 2 | the column headers; Experiment Info needs `Nomad ID` and `Sample` |
-| 3 and on | one sample per row |
-
-A sheet that does not fit (e.g. merged cells below row 1, a column with
-values but no header) is refused, with each problem listed.
+The sheet is the lab's perovskite solar cell batch sheet, in this
+format: [example sheet](examples/example_batch_sheet.xlsx).
 
 ## Setup
 
