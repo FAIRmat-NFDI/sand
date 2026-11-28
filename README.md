@@ -1,10 +1,11 @@
 # kit-sand
 
-Keep a lab's Excel sheet up to date by voice or text. Say or type what
-changed, e.g. "spin coating speed is now 4000 for samples 1 to 3".
+Keep a perovskite solar cell batch sheet (Excel) up to date by voice or
+text. Say or type what changed, e.g. "spin coating speed is now 4000 for
+samples 1 to 3".
 kit-sand proposes the cell edits and writes them once you confirm.
 
-- **Upload** the lab's sheet. The original file is never changed.
+- **Upload** the batch sheet. The original file is never changed.
 - **Record** or **write** updates.
 - **Check** each proposed edit, then confirm or reject it. What kit-sand
   cannot place is shown with the reason; it never guesses.
@@ -37,7 +38,9 @@ flowchart LR
 
 ### The sheet
 
-The lab's batch sheet, one sample per row:
+Not any Excel file: the lab's perovskite solar cell batch sheet, in its
+fixed layout. Experiment Info first, then the process steps in order
+(cleaning, spin coating, evaporation, ...), one sample per row:
 
 | Row | Holds |
 |---|---|
