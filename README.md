@@ -41,7 +41,7 @@ format: [example sheet](examples/example_batch_sheet.xlsx).
 
 sand is a **NOMAD plugin**, not a standalone app: it runs inside a NOMAD
 installation and is opened from NOMAD's *Dashboards*. Below: a local
-NOMAD for trying it or developing, then what changes for an Oasis.
+NOMAD with sand.
 
 ### What you need
 
