@@ -158,17 +158,6 @@ code, restart `poe start` and `poe cpuworker`.
 > (`/gui/v2/`). The classic GUI removes the new GUI's login. This may be
 > a bug.
 
-### When something does not work
-
-| You see | Check |
-|---|---|
-| no SAND under *Dashboards*, or 404 at `/dashboards/sand/` | `sand.apis:sand_api` in `include`; NOMAD restarted; the trailing slash |
-| sand asks you to log in although you are, or often | log in at `/gui/v2/` in the same browser; close every classic GUI (v1) tab |
-| an update stays "Reading..." or "Waiting to be read" | the CPU worker runs (`poe cpuworker`), and has the LLM key; the Temporal UI at `http://localhost:8080` shows a failed job and why |
-| a recording is never transcribed | `GROQ_API_KEY` on the worker; `nomad_voice_eln...transcribe_action_entry_point` in `include` |
-| no live transcript while recording | `DEEPGRAM_API_KEY` where `poe start` runs; it is optional |
-| "the sheet ..." when uploading | the sheet's form, see [The sheet](#the-sheet) |
-
 ## Using it
 
 1. **Upload the sheet**: drop the `.xlsx` on the header (or **Choose a
