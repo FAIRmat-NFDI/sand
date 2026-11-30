@@ -106,11 +106,14 @@ function renderLine(line, withLabel) {
   if (withLabel && line.label) p.append(mark(el("span", "line-name", line.label), line.labelChanged));
   line.values.forEach((value, i) => {
     if (i) p.append(el("span", "line-sep", "·"));
-    const span = el("span", "line-value", value.text);
+    // the words before the number stay first: "volume ~~80~~ → 100 uL"
+    const lead = value.lead ? value.lead + " " : "";
+    const span = el("span", "line-value", value.text.slice(lead.length));
     // the old value is inside the span too: "~~old~~ → new" counts whole
     if (value.text.length + (value.changed || "").length > LONG_VALUE) span.classList.add("long");
     if (value.varies) span.classList.add("value-varies");
-    p.append(mark(span, value.changed));
+    mark(span, value.changed).prepend(lead);
+    p.append(span);
   });
   return p;
 }

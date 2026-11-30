@@ -265,8 +265,9 @@ test("a varying value is marked, a changed one carries its old value", () => {
   assert.deepEqual(card.lines, [{
     label: "",
     values: [
-      { text: "substrate T 120 / 115 °C", varies: true, changed: "100 / 110" },
-      { text: "deposition 900 s", varies: false, changed: "600" },
+      // the words before the number apart: the old value goes after them
+      { text: "substrate T 120 / 115 °C", varies: true, changed: "100 / 110", lead: "substrate T" },
+      { text: "deposition 900 s", varies: false, changed: "600", lead: "deposition" },
     ],
   }]);
   assert.equal(card.varies, true);

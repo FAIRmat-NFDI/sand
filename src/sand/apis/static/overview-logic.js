@@ -88,7 +88,7 @@ function blockValue(p, block, changed) {
     return value;
   }
   const words = wordsOf(p).filter((w) => w.toLowerCase() !== block.label).map((w) => shortName(lower(w)));
-  if (words.length) value.text = words.join(" ") + " " + value.text;
+  if (words.length) Object.assign(value, { text: words.join(" ") + " " + value.text, lead: words.join(" ") });
   return value;
 }
 
@@ -171,7 +171,7 @@ function valueOf(p, changed, { drop = new Set(), alone = false, unitCount = new 
   else if (!p.unit) needed = true; // a bare number says nothing by itself
   else needed = (alone && isTimeLike(p)) || (unitCount.get(p.unit) || 0) > 1;
   const words = needed ? qualifier(p, drop) : "";
-  if (words) value.text = words + " " + value.text;
+  if (words) Object.assign(value, { text: words + " " + value.text, lead: words });
   return value;
 }
 
