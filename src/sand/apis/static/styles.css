@@ -400,6 +400,16 @@ a.btn {
   flex: 1 1 260px;
 }
 
+/* read by screen readers, not shown */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 .nomad-batches {
   margin-top: 20px;
   padding-top: 16px;

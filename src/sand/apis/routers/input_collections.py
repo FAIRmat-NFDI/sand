@@ -229,6 +229,7 @@ async def list_batches(request: Request) -> BatchListResponse:
                 created=b.created,
                 published=b.published,
                 samples=b.samples,
+                state=b.state,
                 upload_url=voice.upload_url(b.upload_id),
             )
             for b in batches

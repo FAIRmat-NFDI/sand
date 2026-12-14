@@ -3,6 +3,7 @@ import json
 import posixpath
 import time
 import uuid
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -79,6 +80,14 @@ class EntryHandle:
     entry_id: str
 
 
+def _batch_state(process_status: str | None) -> str:
+    if process_status == 'SUCCESS':
+        return 'read'
+    if process_status == 'FAILURE':
+        return 'failed'
+    return 'reading'
+
+
 def _sent_in(archive: dict) -> EntryHandle | None:
     """The collection's link to its sent sheet (`derived_entries`)."""
     data = archive.get('data')
@@ -119,9 +128,12 @@ class BatchSummary:
     upload_id: str
     entry_id: str
     name: str  # the Excel's file name without '.xlsx'
-    created: str | None  # entry_create_time, ISO 8601
+    created: str | None  # entry_create_time, ISO 8601: sent again, it stays
     published: bool
-    samples: int  # the parser's sample entries in the upload
+    # the parser's sample entries in the upload; None with more than one
+    # sheet there, whose samples can't be told apart
+    samples: int | None
+    state: str  # 'read', 'reading', or 'failed': NOMAD's parser could not
 
 
 @dataclass
@@ -256,6 +268,7 @@ class VoiceElnService:
                             'mainfile',
                             'entry_create_time',
                             'published',
+                            'process_status',
                         ]
                     },
                     'pagination': pagination,
@@ -271,6 +284,7 @@ class VoiceElnService:
         samples = await self._samples_per_upload(
             client, sorted({e['upload_id'] for e in entries})
         )
+        sheets = Counter(e['upload_id'] for e in entries)
         return [
             BatchSummary(
                 upload_id=e['upload_id'],
@@ -278,7 +292,12 @@ class VoiceElnService:
                 name=posixpath.splitext(posixpath.basename(e.get('mainfile', '')))[0],
                 created=e.get('entry_create_time'),
                 published=bool(e.get('published')),
-                samples=samples.get(e['upload_id'], 0),
+                samples=(
+                    samples.get(e['upload_id'], 0)
+                    if sheets[e['upload_id']] == 1
+                    else None
+                ),
+                state=_batch_state(e.get('process_status')),
             )
             for e in entries
         ]

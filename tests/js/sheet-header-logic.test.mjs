@@ -121,12 +121,17 @@ test("the renamed sheet keeps its place in the list and what the response left o
 
 test("a batch in NOMAD is told by its samples, day and state", () => {
   const now = new Date("2026-12-14T12:00:00");
+  const read = { state: "read", samples: 43, created: "2026-09-14T10:00:00", published: false };
+  assert.equal(batchText(read, now), "43 samples, first added 14 Sep, not published");
   assert.equal(
-    batchText({ samples: 43, created: "2026-09-14T10:00:00", published: false }, now),
-    "43 samples, added 14 Sep, not published");
-  assert.equal(
-    batchText({ samples: 1, created: "2025-08-02T10:00:00", published: true }, now),
-    "1 sample, added 2 Aug 2025, published");
-  assert.equal(batchText({ samples: 0, created: null, published: true }, now),
-    "0 samples, published");
+    batchText({ ...read, samples: 1, created: "2025-08-02T10:00:00", published: true }, now),
+    "1 sample, first added 2 Aug 2025, published");
+  assert.equal(batchText({ ...read, created: null, published: true }, now),
+    "43 samples, published");
+  // two sheets in one upload: whose samples is not known
+  assert.equal(batchText({ ...read, samples: null }, now),
+    "first added 14 Sep, not published");
+  assert.equal(batchText({ ...read, state: "reading", samples: 0 }, now),
+    "being read by NOMAD, first added 14 Sep, not published");
+  assert.equal(batchText({ ...read, state: "failed" }, now), "NOMAD could not read this sheet");
 });

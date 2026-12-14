@@ -135,7 +135,8 @@ class BatchModel(BaseModel):
     name: str
     created: str | None = None
     published: bool  # then it cannot change
-    samples: int
+    samples: int | None  # None: more than one sheet in its upload
+    state: str  # 'read', 'reading', or 'failed'
     upload_url: str
 
 

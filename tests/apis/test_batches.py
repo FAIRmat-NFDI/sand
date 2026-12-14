@@ -3,7 +3,7 @@
 from http import HTTPStatus
 
 import pytest
-from nomad_fakes import FakeVoice, api
+from nomad_fakes import FakeVoice, api, nomad_down
 
 from sand.services.voice_eln import BatchSummary
 
@@ -14,9 +14,15 @@ async def test_the_batches_in_nomad_are_listed():
     voice = FakeVoice()
     voice.batches = [
         BatchSummary(
-            'up-a', 'e-a', 'KIT_S_20260914_B1_0', '2026-09-14T10:00:00', False, 43
+            'up-a',
+            'e-a',
+            'KIT_S_20260914_B1_0',
+            '2026-09-14T10:00:00',
+            False,
+            43,
+            'read',
         ),
-        BatchSummary('up-b', 'e-b', 'KIT_S_20260802_B2_0', None, True, 40),
+        BatchSummary('up-b', 'e-b', 'KIT_S_20260802_B2_0', None, True, None, 'failed'),
     ]
 
     async with api(voice) as client:
@@ -31,6 +37,7 @@ async def test_the_batches_in_nomad_are_listed():
             'created': '2026-09-14T10:00:00',
             'published': False,
             'samples': 43,
+            'state': 'read',
             'upload_url': 'http://nomad/up-a',
         },
         {
@@ -39,7 +46,22 @@ async def test_the_batches_in_nomad_are_listed():
             'name': 'KIT_S_20260802_B2_0',
             'created': None,
             'published': True,
-            'samples': 40,
+            'samples': None,
+            'state': 'failed',
             'upload_url': 'http://nomad/up-b',
         },
     ]
+
+
+async def test_nomad_down_is_said():
+    voice = FakeVoice()
+
+    async def down(client):
+        raise nomad_down('list_batches')
+
+    voice.list_batches = down
+
+    async with api(voice) as client:
+        response = await client.get('/api/batches')
+
+    assert response.status_code == HTTPStatus.BAD_GATEWAY
