@@ -57,7 +57,15 @@
               <span class="material-icons">science</span>
               Lab view
             </button>
-            <button class="btn btn-primary sheet-only" id="download-final-btn" type="button">
+            <button class="btn btn-primary sheet-only" id="send-btn" type="button">
+              <span class="material-icons">cloud_upload</span>
+              <span id="send-label">Send to NOMAD</span>
+            </button>
+            <a class="btn btn-outlined sheet-only" id="sent-link" target="_blank" rel="noopener noreferrer" title="The upload the sheet was sent to: NOMAD reads it into the batch's entries" hidden>
+              <span class="material-icons">check</span>
+              Sent: open in NOMAD
+            </a>
+            <button class="btn btn-outlined sheet-only" id="download-final-btn" type="button">
               <span class="material-icons">download</span>
               Download edited
             </button>

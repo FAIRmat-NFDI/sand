@@ -53,6 +53,17 @@ def entry_id_from_ref(ref: str) -> str:
     return entry_id
 
 
+def upload_id_from_ref(ref: str) -> str:
+    """The upload id inside a '../uploads/{uid}/archive/{eid}#/data' reference."""
+    head, sep, _ = str(ref).partition('/archive/')
+    upload_id = head.rpartition('/uploads/')[2]
+    if not sep or not upload_id or '/' in upload_id:
+        raise NomadAPIError(
+            0, f'Unparseable entry reference: {ref!r}', step='entry_ref'
+        )
+    return upload_id
+
+
 class NomadAPIError(Exception):
     def __init__(self, status_code: int, detail: str, step: str) -> None:
         self.status_code = status_code

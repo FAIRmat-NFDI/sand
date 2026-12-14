@@ -11,6 +11,8 @@ import httpx
 from nomad.utils import generate_entry_id
 
 from sand.services.nomad_api import (
+    UNPROCESSED_DIR,
+    XLSX_CONTENT_TYPE,
     NomadAPIError,
     RawFileWriter,
     build_client,
@@ -21,6 +23,8 @@ from sand.services.nomad_api import (
     entry_mainfile,
     entry_ref,
     gui_entry_url,
+    gui_upload_url,
+    upload_id_from_ref,
 )
 
 INPUT_COLLECTION_M_DEF = (
@@ -31,6 +35,10 @@ AUDIO_INPUT_M_DEF = 'nomad_voice_eln.schema_packages.schema_package.AudioInput'
 
 # Mainfile of the InputCollection entry in an experiment upload created by sand.
 EXPERIMENT_MAINFILE = 'experiment.archive.json'
+
+# collection entry id -> the data upload its last send made, written before
+# the sheet goes there: an upload a failed send left unlinked is found again
+SENDING_FILE = f'{UNPROCESSED_DIR}/sending.json'
 
 # Audio types the nomad-voice-eln parser matches (its mainfile_name_re);
 # a file with any other extension is stored but never becomes an audio entry.
@@ -69,6 +77,17 @@ def _parse_input_datetime(value) -> datetime | None:
 class EntryHandle:
     upload_id: str
     entry_id: str
+
+
+def _sent_in(archive: dict) -> EntryHandle | None:
+    """The collection's link to its sent sheet (`derived_entries`)."""
+    data = archive.get('data')
+    refs = data.get('derived_entries') if isinstance(data, dict) else None
+    if not refs:
+        return None
+    return EntryHandle(
+        upload_id=upload_id_from_ref(refs[0]), entry_id=entry_id_from_ref(refs[0])
+    )
 
 
 @dataclass(frozen=True)
@@ -145,6 +164,9 @@ class VoiceElnService:
 
     def entry_url(self, upload_id: str, entry_id: str) -> str:
         return gui_entry_url(self._base_url, upload_id, entry_id)
+
+    def upload_url(self, upload_id: str) -> str:
+        return gui_upload_url(self._base_url, upload_id)
 
     async def list_input_collections(
         self, client: httpx.AsyncClient
@@ -688,6 +710,152 @@ class VoiceElnService:
             if ref not in refs:
                 refs.append(ref)
                 await self.writer.write_archive(client, upload_id, mainfile, archive)
+
+    async def send_sheet(
+        self,
+        client: httpx.AsyncClient,
+        upload_id: str,
+        collection_entry_id: str,
+        file_name: str,
+        sheet: bytes,
+    ) -> EntryHandle:
+        """Put the sheet into a new upload of its own, where NOMAD's parsers
+        read it into entries, and link the sheet's entry from the
+        collection (`derived_entries`). The work upload stays apart: it can
+        stay private when the data upload is published.
+
+        Only for a collection that links no upload (`sent_sheet`, waited):
+        the upload an earlier send left (`SENDING_FILE`) is deleted first."""
+        mainfile = await self.resolve_collection_mainfile(
+            client, upload_id, collection_entry_id
+        )
+        sending = await self.writer.read_json(client, upload_id, SENDING_FILE) or {}
+        left = sending.get(collection_entry_id)
+        if left and not await self._take_back(client, left):
+            raise NomadAPIError(
+                HTTPStatus.CONFLICT,
+                f'an earlier send left upload {left}, not linked to this sheet: '
+                'delete it before sending again',
+                step='send_sheet',
+            )
+        data_upload_id = await create_upload(
+            client, upload_name=posixpath.splitext(file_name)[0]
+        )
+        try:
+            await self.writer.write_json(
+                client,
+                upload_id,
+                SENDING_FILE,
+                {**sending, collection_entry_id: data_upload_id},
+            )
+            await self.writer.upload_raw_file(
+                client, data_upload_id, file_name, sheet, XLSX_CONTENT_TYPE
+            )
+        except (NomadAPIError, httpx.HTTPError) as exc:
+            # an upload without its sheet is of no use: take it back. A PUT
+            # can also land and time out, and the sheet then is in it
+            if await self._take_back(client, data_upload_id):
+                if isinstance(exc, NomadAPIError):
+                    raise
+                raise NomadAPIError(
+                    0, f'{exc}; nothing was sent, send again', step='send_sheet'
+                ) from exc
+            raise NomadAPIError(
+                getattr(exc, 'status_code', 0),
+                f'{exc}; upload {data_upload_id} may hold the sheet: delete it '
+                'before sending again',
+                step='send_sheet',
+            ) from exc
+        sent = EntryHandle(
+            upload_id=data_upload_id,
+            entry_id=generate_entry_id(data_upload_id, file_name),
+        )
+        try:
+            async with self._collection_lock(upload_id, mainfile):
+                archive = await self.writer.read_archive(client, upload_id, mainfile)
+                data = archive.get('data')
+                if not isinstance(data, dict):
+                    raise NomadAPIError(
+                        0,
+                        f'Experiment mainfile {mainfile} has no data section',
+                        step='read_collection',
+                    )
+                data['derived_entries'] = [entry_ref(sent.upload_id, sent.entry_id)]
+                await self._write_input(client, upload_id, mainfile, archive)
+        except (NomadAPIError, httpx.HTTPError) as exc:
+            await self._unsend(client, upload_id, mainfile, sent, exc)
+        return sent
+
+    async def _unsend(
+        self,
+        client: httpx.AsyncClient,
+        upload_id: str,
+        mainfile: str,
+        sent: EntryHandle,
+        error: Exception,
+    ) -> None:
+        """After the link failed: fine if it landed all the same (a write
+        that timed out). Else the unlinked upload goes, or a second send
+        would put the same samples into NOMAD twice."""
+        status = getattr(error, 'status_code', 0)
+        try:
+            # waits until the upload is idle: a timed-out write lands first
+            archive = await self.writer.read_archive(client, upload_id, mainfile)
+        except (NomadAPIError, httpx.HTTPError):
+            # deleting a linked upload would leave a link to nothing
+            raise NomadAPIError(
+                status,
+                f'{error}; the sheet is in upload {sent.upload_id}, maybe not '
+                'linked to this sheet: open this sheet again to see. If it is '
+                'not, send again: that upload is deleted first',
+                step='link_sent_sheet',
+            ) from error
+        if _sent_in(archive) == sent:
+            return
+        if await self._take_back(client, sent.upload_id):
+            raise NomadAPIError(
+                status, f'{error}; nothing was sent, send again', step='link_sent_sheet'
+            ) from error
+        raise NomadAPIError(
+            status,
+            f'{error}; the sheet is in upload {sent.upload_id} but not linked '
+            'to this sheet: send again, that upload is deleted first',
+            step='link_sent_sheet',
+        ) from error
+
+    async def _take_back(self, client: httpx.AsyncClient, data_upload_id: str) -> bool:
+        """Delete a data upload; False if it stays."""
+        try:
+            # NOMAD refuses to delete while it parses the sheet
+            await self.writer.wait_until_writable(
+                client,
+                data_upload_id,
+                time.monotonic() + self.writer.write_timeout_s,
+                'the sent sheet',
+            )
+            await delete_upload(client, data_upload_id)
+        except NomadAPIError as exc:
+            return exc.status_code == HTTPStatus.NOT_FOUND  # gone already
+        except httpx.HTTPError:
+            return False
+        return True
+
+    async def sent_sheet(
+        self,
+        client: httpx.AsyncClient,
+        upload_id: str,
+        collection_entry_id: str,
+        *,
+        wait: bool = False,
+    ) -> EntryHandle | None:
+        """Where the sheet was sent (`send_sheet`), None if not yet.
+        `wait`: once the upload is idle, so a link written by a send that
+        timed out has landed."""
+        mainfile = await self.resolve_collection_mainfile(
+            client, upload_id, collection_entry_id
+        )
+        archive = await self.writer.read_archive(client, upload_id, mainfile, wait=wait)
+        return _sent_in(archive)
 
     async def input_collection_name(
         self, client: httpx.AsyncClient, upload_id: str, collection_entry_id: str

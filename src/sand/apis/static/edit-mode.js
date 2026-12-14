@@ -13,7 +13,7 @@ import { errorDetail, experimentUrl, postJson } from "./api.js";
 import {
   changedEntries, checkedKeys, confirmAllLabel, confirmQuestion, decisionCount, describeEditPhase, downloadBlock,
   downloadFilename, editSummary, failedReadKey, inputsToRead, lostUnticks, pendingKeys, readKey, recomputeDue, recomputeLabel,
-  reportsByEntry,
+  reportsByEntry, sendBlock,
   freshReports, roundSnapshot, settledBlock, unchangedAbove, unwrittenKey, withRound, writtenEdits,
 } from "./edit-logic.js";
 import { requireExperiment, showSheet } from "./experiments.js";
@@ -38,6 +38,9 @@ const writtenTable = document.getElementById("written-table");
 const writtenBody = writtenTable.querySelector("tbody");
 const downloadFinalBtn = document.getElementById("download-final-btn");
 const downloadOriginalBtn = document.getElementById("download-original-btn");
+const sendBtn = document.getElementById("send-btn");
+const sendLabel = document.getElementById("send-label");
+const sentLink = document.getElementById("sent-link");
 
 const POLL_MS = 3000;
 // changes made one after the other (updates said, unticks) go into one job
@@ -46,6 +49,14 @@ let pollTimer = null;
 let pollGeneration = 0;
 let current = null; // the experiment the card shows
 let downloading = false;
+const sending = new Set(); // entry ids of the sheets on their way to NOMAD
+// entry id -> where this page sent the sheet: a "not sent" read from
+// before the send must not hide it
+const sentHere = new Map();
+let sentFor = null; // entry id of the sheet whose sent state is loaded
+// another sheet was picked and is loading: the card still shows the last
+// one, its send button and link must not stand under the new name
+let sendLeft = false;
 let editedReady = false; // the shown experiment's last job completed: an edited sheet exists
 let confirming = null; // entry id of the experiment whose Confirm all is on its way
 
@@ -247,6 +258,102 @@ function gateDownload(block) {
       : editedReady ? "" : "No edited sheet yet: the updates have not been read");
   // the original is there whatever the job does
   downloadOriginalBtn.disabled = downloading;
+  const why = sendWhyNot();
+  const onItsWay = Boolean(current) && sending.has(current.entry_id);
+  sendBtn.disabled = !statusKnown || !current || sentFor !== current.entry_id
+    || Boolean(why) || onItsWay;
+  sendBtn.title = why || "A new NOMAD upload with this sheet: NOMAD reads it into the batch's entries";
+  sendLabel.textContent = onItsWay ? "Sending..." : "Send to NOMAD";
+}
+
+function sendShown(experiment) {
+  return !sendLeft && stillShown(experiment);
+}
+
+export function leaveSend() {
+  sendLeft = true;
+  sentFor = null;
+  showSent(null);
+  gateDownload(blockShown);
+}
+
+function sendWhyNot() {
+  return sendBlock({
+    block: blockShown,
+    running,
+    editedReady,
+    jobRan: Boolean(decisionStatus),
+    items: shownItems(),
+    round: roundSize() > 0 || sendingRound,
+  });
+}
+
+function showSent(sent) {
+  sentLink.hidden = !sent;
+  sendBtn.hidden = Boolean(sent);
+  if (sent) sentLink.href = sent.upload_url;
+}
+
+// where the experiment's sheet was sent, once per selection
+async function loadSent(experiment) {
+  const id = experiment.entry_id;
+  sentFor = null;
+  showSent(sentHere.get(id) || null);
+  gateDownload(blockShown);
+  try {
+    const res = await fetch(experimentUrl(experiment, "sent"));
+    // the body is read first: the sheet shown can change meanwhile
+    const body = res.ok ? await res.json() : await errorDetail(res);
+    if (!sendShown(experiment)) return;
+    if (!res.ok) {
+      showError("Could not read where the sheet was sent: " + body);
+      return;
+    }
+    showSent(sentHere.get(id) || body);
+    sentFor = id;
+  } catch (err) {
+    if (sendShown(experiment)) showError("Network error: " + err.message);
+  }
+  gateDownload(blockShown);
+}
+
+async function sendSheet() {
+  clearError();
+  const experiment = requireExperiment();
+  if (!experiment) return;
+  const ok = await confirmDialog(
+    "Send this sheet to NOMAD? It goes into a new upload, where NOMAD reads it into "
+      + "the batch's entries. The recordings and notes stay here.",
+    "Send");
+  // by entry id: a rename replaces the sheet's object
+  if (!ok || !sendShown(experiment)) return;
+  const id = experiment.entry_id;
+  // the dialog was open meanwhile: an edit ticked since is not in the sheet
+  const why = sending.has(id) ? "It is on its way" : sendWhyNot();
+  if (why) {
+    showError("Not sent: " + why);
+    return;
+  }
+  sending.add(id);
+  gateDownload(blockShown);
+  try {
+    const res = await fetch(experimentUrl(experiment, "send"), { method: "POST" });
+    const body = res.ok ? await res.json() : await errorDetail(res);
+    if (res.ok) sentHere.set(id, body);
+    if (!sendShown(experiment)) return;
+    if (!res.ok) {
+      showError("Sending failed: " + body);
+      // sent already (another tab, an answer that got lost): its link
+      if (res.status === 409) loadSent(experiment);
+      return;
+    }
+    showSent(body);
+  } catch (err) {
+    if (sendShown(experiment)) showError("Network error: " + err.message);
+  } finally {
+    sending.delete(id);
+    gateDownload(blockShown);
+  }
 }
 
 // what is in the sheet now, a table to glance at: the step once per
@@ -309,6 +416,7 @@ async function poll(experiment, generation) {
     updateProgress();
     setReports({}, false, true, null, marks);
     showActions(null);
+    gateDownload("");
     settle(experiment);
     return;
   }
@@ -392,6 +500,7 @@ function inputsLoaded(experiment, items) {
   // a revised or deleted update holds back the ones after it
   if (!running) showActions(lastStatus);
   if (lastStatus && !running) gateDownload(downloadBlock(lastStatus, items));
+  else gateDownload(blockShown);
   if (statusKnown) settle(experiment);
 }
 
@@ -524,6 +633,10 @@ export function showEdit(experiment, view) {
   confirmAllBtn.hidden = recomputeBtn.hidden = true;
   showTakeBack(null, false);
   updateProgress();
+  // the last sheet's link must not stay under another's name
+  sendLeft = false;
+  sentFor = null;
+  showSent(null);
   gateDownload("");
   readAgainBtn.hidden = true;
   applyResult.hidden = true;
@@ -534,6 +647,7 @@ export function showEdit(experiment, view) {
   // made before sheets, or by the other tool of this page's past: the
   // header says so, nothing to poll
   if (!experiment || !view) return;
+  loadSent(experiment);
   startPolling(experiment);
 }
 
@@ -683,6 +797,7 @@ export function initEdit() {
     if (current) recompute(current);
   });
   onRoundChange(() => {
+    gateDownload(blockShown); // a round not applied holds the send
     if (current && statusKnown && !running && !sendingRound) {
       showActions(lastStatus);
       startSoon(current);
@@ -697,4 +812,5 @@ export function initEdit() {
   });
   downloadFinalBtn.addEventListener("click", () => downloadSheet("final-sheet", ".xlsx"));
   downloadOriginalBtn.addEventListener("click", () => downloadSheet("original-sheet", " (original).xlsx"));
+  sendBtn.addEventListener("click", sendSheet);
 }
