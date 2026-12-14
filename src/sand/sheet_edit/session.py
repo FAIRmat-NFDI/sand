@@ -44,8 +44,9 @@ CONFIRMATIONS_FILE = 'sheet_edit/confirmations.json'
 CHECKPOINT_FILE = 'sheet_edit/checkpoint.json'
 REJECTIONS_FILE = 'sheet_edit/rejections.json'
 STATUS_FILE = 'sheet_edit/status.json'
-# the sent sheet's file name, and the hash of every sheet sent there:
-# NOMAD's copy must be one of them before sand overwrites it
+# per collection entry id: the sent sheet's file name, the hash of the
+# sheet sent last and of the one NOMAD held before it. NOMAD's copy must
+# be one of the two before sand overwrites it
 SENT_FILE = 'sheet_edit/sent.json'
 
 KEEP_PER_WORDS = 8  # answers kept per words in the shared cache
