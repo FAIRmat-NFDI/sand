@@ -1054,6 +1054,7 @@ async def test_an_upload_that_cannot_be_taken_back_is_named():
     assert f'upload {DATA_UPLOAD_ID} may hold the sheet' in info.value.detail
 
 
+@pytest.mark.asyncio
 async def test_the_nomad_ids_nomad_has_already():
     queries = []
 
