@@ -1,5 +1,4 @@
 import asyncio
-import contextlib
 import json
 import posixpath
 import time
@@ -73,6 +72,17 @@ def _parse_input_datetime(value) -> datetime | None:
 class EntryHandle:
     upload_id: str
     entry_id: str
+
+
+def _sent_in(archive: dict) -> EntryHandle | None:
+    """The collection's link to its sent sheet (`derived_entries`)."""
+    data = archive.get('data')
+    refs = data.get('derived_entries') if isinstance(data, dict) else None
+    if not refs:
+        return None
+    return EntryHandle(
+        upload_id=upload_id_from_ref(refs[0]), entry_id=entry_id_from_ref(refs[0])
+    )
 
 
 @dataclass(frozen=True)
@@ -718,11 +728,17 @@ class VoiceElnService:
             await self.writer.upload_raw_file(
                 client, data_upload_id, file_name, sheet, XLSX_CONTENT_TYPE
             )
-        except (NomadAPIError, httpx.HTTPError):
-            # an upload without its sheet is of no use: take it back
-            with contextlib.suppress(NomadAPIError, httpx.HTTPError):
-                await delete_upload(client, data_upload_id)
-            raise
+        except (NomadAPIError, httpx.HTTPError) as exc:
+            # an upload without its sheet is of no use: take it back. A PUT
+            # can also land and time out, and the sheet then is in it
+            if await self._take_back(client, data_upload_id):
+                raise
+            raise NomadAPIError(
+                getattr(exc, 'status_code', 0),
+                f'{exc}; upload {data_upload_id} may hold the sheet: delete it '
+                'before sending again',
+                step='send_sheet',
+            ) from exc
         sent = EntryHandle(
             upload_id=data_upload_id,
             entry_id=generate_entry_id(data_upload_id, file_name),
@@ -740,44 +756,59 @@ class VoiceElnService:
                 data['derived_entries'] = [entry_ref(sent.upload_id, sent.entry_id)]
                 await self._write_input(client, upload_id, mainfile, archive)
         except (NomadAPIError, httpx.HTTPError) as exc:
-            await self._unsend(client, upload_id, collection_entry_id, sent, exc)
+            await self._unsend(client, upload_id, mainfile, sent, exc)
         return sent
 
     async def _unsend(
         self,
         client: httpx.AsyncClient,
         upload_id: str,
-        collection_entry_id: str,
+        mainfile: str,
         sent: EntryHandle,
         error: Exception,
     ) -> None:
-        """After the link failed: fine if it landed all the same (a wait
-        that timed out after the write). Else the unlinked upload goes, or
-        a second send would put the same samples into NOMAD twice."""
-        with contextlib.suppress(NomadAPIError, httpx.HTTPError):
-            if await self.sent_sheet(client, upload_id, collection_entry_id) == sent:
-                return
+        """After the link failed: fine if it landed all the same (a write
+        that timed out). Else the unlinked upload goes, or a second send
+        would put the same samples into NOMAD twice."""
+        status = getattr(error, 'status_code', 0)
+        try:
+            # waits until the upload is idle: a timed-out write lands first
+            archive = await self.writer.read_archive(client, upload_id, mainfile)
+        except (NomadAPIError, httpx.HTTPError):
+            # deleting a linked upload would leave a link to nothing
+            raise NomadAPIError(
+                status,
+                f'{error}; the sheet is in upload {sent.upload_id}, maybe not '
+                'linked to this sheet: open this sheet again to see',
+                step='link_sent_sheet',
+            ) from error
+        if _sent_in(archive) == sent:
+            return
+        if await self._take_back(client, sent.upload_id):
+            raise NomadAPIError(
+                status, f'{error}; nothing was sent, send again', step='link_sent_sheet'
+            ) from error
+        raise NomadAPIError(
+            status,
+            f'{error}; the sheet is in upload {sent.upload_id} but not linked '
+            'to this sheet: delete that upload before sending again',
+            step='link_sent_sheet',
+        ) from error
+
+    async def _take_back(self, client: httpx.AsyncClient, data_upload_id: str) -> bool:
+        """Delete a data upload; False if it stays."""
         try:
             # NOMAD refuses to delete while it parses the sheet
             await self.writer.wait_until_writable(
                 client,
-                sent.upload_id,
+                data_upload_id,
                 time.monotonic() + self.writer.write_timeout_s,
                 'the sent sheet',
             )
-            await delete_upload(client, sent.upload_id)
+            await delete_upload(client, data_upload_id)
         except (NomadAPIError, httpx.HTTPError):
-            raise NomadAPIError(
-                getattr(error, 'status_code', 0),
-                f'{error}; the sheet is in upload {sent.upload_id} but not '
-                'linked to this sheet: delete that upload before sending again',
-                step='link_sent_sheet',
-            ) from error
-        raise NomadAPIError(
-            getattr(error, 'status_code', 0),
-            f'{error}; nothing was sent, send again',
-            step='link_sent_sheet',
-        ) from error
+            return False
+        return True
 
     async def sent_sheet(
         self, client: httpx.AsyncClient, upload_id: str, collection_entry_id: str
@@ -789,13 +820,7 @@ class VoiceElnService:
         archive = await self.writer.read_archive(
             client, upload_id, mainfile, wait=False
         )
-        data = archive.get('data')
-        refs = data.get('derived_entries') if isinstance(data, dict) else None
-        if not refs:
-            return None
-        return EntryHandle(
-            upload_id=upload_id_from_ref(refs[0]), entry_id=entry_id_from_ref(refs[0])
-        )
+        return _sent_in(archive)
 
     async def input_collection_name(
         self, client: httpx.AsyncClient, upload_id: str, collection_entry_id: str

@@ -880,12 +880,21 @@ class _FakeNomadWithData:
     """`_FakeNomad` for the sheet's own upload, plus the data upload a
     send creates."""
 
-    def __init__(self, fake: _FakeNomad, put_fails: bool = False, link: str = 'works'):
+    def __init__(
+        self,
+        fake: _FakeNomad,
+        put_fails: bool = False,
+        link: str = 'works',
+        delete_fails: bool = False,
+    ):
         self.fake = fake
         self.put_fails = put_fails
         # 'works'; 'fails': the collection's write is refused; 'lands':
-        # written, but NOMAD answers an error all the same
+        # written, but NOMAD answers an error all the same; 'unknown':
+        # refused, and the collection can't be read after
         self.link = link
+        self.link_failed = False
+        self.delete_fails = delete_fails
         self.created_name: str | None = None
         self.data_files: dict[str, bytes] = {}
         self.data_params: dict[str, str] = {}
@@ -901,14 +910,19 @@ class _FakeNomadWithData:
         return self._data_upload(request)
 
     def _work_upload(self, request: httpx.Request) -> httpx.Response:
+        if self.link_failed and self.link == 'unknown' and '/raw/' in request.url.path:
+            return httpx.Response(502, json={'detail': 'gateway timeout'})
         if request.method == 'PUT' and self.link != 'works':
             if self.link == 'lands':
                 self.fake(request)
+            self.link_failed = True
             return httpx.Response(502, json={'detail': 'gateway timeout'})
         return self.fake(request)
 
     def _data_upload(self, request: httpx.Request) -> httpx.Response:
         if request.method == 'DELETE':
+            if self.delete_fails:
+                return httpx.Response(400, json={'detail': 'still processing'})
             self.deleted.append(DATA_UPLOAD_ID)
             return httpx.Response(200, json={})
         if request.method == 'PUT':
@@ -1008,3 +1022,33 @@ async def test_a_link_that_landed_despite_an_error_is_sent():
 
     assert sent.upload_id == DATA_UPLOAD_ID
     assert fake.deleted == []
+
+
+@pytest.mark.asyncio
+async def test_an_upload_that_may_be_linked_stays():
+    # deleting it would leave this sheet linking to nothing
+    fake = _FakeNomadWithData(_fake_with_collection('batch 7'), link='unknown')
+
+    async with _client(fake) as client:
+        with pytest.raises(NomadAPIError) as info:
+            await _service().send_sheet(
+                client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+            )
+
+    assert fake.deleted == []
+    assert f'in upload {DATA_UPLOAD_ID}, maybe not linked' in info.value.detail
+
+
+@pytest.mark.asyncio
+async def test_an_upload_that_cannot_be_taken_back_is_named():
+    fake = _FakeNomadWithData(
+        _fake_with_collection('batch 7'), put_fails=True, delete_fails=True
+    )
+
+    async with _client(fake) as client:
+        with pytest.raises(NomadAPIError) as info:
+            await _service().send_sheet(
+                client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+            )
+
+    assert f'upload {DATA_UPLOAD_ID} may hold the sheet' in info.value.detail

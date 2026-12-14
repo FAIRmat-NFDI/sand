@@ -49,8 +49,8 @@ let pollTimer = null;
 let pollGeneration = 0;
 let current = null; // the experiment the card shows
 let downloading = false;
-let sendingFor = null; // the experiment whose sheet is on its way to NOMAD
-let sentFor = null; // the experiment the send button shows: its sent state is loaded
+let sendingFor = null; // entry id of the sheet on its way to NOMAD
+let sentFor = null; // entry id of the sheet whose sent state is loaded
 let editedReady = false; // the shown experiment's last job completed: an edited sheet exists
 let confirming = null; // entry id of the experiment whose Confirm all is on its way
 
@@ -255,8 +255,9 @@ function gateDownload(block) {
   const why = sendBlock({
     block, running, editedReady, jobRan: Boolean(decisionStatus), items: shownItems(),
   });
-  const sending = Boolean(current) && sendingFor === current;
-  sendBtn.disabled = !statusKnown || sentFor !== current || Boolean(why) || sending;
+  const sending = Boolean(current) && sendingFor === current.entry_id;
+  sendBtn.disabled = !statusKnown || !current || sentFor !== current.entry_id
+    || Boolean(why) || sending;
   sendBtn.title = why || "A new NOMAD upload with this sheet: NOMAD reads it into the batch's entries";
   sendLabel.textContent = sending ? "Sending..." : "Send to NOMAD";
 }
@@ -274,15 +275,17 @@ async function loadSent(experiment) {
   gateDownload(blockShown);
   try {
     const res = await fetch(experimentUrl(experiment, "sent"));
-    if (current !== experiment) return;
+    // the body is read first: the sheet shown can change meanwhile
+    const body = res.ok ? await res.json() : await errorDetail(res);
+    if (!stillShown(experiment)) return;
     if (!res.ok) {
-      showError("Could not read where the sheet was sent: " + await errorDetail(res));
+      showError("Could not read where the sheet was sent: " + body);
       return;
     }
-    showSent(await res.json());
-    sentFor = experiment;
+    showSent(body);
+    sentFor = experiment.entry_id;
   } catch (err) {
-    if (current === experiment) showError("Network error: " + err.message);
+    if (stillShown(experiment)) showError("Network error: " + err.message);
   }
   gateDownload(blockShown);
 }
@@ -295,19 +298,21 @@ async function sendSheet() {
     "Send this sheet to NOMAD? It goes into a new upload, where NOMAD reads it into "
       + "the batch's entries. The recordings and notes stay here.",
     "Send");
-  if (!ok || current !== experiment) return;
-  sendingFor = experiment;
+  // by entry id: a rename replaces the sheet's object
+  if (!ok || !stillShown(experiment)) return;
+  sendingFor = experiment.entry_id;
   gateDownload(blockShown);
   try {
     const res = await fetch(experimentUrl(experiment, "send"), { method: "POST" });
-    if (current !== experiment) return;
+    const body = res.ok ? await res.json() : await errorDetail(res);
+    if (!stillShown(experiment)) return;
     if (!res.ok) {
-      showError("Sending failed: " + await errorDetail(res));
+      showError("Sending failed: " + body);
       return;
     }
-    showSent(await res.json());
+    showSent(body);
   } catch (err) {
-    if (current === experiment) showError("Network error: " + err.message);
+    if (stillShown(experiment)) showError("Network error: " + err.message);
   } finally {
     sendingFor = null;
     gateDownload(blockShown);
