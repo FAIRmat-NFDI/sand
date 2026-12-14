@@ -19,6 +19,7 @@ from sand.services.voice_eln import (
     EXPERIMENT_MAINFILE,
     WRITTEN_NOTE_M_DEF,
     AudioUpload,
+    EntryHandle,
     VoiceElnService,
     normalize_audio_filename,
 )
@@ -1102,3 +1103,25 @@ async def test_the_nomad_ids_are_looked_up_page_by_page():
         )
 
     assert used == ['KIT_S_0_1', 'KIT_S_0_3']
+
+
+@pytest.mark.asyncio
+async def test_a_sheet_sent_again_replaces_the_one_there():
+    fake = _FakeNomadWithData(_fake_with_collection('batch 7'))
+    sent = EntryHandle(DATA_UPLOAD_ID, 'sheet-entry')
+
+    async with _client(fake) as client:
+        await _service().resend_sheet(client, sent, SHEET_NAME, b'XLSX 2')
+
+    assert fake.data_files == {SHEET_NAME: b'XLSX 2'}
+    # processed: the parser reads it again
+    assert 'trigger_processing' not in fake.data_params
+
+
+@pytest.mark.asyncio
+async def test_whether_an_upload_is_published():
+    def handler(request):
+        return httpx.Response(200, json={'data': {'published': True}})
+
+    async with _client(handler) as client:
+        assert await _service().upload_published(client, DATA_UPLOAD_ID)

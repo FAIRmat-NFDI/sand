@@ -49,6 +49,7 @@ from sand.sheet_edit.session import (
     FINAL_FILE,
     ORIGINAL_FILE,
     REJECTIONS_FILE,
+    SENT_FILE,
     STATUS_FILE,
     Confirmation,
     confirmations_json,
@@ -1538,19 +1539,13 @@ async def send_sheet(
     reads it into entries there. The sheet's own upload keeps the
     recordings, notes and changelog. Refused while a sample's Nomad ID is
     another's, in the sheet or in NOMAD: NOMAD's parsers find samples by
-    it. Once only: sending again is not built yet."""
+    it. Sent again, it replaces the sheet there (`_sent_before`)."""
     voice = _voice_service(request)
     token = get_bearer_token(request)
 
     try:
         async with _upload_lock(upload_id), voice.build_client(token) as client:
             sent = await voice.sent_sheet(client, upload_id, collection_entry_id)
-            if sent is not None:
-                raise HTTPException(
-                    status_code=409,
-                    detail='this sheet was sent to NOMAD already: '
-                    + voice.upload_url(sent.upload_id),
-                )
             sheet = await _final_sheet(client, voice, upload_id, collection_entry_id)
             built = await asyncio.to_thread(catalog.build, sheet)
             batch = catalog.batch_id(built)
@@ -1565,26 +1560,108 @@ async def send_sheet(
             if twice:
                 raise HTTPException(
                     status_code=422,
-                    detail=f'{_some(twice)} {"is" if len(twice) == 1 else "are"} '
-                    'the Nomad ID of more than one sample: each sample needs '
-                    'its own',
+                    detail=f'{_some(twice)} {_is(twice)} the Nomad ID of more '
+                    'than one sample: each sample needs its own',
                 )
-            used = await voice.lab_ids_in_use(client, lab_ids)
+            if sent is None:
+                file_name, sheets, new_ids = f'{batch}.xlsx', [], lab_ids
+            else:
+                record, before = await _sent_before(client, voice, upload_id, sent)
+                file_name, sheets = record['file_name'], record['sheets']
+                old = await asyncio.to_thread(catalog.build, before)
+                _same_batch(before, old, sheet, built)
+                old_ids = {s.nomad_id for s in old.samples}
+                new_ids = [i for i in lab_ids if i not in old_ids]
+            used = await voice.lab_ids_in_use(client, new_ids)
             if used:
                 raise HTTPException(
                     status_code=409,
-                    detail=f"{len(used)} of the sheet's Nomad IDs "
-                    f'{"is" if len(used) == 1 else "are"} in NOMAD already '
-                    f'({_some(used)}): change the date or the batch name, so '
-                    'the samples get new IDs',
+                    detail=f"{len(used)} of the sheet's Nomad IDs {_is(used)} "
+                    f'in NOMAD already ({_some(used)}): change the date or the '
+                    'batch name, so the samples get new IDs',
                 )
-            sent = await voice.send_sheet(
-                client, upload_id, collection_entry_id, f'{batch}.xlsx', sheet
+            # recorded before the sheet goes: whatever lands in NOMAD is known
+            await voice.writer.write_json(
+                client,
+                upload_id,
+                SENT_FILE,
+                {'file_name': file_name, 'sheets': [*sheets, sha256(sheet)]},
             )
+            if sent is None:
+                sent = await voice.send_sheet(
+                    client, upload_id, collection_entry_id, file_name, sheet
+                )
+            else:
+                await voice.resend_sheet(client, sent, file_name, sheet)
     except NomadAPIError as exc:
         raise _http_error(exc) from exc
 
     return _sent_model(voice, sent)
+
+
+async def _sent_before(
+    client, voice: VoiceElnService, upload_id: str, sent: EntryHandle
+) -> tuple[dict, bytes]:
+    """The record of the sends (`SENT_FILE`) and the sheet NOMAD holds,
+    when sand may overwrite it: unpublished, and a sheet sand sent, not
+    one changed in NOMAD since."""
+    url = voice.upload_url(sent.upload_id)
+    record = await voice.writer.read_json(client, upload_id, SENT_FILE)
+    if (
+        record is None
+        or not record.get('file_name')
+        or not isinstance(record.get('sheets'), list)
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail='what was sent is not recorded here, so the sheet in NOMAD '
+            f'stays as it is: {url}',
+        )
+    if await voice.upload_published(client, sent.upload_id):
+        raise HTTPException(
+            status_code=409,
+            detail=f'the batch in NOMAD is published and cannot change: {url}',
+        )
+    there = await voice.writer.read_raw_file(
+        client, sent.upload_id, record['file_name'], wait=False
+    )
+    if there is None or sha256(there) not in record['sheets']:
+        raise HTTPException(
+            status_code=409,
+            detail='the sheet in NOMAD was changed there since it was sent, '
+            f'so it stays as it is: {url}',
+        )
+    return record, there
+
+
+def _same_batch(
+    before: bytes, old: catalog.Catalog, sheet: bytes, built: catalog.Catalog
+) -> None:
+    """A sheet sent again must keep its batch and every sample's Nomad
+    ID: NOMAD's parser writes an entry per ID and deletes none, so a
+    renamed one would stay beside the new one. Samples may be added."""
+    if sha256(before) == sha256(sheet):
+        raise HTTPException(status_code=409, detail='this sheet is in NOMAD already')
+    ids = {s.nomad_id for s in built.samples}
+    gone = [s.nomad_id for s in old.samples if s.nomad_id and s.nomad_id not in ids]
+    if gone:
+        raise HTTPException(
+            status_code=409,
+            detail=f'{_some(gone)} {_is(gone)} not in the sheet any more: '
+            'NOMAD would keep the old entries beside the new ones. Keep '
+            'the Nomad IDs to send again',
+        )
+    if catalog.batch_id(old) != catalog.batch_id(built):
+        raise HTTPException(
+            status_code=409,
+            detail='the batch is named after the first Nomad ID: now '
+            f'{catalog.batch_id(built)}, sent as {catalog.batch_id(old)}. '
+            'Keep that sample first to send again',
+        )
+
+
+def _is(ids: list[str]) -> str:
+    return 'is' if len(ids) == 1 else 'are'
 
 
 SHOWN_IDS = 3  # Nomad IDs a refusal names; the rest are counted

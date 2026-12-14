@@ -41,8 +41,12 @@ class FakeWriter:
     writes_allowed: int | None = None  # None: all; else writes before NOMAD is down
 
     reads: list[tuple[str, bool]] = field(default_factory=list)  # (name, waited)
+    # other uploads' files, by upload id: the sheet sent to NOMAD
+    elsewhere: dict[str, dict[str, bytes]] = field(default_factory=dict)
 
     async def read_raw_file(self, client, upload_id, name, *, wait=True):
+        if upload_id != UPLOAD:
+            return self.elsewhere.get(upload_id, {}).get(name)
         self.reads.append((name, wait))
         return self.files.get(name)
 
@@ -111,6 +115,7 @@ class FakeVoice:
     unrenamable: bool = False
     sent: EntryHandle | None = None  # where the sheet was sent
     sends: list[tuple[str, bytes]] = field(default_factory=list)  # (file name, sheet)
+    published: bool = False  # the upload the sheet was sent to
     in_nomad: set[str] = field(default_factory=set)  # Nomad IDs NOMAD has already
     asked_ids: list[str] = field(default_factory=list)
 
@@ -134,7 +139,15 @@ class FakeVoice:
         assert (upload_id, collection_entry_id) == (UPLOAD, COLLECTION)
         self.sends.append((file_name, sheet))
         self.sent = EntryHandle(upload_id='data-upload', entry_id='sheet-entry')
+        self.writer.elsewhere['data-upload'] = {file_name: sheet}
         return self.sent
+
+    async def resend_sheet(self, client, sent, file_name, sheet):
+        self.sends.append((file_name, sheet))
+        self.writer.elsewhere[sent.upload_id][file_name] = sheet
+
+    async def upload_published(self, client, upload_id):
+        return self.published
 
     async def lab_ids_in_use(self, client, lab_ids):
         self.asked_ids = list(lab_ids)

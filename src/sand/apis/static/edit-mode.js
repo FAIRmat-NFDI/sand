@@ -51,6 +51,7 @@ let current = null; // the experiment the card shows
 let downloading = false;
 let sendingFor = null; // entry id of the sheet on its way to NOMAD
 let sentFor = null; // entry id of the sheet whose sent state is loaded
+let sentBefore = false; // that sheet is in NOMAD: a send replaces it
 let editedReady = false; // the shown experiment's last job completed: an edited sheet exists
 let confirming = null; // entry id of the experiment whose Confirm all is on its way
 
@@ -258,13 +259,15 @@ function gateDownload(block) {
   const sending = Boolean(current) && sendingFor === current.entry_id;
   sendBtn.disabled = !statusKnown || !current || sentFor !== current.entry_id
     || Boolean(why) || sending;
-  sendBtn.title = why || "A new NOMAD upload with this sheet: NOMAD reads it into the batch's entries";
-  sendLabel.textContent = sending ? "Sending..." : "Send to NOMAD";
+  sendBtn.title = why || (sentBefore
+    ? "Replace the sheet in its NOMAD upload: NOMAD reads it again into the batch's entries"
+    : "A new NOMAD upload with this sheet: NOMAD reads it into the batch's entries");
+  sendLabel.textContent = sending ? "Sending..." : sentBefore ? "Send again" : "Send to NOMAD";
 }
 
 function showSent(sent) {
+  sentBefore = Boolean(sent);
   sentLink.hidden = !sent;
-  sendBtn.hidden = Boolean(sent);
   if (sent) sentLink.href = sent.upload_url;
 }
 
@@ -294,8 +297,10 @@ async function sendSheet() {
   clearError();
   const experiment = requireExperiment();
   if (!experiment) return;
-  const ok = await confirmDialog(
-    "Send this sheet to NOMAD? It goes into a new upload, where NOMAD reads it into "
+  const ok = await confirmDialog(sentBefore
+    ? "Send this sheet again? It replaces the sheet in its NOMAD upload, and NOMAD "
+      + "reads it again into the batch's entries."
+    : "Send this sheet to NOMAD? It goes into a new upload, where NOMAD reads it into "
       + "the batch's entries. The recordings and notes stay here.",
     "Send");
   // by entry id: a rename replaces the sheet's object

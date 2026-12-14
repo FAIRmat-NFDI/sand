@@ -12,6 +12,7 @@ beside the original sheet.
     sheet_edit/edited.xlsx.final    the workflow's: original + confirmed edits
     sheet_edit/changelog.json       the workflow's: what the final sheet changed
     sheet_edit/status.json          the workflow's: progress, previews
+    sheet_edit/sent.json            the API's: the sheets sent to NOMAD
 
 One writer per file. The API writes the confirmations, so a confirmation
 made in the browser while the job runs is never overwritten by the job.
@@ -43,6 +44,9 @@ CONFIRMATIONS_FILE = 'sheet_edit/confirmations.json'
 CHECKPOINT_FILE = 'sheet_edit/checkpoint.json'
 REJECTIONS_FILE = 'sheet_edit/rejections.json'
 STATUS_FILE = 'sheet_edit/status.json'
+# the sent sheet's file name, and the hash of every sheet sent there:
+# NOMAD's copy must be one of them before sand overwrites it
+SENT_FILE = 'sheet_edit/sent.json'
 
 KEEP_PER_WORDS = 8  # answers kept per words in the shared cache
 
