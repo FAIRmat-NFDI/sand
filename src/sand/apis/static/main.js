@@ -2,7 +2,7 @@
 // selection to the cards that depend on it.
 
 import { initAuth, login } from "./api.js";
-import { fetchSheetView, initEdit, showEdit } from "./edit-mode.js";
+import { fetchSheetView, initEdit, leaveSend, showEdit } from "./edit-mode.js";
 import {
   initExperiments, loadExperiments, onExperimentSelected, showSheet,
 } from "./experiments.js";
@@ -94,6 +94,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 onExperimentSelected(async (experiment) => {
   const generation = ++selectionGeneration;
+  leaveSend();
   workspace.hidden = !experiment;
   showFeedback(experiment);
   showInputs(experiment);

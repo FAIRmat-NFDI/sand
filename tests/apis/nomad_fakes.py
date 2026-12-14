@@ -111,6 +111,7 @@ class FakeVoice:
     unrenamable: bool = False
     sent: EntryHandle | None = None  # where the sheet was sent
     sends: list[tuple[str, bytes]] = field(default_factory=list)  # (file name, sheet)
+    sent_waits: list[bool] = field(default_factory=list)  # each sent_sheet's `wait`
 
     def build_client(self, token):
         assert token == TOKEN
@@ -134,7 +135,8 @@ class FakeVoice:
         self.sent = EntryHandle(upload_id='data-upload', entry_id='sheet-entry')
         return self.sent
 
-    async def sent_sheet(self, client, upload_id, collection_entry_id):
+    async def sent_sheet(self, client, upload_id, collection_entry_id, wait=False):
+        self.sent_waits.append(wait)
         assert (upload_id, collection_entry_id) == (UPLOAD, COLLECTION)
         return self.sent
 
