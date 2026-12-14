@@ -116,6 +116,7 @@ class FakeVoice:
     sent: EntryHandle | None = None  # where the sheet was sent
     sends: list[tuple[str, bytes]] = field(default_factory=list)  # (file name, sheet)
     published: bool | None = False  # the upload the sheet was sent to; None: gone
+    batches: list = field(default_factory=list)  # BatchSummary, in NOMAD
     in_nomad: set[str] = field(default_factory=set)  # Nomad IDs NOMAD has already
     asked_ids: list[str] = field(default_factory=list)
     left_ids: set[str] = field(default_factory=set)  # those of an upload a send left
@@ -164,6 +165,9 @@ class FakeVoice:
         self.sent_waits.append(wait)
         assert (upload_id, collection_entry_id) == (UPLOAD, COLLECTION)
         return self.sent
+
+    async def list_batches(self, client):
+        return self.batches
 
     async def list_input_collections(self, client):
         return self.collections

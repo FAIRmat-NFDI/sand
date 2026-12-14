@@ -125,3 +125,20 @@ class RoundRequest(BaseModel):
 
 class RoundResponse(BaseModel):
     rejected: list[str]  # every rejected key after the round
+
+
+class BatchModel(BaseModel):
+    """A batch sheet in NOMAD: an Excel file the lab's parser read."""
+
+    upload_id: str
+    entry_id: str
+    name: str
+    created: str | None = None
+    published: bool  # then it cannot change
+    samples: int | None  # None: more than one sheet in its upload
+    state: str  # 'read', 'reading', or 'failed'
+    upload_url: str
+
+
+class BatchListResponse(BaseModel):
+    batches: list[BatchModel]

@@ -102,3 +102,18 @@ export function withRenamed(list, renamed) {
   const given = Object.fromEntries(Object.entries(renamed).filter(([, v]) => v != null));
   return list.map((e) => (e.entry_id === renamed.entry_id ? { ...e, ...given } : e));
 }
+
+// a batch in NOMAD, after its name: "43 samples, first added 14 Sep,
+// published". A sheet sent again keeps its first day.
+export function batchText(batch, now = new Date()) {
+  if (batch.state === "failed") return "NOMAD could not read this sheet";
+  const parts = [];
+  if (batch.state === "reading") parts.push("being read by NOMAD");
+  else if (batch.samples !== null) {
+    parts.push(batch.samples === 1 ? "1 sample" : batch.samples + " samples");
+  }
+  const added = uploadedText(batch.created, now).replace(/^uploaded /, "first added ");
+  if (added) parts.push(added);
+  parts.push(batch.published ? "published" : "not published");
+  return parts.join(", ");
+}

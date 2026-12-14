@@ -5,6 +5,7 @@
 // (an InputCollection entry in NOMAD); on the page it is a sheet.
 
 import { errorDetail, experimentUrl } from "./api.js";
+import { loadBatches } from "./batches.js";
 import {
   isSheetFile, metaLines, nameFromFile, renameChoice, uploadedText, withRenamed,
 } from "./sheet-header-logic.js";
@@ -277,7 +278,8 @@ function closeMenu() {
 function showUpload(on) {
   uploadPanel.hidden = !on;
   cancelUploadBtn.hidden = !selectedId;
-  if (!on) resetUpload();
+  if (on) loadBatches();
+  else resetUpload();
 }
 
 function resetUpload() {

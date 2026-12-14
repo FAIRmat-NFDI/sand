@@ -9,6 +9,8 @@ from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFil
 from sand import feedback
 from sand.apis.deps import get_bearer_token
 from sand.models.input_collections import (
+    BatchListResponse,
+    BatchModel,
     ConfirmEditsRequest,
     ConfirmEditsResponse,
     CreateNoteRequest,
@@ -204,6 +206,35 @@ def _entry_response(voice: VoiceElnService, upload_id: str, entry_id: str) -> di
         'entry_id': entry_id,
         'entry_url': voice.entry_url(upload_id, entry_id),
     }
+
+
+@router.get('/batches', response_model=BatchListResponse)
+async def list_batches(request: Request) -> BatchListResponse:
+    """The user's batch sheets in NOMAD (`VoiceElnService.list_batches`)."""
+    voice = _voice_service(request)
+    token = get_bearer_token(request)
+
+    try:
+        async with voice.build_client(token) as client:
+            batches = await voice.list_batches(client)
+    except NomadAPIError as exc:
+        raise _http_error(exc) from exc
+
+    return BatchListResponse(
+        batches=[
+            BatchModel(
+                upload_id=b.upload_id,
+                entry_id=b.entry_id,
+                name=b.name,
+                created=b.created,
+                published=b.published,
+                samples=b.samples,
+                state=b.state,
+                upload_url=voice.upload_url(b.upload_id),
+            )
+            for b in batches
+        ]
+    )
 
 
 @router.get('/input-collections', response_model=InputCollectionListResponse)

@@ -1225,3 +1225,106 @@ async def test_a_send_without_an_answer_is_a_nomad_error():
 
     assert fake.deleted == [DATA_UPLOAD_ID]
     assert 'nothing was sent' in info.value.detail
+
+
+def _batches_nomad(pages: list[list[dict]], counts: dict[str, int], queries: list):
+    """NOMAD with the batch sheets in pages, and samples per upload."""
+
+    def handler(request):
+        query = json.loads(request.content)
+        queries.append(query)
+        if 'aggregations' in query:
+            buckets = [{'value': u, 'count': n} for u, n in counts.items()]
+            return httpx.Response(
+                200, json={'aggregations': {'per_upload': {'terms': {'data': buckets}}}}
+            )
+        at = int(query['pagination'].get('page_after_value') or 0)
+        more = {'next_page_after_value': str(at + 1)} if at + 1 < len(pages) else {}
+        return httpx.Response(200, json={'data': pages[at], 'pagination': more})
+
+    return handler
+
+
+def _sheet(entry_id, upload_id, mainfile, status='SUCCESS', **more):
+    return {
+        'entry_id': entry_id,
+        'upload_id': upload_id,
+        'mainfile': mainfile,
+        'process_status': status,
+        **more,
+    }
+
+
+@pytest.mark.asyncio
+async def test_the_batches_are_the_sheets_the_lab_parser_read():
+    queries = []
+    pages = [
+        [
+            _sheet(
+                'e-a',
+                'up-a',
+                'KIT_S_20260914_B1_0.xlsx',
+                entry_create_time='2026-09-14T10:00:00',
+            ),
+            _sheet('e-b', 'up-b', 'sheets/B2_0.xlsx', published=True),
+        ],
+        # on a second page: read when NOMAD could not, and one being read
+        [
+            _sheet('e-c', 'up-c', 'C.xlsx', status='FAILURE'),
+            _sheet('e-d', 'up-d', 'D.xlsx', status='RUNNING'),
+        ],
+    ]
+    handler = _batches_nomad(pages, {'up-a': 43, 'up-b': 40}, queries)
+
+    async with _client(handler) as client:
+        batches = await _service().list_batches(client)
+
+    assert [(b.name, b.published, b.samples, b.state) for b in batches] == [
+        ('KIT_S_20260914_B1_0', False, 43, 'read'),
+        ('B2_0', True, 40, 'read'),
+        ('C', False, 0, 'failed'),
+        ('D', False, 0, 'reading'),
+    ]
+    assert batches[0].created == '2026-09-14T10:00:00'
+    # the user's own, published ones too
+    assert queries[0]['owner'] == 'user'
+    assert queries[0]['query'] == {
+        'parser_name': 'nomad_perotf.parsers:perotf_experiment_parser'
+    }
+    assert queries[1]['pagination']['page_after_value'] == '1'
+    count = queries[2]
+    assert count['query'] == {
+        'section_defs.definition_qualified_name': (
+            'nomad_perotf.schema_packages.perotf_package.peroTF_Sample'
+        ),
+        'upload_id:any': ['up-a', 'up-b', 'up-c', 'up-d'],
+    }
+    assert count['aggregations']['per_upload']['terms'] == {
+        'quantity': 'upload_id',
+        'size': 4,
+    }
+
+
+@pytest.mark.asyncio
+async def test_two_sheets_in_an_upload_have_no_sample_count():
+    # whose the upload's samples are is not known
+    pages = [[_sheet('e-1', 'up', 'A.xlsx'), _sheet('e-2', 'up', 'B.xlsx')]]
+
+    async with _client(_batches_nomad(pages, {'up': 43}, [])) as client:
+        batches = await _service().list_batches(client)
+
+    assert [b.samples for b in batches] == [None, None]
+
+
+@pytest.mark.asyncio
+async def test_no_batches_asks_nothing_more():
+    queries = []
+
+    def handler(request):
+        queries.append(request)
+        return httpx.Response(200, json={'data': [], 'pagination': {}})
+
+    async with _client(handler) as client:
+        assert await _service().list_batches(client) == []
+
+    assert len(queries) == 1

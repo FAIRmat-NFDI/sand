@@ -400,6 +400,53 @@ a.btn {
   flex: 1 1 260px;
 }
 
+/* read by screen readers, not shown */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.nomad-batches {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #e3e6eb;
+}
+
+.nomad-batches-title {
+  font-size: 1rem;
+  margin: 0 0 8px;
+}
+
+.batch-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.batch-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid #f0f2f5;
+}
+
+.batch-name {
+  font-weight: 600;
+  color: #2A4CDF;
+  overflow-wrap: anywhere;
+}
+
+.batch-meta {
+  color: #5f6673;
+  font-size: 0.875rem;
+}
+
 .sheet-problems {
   margin: 8px 0 0;
   padding-left: 20px;
