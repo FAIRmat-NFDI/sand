@@ -115,7 +115,7 @@ class FakeVoice:
     unrenamable: bool = False
     sent: EntryHandle | None = None  # where the sheet was sent
     sends: list[tuple[str, bytes]] = field(default_factory=list)  # (file name, sheet)
-    published: bool = False  # the upload the sheet was sent to
+    published: bool | None = False  # the upload the sheet was sent to; None: gone
     in_nomad: set[str] = field(default_factory=set)  # Nomad IDs NOMAD has already
     asked_ids: list[str] = field(default_factory=list)
 

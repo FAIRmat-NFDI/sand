@@ -1123,5 +1123,10 @@ async def test_whether_an_upload_is_published():
     def handler(request):
         return httpx.Response(200, json={'data': {'published': True}})
 
+    def gone(request):
+        return httpx.Response(404, json={'detail': 'not found'})
+
     async with _client(handler) as client:
         assert await _service().upload_published(client, DATA_UPLOAD_ID)
+    async with _client(gone) as client:
+        assert await _service().upload_published(client, DATA_UPLOAD_ID) is None

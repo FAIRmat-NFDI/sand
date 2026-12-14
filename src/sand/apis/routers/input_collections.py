@@ -1563,10 +1563,23 @@ async def send_sheet(
                     detail=f'{_some(twice)} {_is(twice)} the Nomad ID of more '
                     'than one sample: each sample needs its own',
                 )
-            if sent is None:
+            published = (
+                await voice.upload_published(client, sent.upload_id) if sent else None
+            )
+            if published is None:
+                # never sent, or its upload deleted in NOMAD: a new one
+                sent = None
                 file_name, sheets, new_ids = f'{batch}.xlsx', [], lab_ids
             else:
-                record, before = await _sent_before(client, voice, upload_id, sent)
+                if published:
+                    raise HTTPException(
+                        status_code=409,
+                        detail='the batch in NOMAD is published and cannot '
+                        f'change: {voice.upload_url(sent.upload_id)}',
+                    )
+                record, before = await _sent_before(
+                    client, voice, upload_id, collection_entry_id, sent
+                )
                 file_name, sheets = record['file_name'], record['sheets']
                 old = await asyncio.to_thread(catalog.build, before)
                 _same_batch(before, old, sheet, built)
@@ -1581,12 +1594,13 @@ async def send_sheet(
                     'batch name, so the samples get new IDs',
                 )
             # recorded before the sheet goes: whatever lands in NOMAD is known
-            await voice.writer.write_json(
-                client,
-                upload_id,
-                SENT_FILE,
-                {'file_name': file_name, 'sheets': [*sheets, sha256(sheet)]},
-            )
+            record = {
+                'collection_entry_id': collection_entry_id,
+                'file_name': file_name,
+                # once each: a send retried after a failed one
+                'sheets': [*(h for h in sheets if h != sha256(sheet)), sha256(sheet)],
+            }
+            await voice.writer.write_json(client, upload_id, SENT_FILE, record)
             if sent is None:
                 sent = await voice.send_sheet(
                     client, upload_id, collection_entry_id, file_name, sheet
@@ -1600,15 +1614,20 @@ async def send_sheet(
 
 
 async def _sent_before(
-    client, voice: VoiceElnService, upload_id: str, sent: EntryHandle
+    client,
+    voice: VoiceElnService,
+    upload_id: str,
+    collection_entry_id: str,
+    sent: EntryHandle,
 ) -> tuple[dict, bytes]:
     """The record of the sends (`SENT_FILE`) and the sheet NOMAD holds,
-    when sand may overwrite it: unpublished, and a sheet sand sent, not
-    one changed in NOMAD since."""
+    when sand may overwrite it: a sheet sand sent, not one changed in
+    NOMAD since."""
     url = voice.upload_url(sent.upload_id)
     record = await voice.writer.read_json(client, upload_id, SENT_FILE)
     if (
         record is None
+        or record.get('collection_entry_id') != collection_entry_id
         or not record.get('file_name')
         or not isinstance(record.get('sheets'), list)
     ):
@@ -1617,15 +1636,17 @@ async def _sent_before(
             detail='what was sent is not recorded here, so the sheet in NOMAD '
             f'stays as it is: {url}',
         )
-    if await voice.upload_published(client, sent.upload_id):
-        raise HTTPException(
-            status_code=409,
-            detail=f'the batch in NOMAD is published and cannot change: {url}',
-        )
     there = await voice.writer.read_raw_file(
         client, sent.upload_id, record['file_name'], wait=False
     )
-    if there is None or sha256(there) not in record['sheets']:
+    if there is None:
+        raise HTTPException(
+            status_code=409,
+            detail=f'{record["file_name"]} was deleted from its NOMAD upload. '
+            'To send the sheet anew, delete that upload too: '
+            f'{url}',
+        )
+    if sha256(there) not in record['sheets']:
         raise HTTPException(
             status_code=409,
             detail='the sheet in NOMAD was changed there since it was sent, '
