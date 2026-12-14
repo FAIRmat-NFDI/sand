@@ -119,6 +119,8 @@ class FakeVoice:
     batches: list = field(default_factory=list)  # BatchSummary, in NOMAD
     in_nomad: set[str] = field(default_factory=set)  # Nomad IDs NOMAD has already
     asked_ids: list[str] = field(default_factory=list)
+    left_ids: set[str] = field(default_factory=set)  # those of an upload a send left
+    sent_waits: list[bool] = field(default_factory=list)  # each sent_sheet's `wait`
 
     def build_client(self, token):
         assert token == TOKEN
@@ -150,11 +152,17 @@ class FakeVoice:
     async def upload_published(self, client, upload_id):
         return self.published
 
+    async def take_back_left(self, client, upload_id, collection_entry_id):
+        # the samples of an upload a failed send left are in NOMAD no more
+        self.in_nomad -= self.left_ids
+        return {}
+
     async def lab_ids_in_use(self, client, lab_ids):
         self.asked_ids = list(lab_ids)
         return [i for i in lab_ids if i in self.in_nomad]
 
-    async def sent_sheet(self, client, upload_id, collection_entry_id):
+    async def sent_sheet(self, client, upload_id, collection_entry_id, wait=False):
+        self.sent_waits.append(wait)
         assert (upload_id, collection_entry_id) == (UPLOAD, COLLECTION)
         return self.sent
 

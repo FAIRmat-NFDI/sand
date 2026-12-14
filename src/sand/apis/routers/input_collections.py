@@ -1576,7 +1576,10 @@ async def send_sheet(
 
     try:
         async with _upload_lock(upload_id), voice.build_client(token) as client:
-            sent = await voice.sent_sheet(client, upload_id, collection_entry_id)
+            # waited for: the link of a send that timed out lands first
+            sent = await voice.sent_sheet(
+                client, upload_id, collection_entry_id, wait=True
+            )
             sheet = await _final_sheet(client, voice, upload_id, collection_entry_id)
             built = await asyncio.to_thread(catalog.build, sheet)
             batch = catalog.batch_id(built)
@@ -1597,10 +1600,13 @@ async def send_sheet(
             published = (
                 await voice.upload_published(client, sent.upload_id) if sent else None
             )
+            records = await voice.writer.read_json(client, upload_id, SENT_FILE) or {}
             if published is None:
                 # never sent, or its upload deleted in NOMAD: a new one
                 sent = None
-                file_name, sheets, new_ids = f'{batch}.xlsx', [], lab_ids
+                file_name, before, new_ids = f'{batch}.xlsx', None, lab_ids
+                # first: its samples would count as in NOMAD already
+                await voice.take_back_left(client, upload_id, collection_entry_id)
             else:
                 if published:
                     raise HTTPException(
@@ -1608,10 +1614,9 @@ async def send_sheet(
                         detail='the batch in NOMAD is published and cannot '
                         f'change: {voice.upload_url(sent.upload_id)}',
                     )
-                record, before = await _sent_before(
-                    client, voice, upload_id, collection_entry_id, sent
+                file_name, before = await _sent_before(
+                    client, voice, records.get(collection_entry_id), sent
                 )
-                file_name, sheets = record['file_name'], record['sheets']
                 old = await asyncio.to_thread(catalog.build, before)
                 _same_batch(before, old, sheet, built)
                 old_ids = {s.nomad_id for s in old.samples}
@@ -1621,22 +1626,37 @@ async def send_sheet(
                 raise HTTPException(
                     status_code=409,
                     detail=f"{len(used)} of the sheet's Nomad IDs {_is(used)} "
-                    f'in NOMAD already ({_some(used)}): change the date or the '
-                    'batch name, so the samples get new IDs',
+                    f'in NOMAD already ({_some(used)}): '
+                    + (
+                        'change the date or the batch name, so the samples get new IDs'
+                        if sent is None
+                        # the samples sent before must keep theirs (`_same_batch`)
+                        else 'give the added samples other IDs'
+                    ),
                 )
             # recorded before the sheet goes: whatever lands in NOMAD is known
-            record = {
-                'collection_entry_id': collection_entry_id,
+            records[collection_entry_id] = {
                 'file_name': file_name,
-                # once each: a send retried after a failed one
-                'sheets': [*(h for h in sheets if h != sha256(sheet)), sha256(sheet)],
+                'before': sha256(before) if before else None,
+                'sent': sha256(sheet),
             }
-            await voice.writer.write_json(client, upload_id, SENT_FILE, record)
+            await _write_checked(client, voice, upload_id, [(SENT_FILE, records)])
             if sent is None:
                 sent = await voice.send_sheet(
                     client, upload_id, collection_entry_id, file_name, sheet
                 )
             else:
+                # NOMAD has no conditional write: looked at once more, right
+                # before, so a change there is lost only within this request
+                there = await voice.writer.read_raw_file(
+                    client, sent.upload_id, file_name
+                )
+                if there != before:
+                    raise HTTPException(
+                        status_code=409,
+                        detail='the sheet in NOMAD was changed there just now, '
+                        f'so it stays as it is: {voice.upload_url(sent.upload_id)}',
+                    )
                 await voice.resend_sheet(client, sent, file_name, sheet)
     except NomadAPIError as exc:
         raise _http_error(exc) from exc
@@ -1645,30 +1665,23 @@ async def send_sheet(
 
 
 async def _sent_before(
-    client,
-    voice: VoiceElnService,
-    upload_id: str,
-    collection_entry_id: str,
-    sent: EntryHandle,
-) -> tuple[dict, bytes]:
-    """The record of the sends (`SENT_FILE`) and the sheet NOMAD holds,
-    when sand may overwrite it: a sheet sand sent, not one changed in
-    NOMAD since."""
+    client, voice: VoiceElnService, record: dict | None, sent: EntryHandle
+) -> tuple[str, bytes]:
+    """The sent sheet's file name and the sheet NOMAD holds, when sand may
+    overwrite it: the one sand sent last, or the one before it when that
+    send failed (`record`, the collection's in `SENT_FILE`). Not one
+    changed in NOMAD since, nor an older one put back there: the samples
+    added after it have entries."""
     url = voice.upload_url(sent.upload_id)
-    record = await voice.writer.read_json(client, upload_id, SENT_FILE)
-    if (
-        record is None
-        or record.get('collection_entry_id') != collection_entry_id
-        or not record.get('file_name')
-        or not isinstance(record.get('sheets'), list)
-    ):
+    if not isinstance(record, dict) or not record.get('file_name'):
         raise HTTPException(
             status_code=409,
             detail='what was sent is not recorded here, so the sheet in NOMAD '
             f'stays as it is: {url}',
         )
+    # waited for: a send or an edit there still on its way lands first
     there = await voice.writer.read_raw_file(
-        client, sent.upload_id, record['file_name'], wait=False
+        client, sent.upload_id, record['file_name']
     )
     if there is None:
         raise HTTPException(
@@ -1677,13 +1690,13 @@ async def _sent_before(
             'To send the sheet anew, delete that upload too: '
             f'{url}',
         )
-    if sha256(there) not in record['sheets']:
+    if sha256(there) not in (record.get('before'), record.get('sent')):
         raise HTTPException(
             status_code=409,
             detail='the sheet in NOMAD was changed there since it was sent, '
             f'so it stays as it is: {url}',
         )
-    return record, there
+    return record['file_name'], there
 
 
 def _same_batch(

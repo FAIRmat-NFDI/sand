@@ -49,9 +49,15 @@ let pollTimer = null;
 let pollGeneration = 0;
 let current = null; // the experiment the card shows
 let downloading = false;
-let sendingFor = null; // entry id of the sheet on its way to NOMAD
+const sending = new Set(); // entry ids of the sheets on their way to NOMAD
+// entry id -> where this page sent the sheet: a "not sent" read from
+// before the send must not hide it
+const sentHere = new Map();
 let sentFor = null; // entry id of the sheet whose sent state is loaded
 let sentBefore = false; // that sheet is in NOMAD: a send replaces it
+// another sheet was picked and is loading: the card still shows the last
+// one, its send button and link must not stand under the new name
+let sendLeft = false;
 let editedReady = false; // the shown experiment's last job completed: an edited sheet exists
 let confirming = null; // entry id of the experiment whose Confirm all is on its way
 
@@ -253,16 +259,36 @@ function gateDownload(block) {
       : editedReady ? "" : "No edited sheet yet: the updates have not been read");
   // the original is there whatever the job does
   downloadOriginalBtn.disabled = downloading;
-  const why = sendBlock({
-    block, running, editedReady, jobRan: Boolean(decisionStatus), items: shownItems(),
-  });
-  const sending = Boolean(current) && sendingFor === current.entry_id;
+  const why = sendWhyNot();
+  const onItsWay = Boolean(current) && sending.has(current.entry_id);
   sendBtn.disabled = !statusKnown || !current || sentFor !== current.entry_id
-    || Boolean(why) || sending;
+    || Boolean(why) || onItsWay;
   sendBtn.title = why || (sentBefore
     ? "Replace the sheet in its NOMAD upload: NOMAD reads it again into the batch's entries"
     : "A new NOMAD upload with this sheet: NOMAD reads it into the batch's entries");
-  sendLabel.textContent = sending ? "Sending..." : sentBefore ? "Send again" : "Send to NOMAD";
+  sendLabel.textContent = onItsWay ? "Sending..." : sentBefore ? "Send again" : "Send to NOMAD";
+}
+
+function sendShown(experiment) {
+  return !sendLeft && stillShown(experiment);
+}
+
+export function leaveSend() {
+  sendLeft = true;
+  sentFor = null;
+  showSent(null);
+  gateDownload(blockShown);
+}
+
+function sendWhyNot() {
+  return sendBlock({
+    block: blockShown,
+    running,
+    editedReady,
+    jobRan: Boolean(decisionStatus),
+    items: shownItems(),
+    round: roundSize() > 0 || sendingRound,
+  });
 }
 
 function showSent(sent) {
@@ -273,22 +299,23 @@ function showSent(sent) {
 
 // where the experiment's sheet was sent, once per selection
 async function loadSent(experiment) {
+  const id = experiment.entry_id;
   sentFor = null;
-  showSent(null);
+  showSent(sentHere.get(id) || null);
   gateDownload(blockShown);
   try {
     const res = await fetch(experimentUrl(experiment, "sent"));
     // the body is read first: the sheet shown can change meanwhile
     const body = res.ok ? await res.json() : await errorDetail(res);
-    if (!stillShown(experiment)) return;
+    if (!sendShown(experiment)) return;
     if (!res.ok) {
       showError("Could not read where the sheet was sent: " + body);
       return;
     }
-    showSent(body);
-    sentFor = experiment.entry_id;
+    showSent(sentHere.get(id) || body);
+    sentFor = id;
   } catch (err) {
-    if (stillShown(experiment)) showError("Network error: " + err.message);
+    if (sendShown(experiment)) showError("Network error: " + err.message);
   }
   gateDownload(blockShown);
 }
@@ -304,22 +331,32 @@ async function sendSheet() {
       + "the batch's entries. The recordings and notes stay here.",
     "Send");
   // by entry id: a rename replaces the sheet's object
-  if (!ok || !stillShown(experiment)) return;
-  sendingFor = experiment.entry_id;
+  if (!ok || !sendShown(experiment)) return;
+  const id = experiment.entry_id;
+  // the dialog was open meanwhile: an edit ticked since is not in the sheet
+  const why = sending.has(id) ? "It is on its way" : sendWhyNot();
+  if (why) {
+    showError("Not sent: " + why);
+    return;
+  }
+  sending.add(id);
   gateDownload(blockShown);
   try {
     const res = await fetch(experimentUrl(experiment, "send"), { method: "POST" });
     const body = res.ok ? await res.json() : await errorDetail(res);
-    if (!stillShown(experiment)) return;
+    if (res.ok) sentHere.set(id, body);
+    if (!sendShown(experiment)) return;
     if (!res.ok) {
       showError("Sending failed: " + body);
+      // refused for what is in NOMAD: maybe sent from another tab since
+      if (res.status === 409) loadSent(experiment);
       return;
     }
     showSent(body);
   } catch (err) {
-    if (stillShown(experiment)) showError("Network error: " + err.message);
+    if (sendShown(experiment)) showError("Network error: " + err.message);
   } finally {
-    sendingFor = null;
+    sending.delete(id);
     gateDownload(blockShown);
   }
 }
@@ -601,6 +638,10 @@ export function showEdit(experiment, view) {
   confirmAllBtn.hidden = recomputeBtn.hidden = true;
   showTakeBack(null, false);
   updateProgress();
+  // the last sheet's link must not stay under another's name
+  sendLeft = false;
+  sentFor = null;
+  showSent(null);
   gateDownload("");
   readAgainBtn.hidden = true;
   applyResult.hidden = true;
@@ -761,6 +802,7 @@ export function initEdit() {
     if (current) recompute(current);
   });
   onRoundChange(() => {
+    gateDownload(blockShown); // a round not applied holds the send
     if (current && statusKnown && !running && !sendingRound) {
       showActions(lastStatus);
       startSoon(current);
