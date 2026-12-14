@@ -111,6 +111,9 @@ class FakeVoice:
     unrenamable: bool = False
     sent: EntryHandle | None = None  # where the sheet was sent
     sends: list[tuple[str, bytes]] = field(default_factory=list)  # (file name, sheet)
+    in_nomad: set[str] = field(default_factory=set)  # Nomad IDs NOMAD has already
+    asked_ids: list[str] = field(default_factory=list)
+    left_ids: set[str] = field(default_factory=set)  # those of an upload a send left
     sent_waits: list[bool] = field(default_factory=list)  # each sent_sheet's `wait`
 
     def build_client(self, token):
@@ -134,6 +137,15 @@ class FakeVoice:
         self.sends.append((file_name, sheet))
         self.sent = EntryHandle(upload_id='data-upload', entry_id='sheet-entry')
         return self.sent
+
+    async def take_back_left(self, client, upload_id, collection_entry_id):
+        # the samples of an upload a failed send left are in NOMAD no more
+        self.in_nomad -= self.left_ids
+        return {}
+
+    async def lab_ids_in_use(self, client, lab_ids):
+        self.asked_ids = list(lab_ids)
+        return [i for i in lab_ids if i in self.in_nomad]
 
     async def sent_sheet(self, client, upload_id, collection_entry_id, wait=False):
         self.sent_waits.append(wait)

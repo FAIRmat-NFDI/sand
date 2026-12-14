@@ -13,13 +13,19 @@ from sand.sheet_edit.workbook import sha256
 
 pytestmark = pytest.mark.asyncio
 
-NOMAD_ID = f'{letter("Experiment Info", "Nomad ID")}3'
+NOMAD_ID_COLUMN = letter('Experiment Info', 'Nomad ID')
 
 
 @pytest.fixture
 def sheet(synthetic_xlsx) -> bytes:
-    # the first sample's Nomad ID as Excel stored it
-    return with_formula_results(synthetic_xlsx, {NOMAD_ID: 'KIT_Synth_20250101_B1_0_1'})
+    # the first two samples' Nomad IDs as Excel stored them
+    return with_formula_results(
+        synthetic_xlsx,
+        {
+            f'{NOMAD_ID_COLUMN}3': 'KIT_Synth_20250101_B1_0_1',
+            f'{NOMAD_ID_COLUMN}4': 'KIT_Synth_20250101_B1_0_2',
+        },
+    )
 
 
 @pytest.fixture
@@ -149,3 +155,67 @@ async def test_nothing_is_sent_after_a_failed_first_reading(voice, sheet):
     assert response.status_code == HTTPStatus.CONFLICT
     assert 'not read yet' in response.json()['detail']
     assert voice.sends == []
+
+
+async def test_every_nomad_id_is_looked_up(voice, sheet):
+    voice.writer.files[ORIGINAL_FILE] = sheet
+
+    await send(voice)
+
+    assert voice.asked_ids == ['KIT_Synth_20250101_B1_0_1', 'KIT_Synth_20250101_B1_0_2']
+
+
+async def test_nothing_is_sent_with_a_nomad_id_in_nomad_already(voice, sheet):
+    # e.g. a copy of last month's sheet, the date not changed
+    voice.writer.files[ORIGINAL_FILE] = sheet
+    voice.in_nomad = {'KIT_Synth_20250101_B1_0_2'}
+
+    response = await send(voice)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    detail = response.json()['detail']
+    assert "1 of the sheet's Nomad IDs is in NOMAD already" in detail
+    assert 'KIT_Synth_20250101_B1_0_2' in detail
+    assert voice.sends == []
+
+
+async def test_the_upload_a_failed_send_left_does_not_take_the_ids(voice, sheet):
+    # it is deleted before the IDs are looked up
+    voice.writer.files[ORIGINAL_FILE] = sheet
+    voice.in_nomad = voice.left_ids = {'KIT_Synth_20250101_B1_0_1'}
+
+    response = await send(voice)
+
+    assert response.status_code == HTTPStatus.CREATED, response.text
+
+
+async def test_nothing_is_sent_with_a_nomad_id_twice(voice, synthetic_xlsx):
+    twice = with_formula_results(
+        synthetic_xlsx,
+        {
+            f'{NOMAD_ID_COLUMN}3': 'KIT_Synth_20250101_B1_0_1',
+            f'{NOMAD_ID_COLUMN}4': 'KIT_Synth_20250101_B1_0_1',
+        },
+    )
+    voice.writer.files[ORIGINAL_FILE] = twice
+
+    response = await send(voice)
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert 'more than one sample' in response.json()['detail']
+    assert voice.asked_ids == []  # refused before asking NOMAD
+    assert voice.sends == []
+
+
+async def test_a_long_list_of_taken_ids_is_counted(voice, synthetic_xlsx):
+    ids = {
+        f'{NOMAD_ID_COLUMN}{r}': f'KIT_Synth_20250101_B1_0_{r - 2}' for r in range(3, 8)
+    }
+    voice.writer.files[ORIGINAL_FILE] = with_formula_results(synthetic_xlsx, ids)
+    voice.in_nomad = set(ids.values())
+
+    response = await send(voice)
+
+    detail = response.json()['detail']
+    assert "5 of the sheet's Nomad IDs are in NOMAD already" in detail
+    assert 'KIT_Synth_20250101_B1_0_3 and 2 more' in detail

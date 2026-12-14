@@ -1536,8 +1536,9 @@ async def send_sheet(
     """Send the final sheet (`_final_sheet`) to a new upload as
     '<batch>.xlsx', named as NOMAD's parser names the batch, so the parser
     reads it into entries there. The sheet's own upload keeps the
-    recordings, notes and changelog. Once only: sending again is not
-    built yet."""
+    recordings, notes and changelog. Refused while a sample's Nomad ID is
+    another's, in the sheet or in NOMAD: NOMAD's parsers find samples by
+    it. Once only: sending again is not built yet."""
     voice = _voice_service(request)
     token = get_bearer_token(request)
 
@@ -1554,14 +1555,33 @@ async def send_sheet(
                     + voice.upload_url(sent.upload_id),
                 )
             sheet = await _final_sheet(client, voice, upload_id, collection_entry_id)
-            batch = await asyncio.to_thread(
-                lambda: catalog.batch_id(catalog.build(sheet))
-            )
+            built = await asyncio.to_thread(catalog.build, sheet)
+            batch = catalog.batch_id(built)
             if not batch or '/' in batch:
                 raise HTTPException(
                     status_code=422,
                     detail="the sheet's first Nomad ID names no batch "
                     f'({batch!r}); NOMAD names the batch after it',
+                )
+            lab_ids = [s.nomad_id for s in built.samples if s.nomad_id]
+            twice = sorted({i for i in lab_ids if lab_ids.count(i) > 1})
+            if twice:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f'{_some(twice)} {"is" if len(twice) == 1 else "are"} '
+                    'the Nomad ID of more than one sample: each sample needs '
+                    'its own',
+                )
+            # first: its samples would count as in NOMAD already
+            await voice.take_back_left(client, upload_id, collection_entry_id)
+            used = await voice.lab_ids_in_use(client, lab_ids)
+            if used:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"{len(used)} of the sheet's Nomad IDs "
+                    f'{"is" if len(used) == 1 else "are"} in NOMAD already '
+                    f'({_some(used)}): change the date or the batch name, so '
+                    'the samples get new IDs',
                 )
             sent = await voice.send_sheet(
                 client, upload_id, collection_entry_id, f'{batch}.xlsx', sheet
@@ -1570,6 +1590,17 @@ async def send_sheet(
         raise _http_error(exc) from exc
 
     return _sent_model(voice, sent)
+
+
+SHOWN_IDS = 3  # Nomad IDs a refusal names; the rest are counted
+
+
+def _some(ids: list[str]) -> str:
+    """'a, b, c and 40 more'"""
+    shown = ', '.join(ids[:SHOWN_IDS])
+    if len(ids) <= SHOWN_IDS:
+        return shown
+    return f'{shown} and {len(ids) - SHOWN_IDS} more'
 
 
 def _sent_model(voice: VoiceElnService, sent: EntryHandle) -> SentSheetModel:
