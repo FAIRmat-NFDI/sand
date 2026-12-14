@@ -540,6 +540,9 @@ test("the sheet goes to NOMAD when a download would give it", () => {
   assert.equal(sendBlock({ ...base, running: true }), "The updates are being read");
   assert.equal(sendBlock({ ...base, editedReady: true, block: "Decide every edit first" }),
     "Decide every edit first");
+  // ticks this page has not sent yet: the sheet does not have them
+  assert.equal(sendBlock({ ...base, editedReady: true, jobRan: true, round: true }),
+    "The ticks changed are not applied yet");
   // the notes not loaded yet: not known whether one waits
   assert.equal(sendBlock({ ...base, items: null }), "Loading the updates");
   // a job failed (after one that wrote, too): no sheet the server vouches for

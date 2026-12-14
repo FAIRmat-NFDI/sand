@@ -1544,7 +1544,10 @@ async def send_sheet(
 
     try:
         async with _upload_lock(upload_id), voice.build_client(token) as client:
-            sent = await voice.sent_sheet(client, upload_id, collection_entry_id)
+            # waited for: the link of a send that timed out lands first
+            sent = await voice.sent_sheet(
+                client, upload_id, collection_entry_id, wait=True
+            )
             if sent is not None:
                 raise HTTPException(
                     status_code=409,

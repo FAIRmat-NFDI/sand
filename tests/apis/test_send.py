@@ -112,6 +112,8 @@ async def test_a_sheet_is_sent_once(voice, sheet):
     assert response.status_code == HTTPStatus.CONFLICT
     assert 'http://nomad/data-upload' in response.json()['detail']
     assert voice.sends == []
+    # once the upload is idle: the link of a send that timed out has landed
+    assert voice.sent_waits == [True]
 
 
 async def test_a_sheet_without_a_nomad_id_is_not_sent(voice, synthetic_xlsx):

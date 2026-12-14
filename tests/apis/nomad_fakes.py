@@ -113,6 +113,7 @@ class FakeVoice:
     sends: list[tuple[str, bytes]] = field(default_factory=list)  # (file name, sheet)
     in_nomad: set[str] = field(default_factory=set)  # Nomad IDs NOMAD has already
     asked_ids: list[str] = field(default_factory=list)
+    sent_waits: list[bool] = field(default_factory=list)  # each sent_sheet's `wait`
 
     def build_client(self, token):
         assert token == TOKEN
@@ -140,7 +141,8 @@ class FakeVoice:
         self.asked_ids = list(lab_ids)
         return [i for i in lab_ids if i in self.in_nomad]
 
-    async def sent_sheet(self, client, upload_id, collection_entry_id):
+    async def sent_sheet(self, client, upload_id, collection_entry_id, wait=False):
+        self.sent_waits.append(wait)
         assert (upload_id, collection_entry_id) == (UPLOAD, COLLECTION)
         return self.sent
 

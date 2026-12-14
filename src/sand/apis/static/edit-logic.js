@@ -362,8 +362,10 @@ export function downloadBlock(status, items) {
 // the edited sheet gives, or the uploaded sheet while no job has run and
 // no update waits to be read into it. As the server decides it
 // (`_final_sheet`). `items`: the inputs list, null when not loaded.
-export function sendBlock({ block, running, editedReady, jobRan, items }) {
+// `round`: ticks changed here and not sent yet, which only this page knows.
+export function sendBlock({ block, running, editedReady, jobRan, items, round }) {
   if (running) return "The updates are being read";
+  if (round) return "The ticks changed are not applied yet";
   if (block) return block;
   if (items === null) return "Loading the updates";
   if (editedReady) return "";
