@@ -778,6 +778,25 @@ class VoiceElnService:
             await self._unsend(client, upload_id, mainfile, sent, exc)
         return sent
 
+    async def upload_published(
+        self, client: httpx.AsyncClient, upload_id: str
+    ) -> bool | None:
+        """None if the upload is gone."""
+        response = await client.get(f'/uploads/{upload_id}')
+        if response.status_code == HTTPStatus.NOT_FOUND:
+            return None
+        check_response(response, step='upload_published')
+        return bool(response.json().get('data', {}).get('published'))
+
+    async def resend_sheet(
+        self, client: httpx.AsyncClient, sent: EntryHandle, file_name: str, sheet: bytes
+    ) -> None:
+        """Replace the sent sheet (`send_sheet`) in its upload; NOMAD's
+        parsers read it again."""
+        await self.writer.upload_raw_file(
+            client, sent.upload_id, file_name, sheet, XLSX_CONTENT_TYPE
+        )
+
     async def take_back_left(
         self, client: httpx.AsyncClient, upload_id: str, collection_entry_id: str
     ) -> dict:

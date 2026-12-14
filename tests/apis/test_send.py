@@ -1,5 +1,6 @@
 """Sending the sheet to a NOMAD upload of its own, against a fake NOMAD."""
 
+import json
 from http import HTTPStatus
 
 import pytest
@@ -8,7 +9,7 @@ from synthetic_sheet import letter, with_formula_results
 from test_confirm_export import put_final, put_status
 
 from sand.services.voice_eln import EntryHandle
-from sand.sheet_edit.session import ORIGINAL_FILE
+from sand.sheet_edit.session import ORIGINAL_FILE, SENT_FILE
 from sand.sheet_edit.workbook import sha256
 
 pytestmark = pytest.mark.asyncio
@@ -57,6 +58,14 @@ async def test_an_unedited_sheet_is_sent_as_the_batch(voice, sheet):
     assert response.status_code == HTTPStatus.CREATED, response.text
     # named as the parser names the batch: the Nomad ID without the sample
     assert voice.sends == [('KIT_Synth_20250101_B1_0.xlsx', sheet)]
+    # what NOMAD gets is recorded: sent again, it may be overwritten
+    assert json.loads(voice.writer.files[SENT_FILE]) == {
+        COLLECTION: {
+            'file_name': 'KIT_Synth_20250101_B1_0.xlsx',
+            'before': None,
+            'sent': sha256(sheet),
+        }
+    }
     assert response.json() == {
         'upload_id': 'data-upload',
         'entry_id': 'sheet-entry',
@@ -103,16 +112,12 @@ async def test_nothing_is_sent_while_an_update_is_not_read(voice, sheet):
     assert voice.sends == []
 
 
-async def test_a_sheet_is_sent_once(voice, sheet):
+async def test_the_link_is_read_once_the_upload_is_idle(voice, sheet):
+    # the link of a send that timed out has landed by then
     voice.writer.files[ORIGINAL_FILE] = sheet
-    voice.sent = EntryHandle(upload_id='data-upload', entry_id='sheet-entry')
 
-    response = await send(voice)
+    await send(voice)
 
-    assert response.status_code == HTTPStatus.CONFLICT
-    assert 'http://nomad/data-upload' in response.json()['detail']
-    assert voice.sends == []
-    # once the upload is idle: the link of a send that timed out has landed
     assert voice.sent_waits == [True]
 
 
@@ -219,3 +224,238 @@ async def test_a_long_list_of_taken_ids_is_counted(voice, synthetic_xlsx):
     detail = response.json()['detail']
     assert "5 of the sheet's Nomad IDs are in NOMAD already" in detail
     assert 'KIT_Synth_20250101_B1_0_3 and 2 more' in detail
+
+
+BATCH_FILE = 'KIT_Synth_20250101_B1_0.xlsx'
+
+
+def with_ids(synthetic_xlsx, *ids: str) -> bytes:
+    """The sheet with these Nomad IDs from the first sample on."""
+    cells = {f'{NOMAD_ID_COLUMN}{row}': i for row, i in enumerate(ids, start=3)}
+    return with_formula_results(synthetic_xlsx, cells)
+
+
+IDS = ('KIT_Synth_20250101_B1_0_1', 'KIT_Synth_20250101_B1_0_2')
+
+
+@pytest.fixture
+def sent_once(voice, sheet):
+    """The sheet as sent before: its upload, its file and the record."""
+    voice.writer.files[ORIGINAL_FILE] = sheet
+    voice.sent = EntryHandle(upload_id='data-upload', entry_id='sheet-entry')
+    voice.writer.elsewhere['data-upload'] = {BATCH_FILE: sheet}
+    record(voice, before=None, sent=sha256(sheet))
+    return voice
+
+
+def record(voice, **hashes):
+    voice.writer.files[SENT_FILE] = json.dumps(
+        {COLLECTION: {'file_name': BATCH_FILE, **hashes}}
+    ).encode()
+
+
+@pytest.fixture
+def more(synthetic_xlsx) -> bytes:
+    """The sheet sent, a sample added."""
+    return with_ids(synthetic_xlsx, *IDS, 'KIT_Synth_20250101_B1_0_3')
+
+
+async def test_a_sheet_is_sent_again_into_its_upload(sent_once, sheet, more):
+    # a sample added: only its Nomad ID is looked up in NOMAD
+    put_final(sent_once, more)
+
+    response = await send(sent_once)
+
+    assert response.status_code == HTTPStatus.CREATED, response.text
+    assert response.json()['upload_id'] == 'data-upload'
+    assert sent_once.writer.elsewhere['data-upload'] == {BATCH_FILE: more}
+    assert sent_once.asked_ids == ['KIT_Synth_20250101_B1_0_3']
+    assert json.loads(sent_once.writer.files[SENT_FILE]) == {
+        COLLECTION: {
+            'file_name': BATCH_FILE,
+            'before': sha256(sheet),
+            'sent': sha256(more),
+        }
+    }
+
+
+async def test_an_unchanged_sheet_is_not_sent_again(sent_once, sheet):
+    response = await send(sent_once)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert 'in NOMAD already' in response.json()['detail']
+    assert sent_once.sends == []
+
+
+async def test_a_published_batch_is_not_sent_again(sent_once, more):
+    put_final(sent_once, more)
+    sent_once.published = True
+
+    response = await send(sent_once)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert 'published' in response.json()['detail']
+    assert sent_once.sends == []
+
+
+async def test_a_sheet_changed_in_nomad_is_not_overwritten(sent_once, more):
+    sent_once.writer.elsewhere['data-upload'][BATCH_FILE] = b'changed in NOMAD'
+    put_final(sent_once, more)
+
+    response = await send(sent_once)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert 'changed there' in response.json()['detail']
+    assert sent_once.writer.elsewhere['data-upload'][BATCH_FILE] == b'changed in NOMAD'
+
+
+async def test_an_older_sheet_put_back_in_nomad_is_not_overwritten(
+    sent_once, sheet, more
+):
+    # `more` was sent after `sheet`: its added sample has an entry, and a
+    # sheet checked against `sheet` could drop it
+    record(sent_once, before=sha256(more), sent=sha256(more))
+    put_final(sent_once, more)
+
+    response = await send(sent_once)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert 'changed there' in response.json()['detail']
+    assert sent_once.sends == []
+
+
+async def test_a_sheet_changed_in_nomad_during_the_send_is_not_overwritten(
+    sent_once, more
+):
+    put_final(sent_once, more)
+    files = sent_once.writer.elsewhere['data-upload']
+
+    async def changed_meanwhile(client, lab_ids):
+        files[BATCH_FILE] = b'changed in NOMAD'
+        return []
+
+    sent_once.lab_ids_in_use = changed_meanwhile
+
+    response = await send(sent_once)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert 'just now' in response.json()['detail']
+    assert files[BATCH_FILE] == b'changed in NOMAD'
+
+
+async def test_an_added_sample_with_a_taken_id_is_named(sent_once, more):
+    # not the date or the batch name: the samples sent keep their IDs
+    put_final(sent_once, more)
+    sent_once.in_nomad = {'KIT_Synth_20250101_B1_0_3'}
+
+    response = await send(sent_once)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert 'give the added samples other IDs' in response.json()['detail']
+
+
+async def test_a_record_nomad_did_not_store_sends_nothing(sent_once, more):
+    put_final(sent_once, more)
+    writer = sent_once.writer
+    stored = writer.upload_raw_files
+
+    async def lost(client, upload_id, files, directory=''):
+        kept = dict(writer.files)
+        await stored(client, upload_id, files, directory)
+        writer.files = kept
+
+    writer.upload_raw_files = lost
+
+    response = await send(sent_once)
+
+    assert response.status_code == HTTPStatus.BAD_GATEWAY
+    assert sent_once.sends == []
+
+
+async def test_nothing_is_sent_again_without_a_record(sent_once, more):
+    del sent_once.writer.files[SENT_FILE]
+    put_final(sent_once, more)
+
+    response = await send(sent_once)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert 'not recorded' in response.json()['detail']
+
+
+async def test_a_sample_gone_is_not_sent_again(sent_once, synthetic_xlsx):
+    # its entry would stay in NOMAD beside the others
+    put_final(sent_once, with_ids(synthetic_xlsx, IDS[0]))
+
+    response = await send(sent_once)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    detail = response.json()['detail']
+    assert 'KIT_Synth_20250101_B1_0_2 is not in the sheet any more' in detail
+    assert sent_once.sends == []
+
+
+async def test_a_new_batch_name_is_not_sent_again(sent_once, synthetic_xlsx):
+    # every sample kept, but a new one first: the parser would name the
+    # batch after it and keep the old batch entry
+    put_final(
+        sent_once,
+        with_ids(
+            synthetic_xlsx,
+            'KIT_Synth_20250101_B2_0_9',
+            'KIT_Synth_20250101_B1_0_1',
+            'KIT_Synth_20250101_B1_0_2',
+        ),
+    )
+
+    response = await send(sent_once)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert 'named after the first Nomad ID' in response.json()['detail']
+    assert sent_once.sends == []
+
+
+async def test_a_sheet_whose_upload_was_deleted_is_sent_anew(sent_once, more):
+    sent_once.published = None  # the upload deleted in NOMAD
+    put_final(sent_once, more)
+
+    response = await send(sent_once)
+
+    assert response.status_code == HTTPStatus.CREATED, response.text
+    # a first send: every Nomad ID looked up, a new upload
+    assert sent_once.asked_ids == [*IDS, 'KIT_Synth_20250101_B1_0_3']
+    assert sent_once.sends == [(BATCH_FILE, more)]
+
+
+async def test_a_sheet_deleted_in_nomad_is_named(sent_once, more):
+    del sent_once.writer.elsewhere['data-upload'][BATCH_FILE]
+    put_final(sent_once, more)
+
+    response = await send(sent_once)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert 'was deleted from its NOMAD upload' in response.json()['detail']
+
+
+async def test_another_sheets_record_is_kept(sent_once, sheet, more):
+    # several sheets of one upload: each its own destination
+    records = json.loads(sent_once.writer.files[SENT_FILE])
+    records['another sheet'] = {'file_name': 'other.xlsx', 'sent': 'h'}
+    sent_once.writer.files[SENT_FILE] = json.dumps(records).encode()
+    put_final(sent_once, more)
+
+    response = await send(sent_once)
+
+    assert response.status_code == HTTPStatus.CREATED, response.text
+    records = json.loads(sent_once.writer.files[SENT_FILE])
+    assert records['another sheet'] == {'file_name': 'other.xlsx', 'sent': 'h'}
+    assert records[COLLECTION]['sent'] == sha256(more)
+
+
+async def test_a_send_retried_after_a_failed_one(sent_once, sheet, more):
+    record(sent_once, before=sha256(sheet), sent=sha256(more))  # it never arrived
+    put_final(sent_once, more)
+
+    response = await send(sent_once)
+
+    assert response.status_code == HTTPStatus.CREATED, response.text
+    assert sent_once.writer.elsewhere['data-upload'] == {BATCH_FILE: more}
