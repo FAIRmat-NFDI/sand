@@ -16,12 +16,14 @@ from sand.models.input_collections import (
     CreateNoteRequest,
     FeedbackRequest,
     FeedbackResponse,
+    FromBatchRequest,
     InputCollectionListResponse,
     InputCollectionResponse,
     InputCollectionSummaryModel,
     InputItemModel,
     InputListResponse,
     JobResponse,
+    OriginModel,
     RenameRequest,
     ReviseInputRequest,
     ReviseInputResponse,
@@ -35,6 +37,7 @@ from sand.services.nomad_api import (
     NomadAPIError,
     NomadAuthError,
     check_response,
+    entry_mainfile,
 )
 from sand.services.voice_eln import (
     AUDIO_EXTENSIONS,
@@ -48,6 +51,7 @@ from sand.sheet_edit.session import (
     CHANGELOG_FILE,
     CHECKPOINT_FILE,
     CONFIRMATIONS_FILE,
+    COPIED_FROM_FILE,
     FINAL_FILE,
     ORIGINAL_FILE,
     REJECTIONS_FILE,
@@ -330,34 +334,142 @@ async def create_sheet_input_collection(
 
     try:
         async with voice.build_client(token) as client:
-            # the file's name is the original's download name later
-            result = await voice.create_input_collection(
-                client, name, description=file_name
+            result = await _new_sheet(
+                client,
+                voice,
+                name,
+                file_name,
+                [(ORIGINAL_FILE, xlsx, XLSX_CONTENT_TYPE)],
             )
-            try:
-                await voice.writer.upload_raw_file(
-                    client, result.upload_id, ORIGINAL_FILE, xlsx, XLSX_CONTENT_TYPE
-                )
-            except NomadAPIError as exc:
-                # without its sheet the collection's edit job can only
-                # fail: take it back
-                try:
-                    await voice.delete_input_collection(client, result.upload_id)
-                except NomadAPIError:
-                    raise HTTPException(
-                        status_code=502,
-                        detail=f'{_nomad_detail(exc)}; the half-made sheet '
-                        f'{result.upload_id} could not be removed either',
-                    ) from exc
-                raise
     except NomadAPIError as exc:
         raise _http_error(exc) from exc
 
+    return _new_sheet_model(voice, name, result)
+
+
+@router.post(
+    '/input-collections/from-batch',
+    response_model=InputCollectionSummaryModel,
+    status_code=201,
+)
+async def create_sheet_from_batch(
+    body: FromBatchRequest, request: Request
+) -> InputCollectionSummaryModel:
+    """A new sheet whose original is a copy of a batch sheet in NOMAD
+    (`list_batches`), published or not; the batch stays as it is. Checked
+    and refused as an uploaded sheet is."""
+    voice = _voice_service(request)
+    token = get_bearer_token(request)
+
+    try:
+        async with voice.build_client(token) as client:
+            mainfile = await entry_mainfile(
+                client, body.upload_id, body.entry_id, step='batch_sheet'
+            )
+            # a published upload is read-only: wait=False reads it as it is
+            xlsx = await voice.writer.read_raw_file(
+                client, body.upload_id, mainfile, wait=False
+            )
+            if xlsx is None:
+                raise HTTPException(
+                    status_code=404, detail=f'{mainfile} is not in its upload any more'
+                )
+            problems = await asyncio.to_thread(ingest_problems, xlsx)
+            if problems:
+                raise HTTPException(status_code=422, detail={'problems': problems})
+            file_name = PurePath(mainfile).name
+            batch = PurePath(file_name).stem
+            name = body.name.strip() or f'{batch} (copy)'
+            origin = {
+                'upload_id': body.upload_id,
+                'entry_id': body.entry_id,
+                'name': batch,
+            }
+            result = await _new_sheet(
+                client,
+                voice,
+                name,
+                file_name,
+                [
+                    (ORIGINAL_FILE, xlsx, XLSX_CONTENT_TYPE),
+                    (COPIED_FROM_FILE, _json(origin), JSON_TYPE),
+                ],
+            )
+    except NomadAPIError as exc:
+        raise _http_error(exc) from exc
+
+    return _new_sheet_model(voice, name, result)
+
+
+async def _new_sheet(
+    client,
+    voice: VoiceElnService,
+    name: str,
+    file_name: str,
+    files: list[tuple[str, bytes, str]],
+) -> EntryHandle:
+    """A collection with its sheet_edit/ files (the original, unchanged,
+    among them), in one write; all of it or nothing."""
+    # the file's name is the original's download name later
+    result = await voice.create_input_collection(client, name, description=file_name)
+    try:
+        await voice.writer.upload_raw_files(
+            client,
+            result.upload_id,
+            [
+                (path.rpartition('/')[2], content, ctype)
+                for path, content, ctype in files
+            ],
+            directory=ORIGINAL_FILE.rpartition('/')[0],
+        )
+    except NomadAPIError as exc:
+        # without its sheet the collection's edit job can only fail: take
+        # it back
+        try:
+            await voice.delete_input_collection(client, result.upload_id)
+        except NomadAPIError:
+            raise HTTPException(
+                status_code=502,
+                detail=f'{_nomad_detail(exc)}; the half-made sheet '
+                f'{result.upload_id} could not be removed either',
+            ) from exc
+        raise
+    return result
+
+
+def _new_sheet_model(
+    voice: VoiceElnService, name: str, result: EntryHandle
+) -> InputCollectionSummaryModel:
     return InputCollectionSummaryModel(
         name=name,
         # NOMAD stamps the entry a moment later; the list shows this one
         created=datetime.now(timezone.utc).isoformat(),
         **_entry_response(voice, result.upload_id, result.entry_id),
+    )
+
+
+@router.get('/input-collections/{upload_id}/origin', response_model=OriginModel | None)
+async def sheet_origin(upload_id: str, request: Request) -> OriginModel | None:
+    """The batch sheet in NOMAD this sheet was copied from, None if it was
+    uploaded from a file."""
+    voice = _voice_service(request)
+    token = get_bearer_token(request)
+
+    try:
+        async with voice.build_client(token) as client:
+            origin = await voice.writer.read_json(
+                client, upload_id, COPIED_FROM_FILE, wait=False
+            )
+    except NomadAPIError as exc:
+        raise _http_error(exc) from exc
+
+    if origin is None:
+        return None
+    return OriginModel(
+        upload_id=origin['upload_id'],
+        entry_id=origin['entry_id'],
+        name=origin['name'],
+        upload_url=voice.upload_url(origin['upload_id']),
     )
 
 

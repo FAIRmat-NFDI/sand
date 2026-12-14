@@ -13,6 +13,7 @@ beside the original sheet.
     sheet_edit/changelog.json       the workflow's: what the final sheet changed
     sheet_edit/status.json          the workflow's: progress, previews
     sheet_edit/sent.json            the API's: the sheets sent to NOMAD
+    sheet_edit/copied_from.json     the API's: the batch in NOMAD it was copied from
 
 One writer per file. The API writes the confirmations, so a confirmation
 made in the browser while the job runs is never overwritten by the job.
@@ -47,6 +48,8 @@ STATUS_FILE = 'sheet_edit/status.json'
 # the sent sheet's file name, and the hash of every sheet sent there:
 # NOMAD's copy must be one of them before sand overwrites it
 SENT_FILE = 'sheet_edit/sent.json'
+# the batch sheet in NOMAD a sheet was copied from: upload, entry, name
+COPIED_FROM_FILE = 'sheet_edit/copied_from.json'
 
 KEEP_PER_WORDS = 8  # answers kept per words in the shared cache
 
