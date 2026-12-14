@@ -111,6 +111,8 @@ class FakeVoice:
     unrenamable: bool = False
     sent: EntryHandle | None = None  # where the sheet was sent
     sends: list[tuple[str, bytes]] = field(default_factory=list)  # (file name, sheet)
+    in_nomad: set[str] = field(default_factory=set)  # Nomad IDs NOMAD has already
+    asked_ids: list[str] = field(default_factory=list)
 
     def build_client(self, token):
         assert token == TOKEN
@@ -133,6 +135,10 @@ class FakeVoice:
         self.sends.append((file_name, sheet))
         self.sent = EntryHandle(upload_id='data-upload', entry_id='sheet-entry')
         return self.sent
+
+    async def lab_ids_in_use(self, client, lab_ids):
+        self.asked_ids = list(lab_ids)
+        return [i for i in lab_ids if i in self.in_nomad]
 
     async def sent_sheet(self, client, upload_id, collection_entry_id):
         assert (upload_id, collection_entry_id) == (UPLOAD, COLLECTION)

@@ -1052,3 +1052,25 @@ async def test_an_upload_that_cannot_be_taken_back_is_named():
             )
 
     assert f'upload {DATA_UPLOAD_ID} may hold the sheet' in info.value.detail
+
+
+async def test_the_nomad_ids_nomad_has_already():
+    queries = []
+
+    def handler(request):
+        queries.append(json.loads(request.content))
+        # a sample of another upload; the KIT_ prefix NOMAD adds is no ID
+        lab_ids = ['KIT_S_0_2', 'KIT_']
+        return httpx.Response(
+            200, json={'data': [{'results': {'eln': {'lab_ids': lab_ids}}}]}
+        )
+
+    async with _client(handler) as client:
+        used = await _service().lab_ids_in_use(client, ['KIT_S_0_1', 'KIT_S_0_2'])
+
+    assert used == ['KIT_S_0_2']
+    # what the user can see: where the parsers look samples up
+    assert queries[0]['owner'] == 'visible'
+    assert queries[0]['query'] == {
+        'results.eln.lab_ids:any': ['KIT_S_0_1', 'KIT_S_0_2']
+    }

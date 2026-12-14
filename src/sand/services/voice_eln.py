@@ -810,6 +810,39 @@ class VoiceElnService:
             return False
         return True
 
+    async def lab_ids_in_use(
+        self, client: httpx.AsyncClient, lab_ids: list[str]
+    ) -> list[str]:
+        """Those of `lab_ids` an entry the user can see has already: where
+        NOMAD's parsers look a sample up by its Nomad ID, so a second
+        sample of that ID leaves its measurements without a sample."""
+        wanted = set(lab_ids)
+        used: set[str] = set()
+        page_after_value = None
+        while wanted:
+            pagination = {'page_size': 100}
+            if page_after_value:
+                pagination['page_after_value'] = page_after_value
+            response = await client.post(
+                '/entries/query',
+                json={
+                    'owner': 'visible',
+                    'query': {'results.eln.lab_ids:any': sorted(wanted)},
+                    'required': {'include': ['results.eln.lab_ids']},
+                    'pagination': pagination,
+                },
+            )
+            check_response(response, step='lab_ids_in_use')
+            body = response.json()
+            page = body.get('data', [])
+            for entry in page:
+                eln = (entry.get('results') or {}).get('eln') or {}
+                used |= wanted & set(eln.get('lab_ids') or [])
+            page_after_value = body.get('pagination', {}).get('next_page_after_value')
+            if not page_after_value or not page:
+                break
+        return [i for i in lab_ids if i in used]
+
     async def sent_sheet(
         self, client: httpx.AsyncClient, upload_id: str, collection_entry_id: str
     ) -> EntryHandle | None:
