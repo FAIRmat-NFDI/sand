@@ -115,3 +115,25 @@ async def test_a_missing_directory_lists_nothing():
         base_url=BASE_URL,
     ) as client:
         assert await writer.list_raw_dir(client, UPLOAD, 'sheet_edit') == []
+
+
+async def test_a_lab_file_name_is_read_as_it_is():
+    # '#' would cut the path short, '?' start a query
+    paths = []
+
+    def handler(request):
+        paths.append(request.url.raw_path.decode())
+        return httpx.Response(200, content=b'XLSX')
+
+    writer = RawFileWriter(retry_interval_s=0, write_timeout_s=5)
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url=BASE_URL
+    ) as client:
+        content = await writer.read_raw_file(
+            client, UPLOAD, 'sheets/Batch #3 50%?.xlsx', wait=False
+        )
+
+    assert content == b'XLSX'
+    assert paths == [
+        f'/api/v1/uploads/{UPLOAD}/raw/sheets/Batch%20%233%2050%25%3F.xlsx'
+    ]

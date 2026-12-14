@@ -5,7 +5,7 @@ import json
 import time
 from dataclasses import dataclass
 from http import HTTPStatus
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import quote, urlparse, urlunparse
 
 import httpx
 
@@ -141,6 +141,11 @@ async def entry_mainfile(
     return entries[0]['mainfile']
 
 
+def _path(path: str) -> str:
+    """A raw path in a URL: a lab's file name can hold '#', '?' or '%'."""
+    return quote(path, safe='/')
+
+
 # sand's own files: NOMAD stores them and parses nothing there, so a write
 # or delete skips processing the upload (each run is seconds; #202)
 UNPROCESSED_DIR = 'sheet_edit'
@@ -222,7 +227,7 @@ class RawFileWriter:
         while True:
             await self.wait_until_writable(client, upload_id, deadline, description)
             response = await client.put(
-                f'/uploads/{upload_id}/raw/{directory}', **request
+                f'/uploads/{upload_id}/raw/{_path(directory)}', **request
             )
             if (
                 response.status_code == HTTPStatus.BAD_REQUEST
@@ -307,7 +312,7 @@ class RawFileWriter:
             await self.wait_until_writable(
                 client, upload_id, time.monotonic() + self.write_timeout_s, file_name
             )
-        response = await client.get(f'/uploads/{upload_id}/raw/{file_name}')
+        response = await client.get(f'/uploads/{upload_id}/raw/{_path(file_name)}')
         if response.status_code == HTTPStatus.NOT_FOUND:
             return None
         check_response(response, step='read_raw_file')
@@ -319,7 +324,8 @@ class RawFileWriter:
         """The names of the files in `directory` (not its directories);
         none when it does not exist."""
         response = await client.get(
-            f'/uploads/{upload_id}/rawdir/{directory}', params={'page_size': 1000}
+            f'/uploads/{upload_id}/rawdir/{_path(directory)}',
+            params={'page_size': 1000},
         )
         if response.status_code == HTTPStatus.NOT_FOUND:
             return []
@@ -336,7 +342,7 @@ class RawFileWriter:
         while True:
             await self.wait_until_writable(client, upload_id, deadline, file_name)
             response = await client.delete(
-                f'/uploads/{upload_id}/raw/{file_name}',
+                f'/uploads/{upload_id}/raw/{_path(file_name)}',
                 params=_processing(file_name.rpartition('/')[0]),
             )
             if response.status_code == HTTPStatus.NOT_FOUND:
@@ -411,7 +417,7 @@ class RawFileWriter:
             await self.wait_until_writable(
                 client, upload_id, time.monotonic() + self.write_timeout_s, mainfile
             )
-        response = await client.get(f'/uploads/{upload_id}/raw/{mainfile}')
+        response = await client.get(f'/uploads/{upload_id}/raw/{_path(mainfile)}')
         if response.status_code == HTTPStatus.NOT_FOUND:
             raise NomadAPIError(
                 HTTPStatus.NOT_FOUND,

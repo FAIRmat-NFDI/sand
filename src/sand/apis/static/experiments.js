@@ -103,7 +103,9 @@ export function showSheet(experiment, view) {
   sheetNameEl.textContent = listed.name || listed.upload_id;
   sheetLink.href = experiment.entry_url;
   sheetLink.hidden = false;
-  if (experiment.entry_id !== originFor) loadOrigin(experiment);
+  // with the sheet's view: a new sheet's files have landed in NOMAD
+  if (view && experiment.entry_id !== originFor) loadOrigin(experiment);
+  else if (!view && experiment.entry_id !== originFor) sheetOrigin.hidden = true;
   if (!view) {
     renderParts(sheetMeta, view === null ? ["Made without a sheet: nothing to update here."] : []);
     renderParts(sheetStack, []);
@@ -307,7 +309,7 @@ function resetUpload() {
   chosenFile = null;
   sheetFile.value = "";
   sheetNameInput.value = "";
-  sheetNameInput.placeholder = "Name of the sheet (defaults to the file's)";
+  sheetNameInput.placeholder = "Name of the sheet (defaults to the file's or batch's)";
   dropText.textContent = "Drop the Excel sheet here, or";
   dropZone.classList.remove("has-file");
   sheetProblems.replaceChildren();
@@ -367,7 +369,10 @@ async function uploadSheet() {
 // A new sheet with a copy of a batch's Excel from NOMAD, checked as an
 // uploaded sheet is.
 async function newFromBatch(batch, button) {
-  if (locked || uploading) return;
+  if (locked || uploading) {
+    showError(locked ? "Stop the recording first." : "Wait: a sheet is being made.");
+    return;
+  }
   clearError();
   sheetProblems.replaceChildren();
   sheetProblems.hidden = true;
@@ -378,7 +383,11 @@ async function newFromBatch(batch, button) {
     const res = await fetch("api/input-collections/from-batch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ upload_id: batch.upload_id, entry_id: batch.entry_id }),
+      body: JSON.stringify({
+        upload_id: batch.upload_id,
+        entry_id: batch.entry_id,
+        name: sheetNameInput.value.trim(),
+      }),
     });
     if (await shownProblems(res)) return;
     if (!res.ok) {

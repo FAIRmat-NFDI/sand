@@ -448,6 +448,7 @@ a.btn {
 
 .sheet-origin {
   margin-left: 12px;
+  overflow-wrap: anywhere;
 }
 
 .batch-meta {

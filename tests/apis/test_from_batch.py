@@ -56,6 +56,8 @@ async def test_a_batch_in_nomad_becomes_a_new_sheet(voice, synthetic_xlsx):
     }
     # the batch in NOMAD stays as it is
     assert voice.writer.elsewhere[BATCH_UPLOAD] == {BATCH_FILE: synthetic_xlsx}
+    # a published upload refuses a wait for it to be writable
+    assert voice.writer.reads_elsewhere == [(BATCH_UPLOAD, BATCH_FILE, False)]
 
 
 async def test_a_copy_takes_the_name_given(voice, synthetic_xlsx):
@@ -104,3 +106,22 @@ async def test_an_uploaded_sheet_came_from_no_batch(voice):
 
     assert response.status_code == HTTPStatus.OK
     assert response.json() is None
+
+
+async def test_a_damaged_record_is_no_origin(voice):
+    voice.writer.files[COPIED_FROM_FILE] = json.dumps({'upload_id': 'x'}).encode()
+
+    response = await origin(voice)
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.json() is None
+
+
+async def test_a_half_made_copy_is_taken_back(voice, synthetic_xlsx):
+    voice.writer.elsewhere[BATCH_UPLOAD] = {BATCH_FILE: synthetic_xlsx}
+    voice.writer.failing = True
+
+    response = await copy(voice)
+
+    assert response.status_code >= HTTPStatus.BAD_REQUEST
+    assert voice.deleted == [UPLOAD]

@@ -363,6 +363,7 @@ async def create_sheet_from_batch(
 
     try:
         async with voice.build_client(token) as client:
+            # any entry the user can see: a colleague's published batch too
             mainfile = await entry_mainfile(
                 client, body.upload_id, body.entry_id, step='batch_sheet'
             )
@@ -410,6 +411,9 @@ async def _new_sheet(
 ) -> EntryHandle:
     """A collection with its sheet_edit/ files (the original, unchanged,
     among them), in one write; all of it or nothing."""
+    directory = ORIGINAL_FILE.rpartition('/')[0]
+    if any(path.rpartition('/')[0] != directory for path, _, _ in files):
+        raise ValueError(f'_new_sheet writes files of {directory}/ only')
     # the file's name is the original's download name later
     result = await voice.create_input_collection(client, name, description=file_name)
     try:
@@ -420,7 +424,7 @@ async def _new_sheet(
                 (path.rpartition('/')[2], content, ctype)
                 for path, content, ctype in files
             ],
-            directory=ORIGINAL_FILE.rpartition('/')[0],
+            directory=directory,
         )
     except NomadAPIError as exc:
         # without its sheet the collection's edit job can only fail: take
@@ -463,7 +467,8 @@ async def sheet_origin(upload_id: str, request: Request) -> OriginModel | None:
     except NomadAPIError as exc:
         raise _http_error(exc) from exc
 
-    if origin is None:
+    keys = ('upload_id', 'entry_id', 'name')
+    if origin is None or not all(isinstance(origin.get(k), str) for k in keys):
         return None
     return OriginModel(
         upload_id=origin['upload_id'],
