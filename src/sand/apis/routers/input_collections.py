@@ -1545,7 +1545,10 @@ async def send_sheet(
 
     try:
         async with _upload_lock(upload_id), voice.build_client(token) as client:
-            sent = await voice.sent_sheet(client, upload_id, collection_entry_id)
+            # waited for: the link of a send that timed out lands first
+            sent = await voice.sent_sheet(
+                client, upload_id, collection_entry_id, wait=True
+            )
             sheet = await _final_sheet(client, voice, upload_id, collection_entry_id)
             built = await asyncio.to_thread(catalog.build, sheet)
             batch = catalog.batch_id(built)
@@ -1570,6 +1573,8 @@ async def send_sheet(
                 # never sent, or its upload deleted in NOMAD: a new one
                 sent = None
                 file_name, sheets, new_ids = f'{batch}.xlsx', [], lab_ids
+                # first: its samples would count as in NOMAD already
+                await voice.take_back_left(client, upload_id, collection_entry_id)
             else:
                 if published:
                     raise HTTPException(

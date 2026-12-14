@@ -110,6 +110,15 @@ async def test_nothing_is_sent_while_an_update_is_not_read(voice, sheet):
     assert voice.sends == []
 
 
+async def test_the_link_is_read_once_the_upload_is_idle(voice, sheet):
+    # the link of a send that timed out has landed by then
+    voice.writer.files[ORIGINAL_FILE] = sheet
+
+    await send(voice)
+
+    assert voice.sent_waits == [True]
+
+
 async def test_a_sheet_without_a_nomad_id_is_not_sent(voice, synthetic_xlsx):
     voice.writer.files[ORIGINAL_FILE] = synthetic_xlsx  # no stored Nomad IDs
 
@@ -171,6 +180,16 @@ async def test_nothing_is_sent_with_a_nomad_id_in_nomad_already(voice, sheet):
     assert "1 of the sheet's Nomad IDs is in NOMAD already" in detail
     assert 'KIT_Synth_20250101_B1_0_2' in detail
     assert voice.sends == []
+
+
+async def test_the_upload_a_failed_send_left_does_not_take_the_ids(voice, sheet):
+    # it is deleted before the IDs are looked up
+    voice.writer.files[ORIGINAL_FILE] = sheet
+    voice.in_nomad = voice.left_ids = {'KIT_Synth_20250101_B1_0_1'}
+
+    response = await send(voice)
+
+    assert response.status_code == HTTPStatus.CREATED, response.text
 
 
 async def test_nothing_is_sent_with_a_nomad_id_twice(voice, synthetic_xlsx):

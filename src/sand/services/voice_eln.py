@@ -11,6 +11,7 @@ import httpx
 from nomad.utils import generate_entry_id
 
 from sand.services.nomad_api import (
+    UNPROCESSED_DIR,
     XLSX_CONTENT_TYPE,
     NomadAPIError,
     RawFileWriter,
@@ -34,6 +35,10 @@ AUDIO_INPUT_M_DEF = 'nomad_voice_eln.schema_packages.schema_package.AudioInput'
 
 # Mainfile of the InputCollection entry in an experiment upload created by sand.
 EXPERIMENT_MAINFILE = 'experiment.archive.json'
+
+# collection entry id -> the data upload its last send made, written before
+# the sheet goes there: an upload a failed send left unlinked is found again
+SENDING_FILE = f'{UNPROCESSED_DIR}/sending.json'
 
 # Audio types the nomad-voice-eln parser matches (its mainfile_name_re);
 # a file with any other extension is stored but never becomes an audio entry.
@@ -717,14 +722,24 @@ class VoiceElnService:
         """Put the sheet into a new upload of its own, where NOMAD's parsers
         read it into entries, and link the sheet's entry from the
         collection (`derived_entries`). The work upload stays apart: it can
-        stay private when the data upload is published."""
+        stay private when the data upload is published.
+
+        Only for a collection that links no upload (`sent_sheet`, waited):
+        the upload an earlier send left (`SENDING_FILE`) is deleted first."""
         mainfile = await self.resolve_collection_mainfile(
             client, upload_id, collection_entry_id
         )
+        sending = await self.take_back_left(client, upload_id, collection_entry_id)
         data_upload_id = await create_upload(
             client, upload_name=posixpath.splitext(file_name)[0]
         )
         try:
+            await self.writer.write_json(
+                client,
+                upload_id,
+                SENDING_FILE,
+                {**sending, collection_entry_id: data_upload_id},
+            )
             await self.writer.upload_raw_file(
                 client, data_upload_id, file_name, sheet, XLSX_CONTENT_TYPE
             )
@@ -732,7 +747,11 @@ class VoiceElnService:
             # an upload without its sheet is of no use: take it back. A PUT
             # can also land and time out, and the sheet then is in it
             if await self._take_back(client, data_upload_id):
-                raise
+                if isinstance(exc, NomadAPIError):
+                    raise
+                raise NomadAPIError(
+                    0, f'{exc}; nothing was sent, send again', step='send_sheet'
+                ) from exc
             raise NomadAPIError(
                 getattr(exc, 'status_code', 0),
                 f'{exc}; upload {data_upload_id} may hold the sheet: delete it '
@@ -778,6 +797,23 @@ class VoiceElnService:
             client, sent.upload_id, file_name, sheet, XLSX_CONTENT_TYPE
         )
 
+    async def take_back_left(
+        self, client: httpx.AsyncClient, upload_id: str, collection_entry_id: str
+    ) -> dict:
+        """Delete the upload an earlier send of this collection left
+        (`SENDING_FILE`); returns the record. Only for a collection that
+        links no upload."""
+        sending = await self.writer.read_json(client, upload_id, SENDING_FILE) or {}
+        left = sending.get(collection_entry_id)
+        if left and not await self._take_back(client, left):
+            raise NomadAPIError(
+                HTTPStatus.CONFLICT,
+                f'an earlier send left upload {left}, not linked to this sheet: '
+                'delete it before sending again',
+                step='send_sheet',
+            )
+        return sending
+
     async def _unsend(
         self,
         client: httpx.AsyncClient,
@@ -798,7 +834,8 @@ class VoiceElnService:
             raise NomadAPIError(
                 status,
                 f'{error}; the sheet is in upload {sent.upload_id}, maybe not '
-                'linked to this sheet: open this sheet again to see',
+                'linked to this sheet: open this sheet again to see. If it is '
+                'not, send again: that upload is deleted first',
                 step='link_sent_sheet',
             ) from error
         if _sent_in(archive) == sent:
@@ -810,7 +847,7 @@ class VoiceElnService:
         raise NomadAPIError(
             status,
             f'{error}; the sheet is in upload {sent.upload_id} but not linked '
-            'to this sheet: delete that upload before sending again',
+            'to this sheet: send again, that upload is deleted first',
             step='link_sent_sheet',
         ) from error
 
@@ -825,7 +862,9 @@ class VoiceElnService:
                 'the sent sheet',
             )
             await delete_upload(client, data_upload_id)
-        except (NomadAPIError, httpx.HTTPError):
+        except NomadAPIError as exc:
+            return exc.status_code == HTTPStatus.NOT_FOUND  # gone already
+        except httpx.HTTPError:
             return False
         return True
 
@@ -864,15 +903,20 @@ class VoiceElnService:
         return [i for i in lab_ids if i in used]
 
     async def sent_sheet(
-        self, client: httpx.AsyncClient, upload_id: str, collection_entry_id: str
+        self,
+        client: httpx.AsyncClient,
+        upload_id: str,
+        collection_entry_id: str,
+        *,
+        wait: bool = False,
     ) -> EntryHandle | None:
-        """Where the sheet was sent (`send_sheet`), None if not yet."""
+        """Where the sheet was sent (`send_sheet`), None if not yet.
+        `wait`: once the upload is idle, so a link written by a send that
+        timed out has landed."""
         mainfile = await self.resolve_collection_mainfile(
             client, upload_id, collection_entry_id
         )
-        archive = await self.writer.read_archive(
-            client, upload_id, mainfile, wait=False
-        )
+        archive = await self.writer.read_archive(client, upload_id, mainfile, wait=wait)
         return _sent_in(archive)
 
     async def input_collection_name(
