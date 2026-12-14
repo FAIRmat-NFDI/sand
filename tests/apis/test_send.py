@@ -191,4 +191,19 @@ async def test_nothing_is_sent_with_a_nomad_id_twice(voice, synthetic_xlsx):
 
     assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
     assert 'more than one sample' in response.json()['detail']
+    assert voice.asked_ids == []  # refused before asking NOMAD
     assert voice.sends == []
+
+
+async def test_a_long_list_of_taken_ids_is_counted(voice, synthetic_xlsx):
+    ids = {
+        f'{NOMAD_ID_COLUMN}{r}': f'KIT_Synth_20250101_B1_0_{r - 2}' for r in range(3, 8)
+    }
+    voice.writer.files[ORIGINAL_FILE] = with_formula_results(synthetic_xlsx, ids)
+    voice.in_nomad = set(ids.values())
+
+    response = await send(voice)
+
+    detail = response.json()['detail']
+    assert "5 of the sheet's Nomad IDs are in NOMAD already" in detail
+    assert 'KIT_Synth_20250101_B1_0_3 and 2 more' in detail

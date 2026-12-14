@@ -1059,7 +1059,7 @@ async def test_the_nomad_ids_nomad_has_already():
 
     def handler(request):
         queries.append(json.loads(request.content))
-        # a sample of another upload; the KIT_ prefix NOMAD adds is no ID
+        # a sample of another upload, and an entry with other lab ids
         lab_ids = ['KIT_S_0_2', 'KIT_']
         return httpx.Response(
             200, json={'data': [{'results': {'eln': {'lab_ids': lab_ids}}}]}
@@ -1069,8 +1069,35 @@ async def test_the_nomad_ids_nomad_has_already():
         used = await _service().lab_ids_in_use(client, ['KIT_S_0_1', 'KIT_S_0_2'])
 
     assert used == ['KIT_S_0_2']
-    # what the user can see: where the parsers look samples up
-    assert queries[0]['owner'] == 'visible'
+    # as the parsers look samples up: others' published ones too
+    assert queries[0]['owner'] == 'all'
     assert queries[0]['query'] == {
         'results.eln.lab_ids:any': ['KIT_S_0_1', 'KIT_S_0_2']
     }
+
+
+@pytest.mark.asyncio
+async def test_the_nomad_ids_are_looked_up_page_by_page():
+    pages = {
+        None: (
+            {
+                'data': [{'results': {'eln': {'lab_ids': ['KIT_S_0_1']}}}],
+                'pagination': {'next_page_after_value': 'p2'},
+            }
+        ),
+        'p2': {
+            'data': [{'results': {'eln': {'lab_ids': ['KIT_S_0_3']}}}],
+            'pagination': {},
+        },
+    }
+
+    def handler(request):
+        after = json.loads(request.content)['pagination'].get('page_after_value')
+        return httpx.Response(200, json=pages[after])
+
+    async with _client(handler) as client:
+        used = await _service().lab_ids_in_use(
+            client, ['KIT_S_0_1', 'KIT_S_0_2', 'KIT_S_0_3']
+        )
+
+    assert used == ['KIT_S_0_1', 'KIT_S_0_3']

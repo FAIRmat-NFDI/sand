@@ -813,20 +813,21 @@ class VoiceElnService:
     async def lab_ids_in_use(
         self, client: httpx.AsyncClient, lab_ids: list[str]
     ) -> list[str]:
-        """Those of `lab_ids` an entry the user can see has already: where
-        NOMAD's parsers look a sample up by its Nomad ID, so a second
-        sample of that ID leaves its measurements without a sample."""
+        """Those of `lab_ids` an entry has already. Searched as NOMAD's
+        parsers look a sample up by its Nomad ID (owner 'all': published
+        ones under embargo too), where a second sample of that ID leaves
+        its measurements without a sample."""
         wanted = set(lab_ids)
         used: set[str] = set()
         page_after_value = None
         while wanted:
-            pagination = {'page_size': 100}
+            pagination: dict = {'page_size': 100}
             if page_after_value:
                 pagination['page_after_value'] = page_after_value
             response = await client.post(
                 '/entries/query',
                 json={
-                    'owner': 'visible',
+                    'owner': 'all',
                     'query': {'results.eln.lab_ids:any': sorted(wanted)},
                     'required': {'include': ['results.eln.lab_ids']},
                     'pagination': pagination,
@@ -839,7 +840,7 @@ class VoiceElnService:
                 eln = (entry.get('results') or {}).get('eln') or {}
                 used |= wanted & set(eln.get('lab_ids') or [])
             page_after_value = body.get('pagination', {}).get('next_page_after_value')
-            if not page_after_value or not page:
+            if not page_after_value or not page or used == wanted:
                 break
         return [i for i in lab_ids if i in used]
 
