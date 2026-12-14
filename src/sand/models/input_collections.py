@@ -14,6 +14,14 @@ class InputCollectionSummaryModel(InputCollectionResponse):
     created: str | None = None  # when the experiment was made, ISO 8601
 
 
+class SentSheetModel(BaseModel):
+    """Where the sheet was sent: the new upload and the sheet's entry in it."""
+
+    upload_id: str
+    entry_id: str
+    upload_url: str  # NOMAD's page of the upload; its entries appear as it is parsed
+
+
 class InputCollectionListResponse(BaseModel):
     input_collections: list[InputCollectionSummaryModel]
 

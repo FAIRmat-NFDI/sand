@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import posixpath
 import time
@@ -11,6 +12,7 @@ import httpx
 from nomad.utils import generate_entry_id
 
 from sand.services.nomad_api import (
+    XLSX_CONTENT_TYPE,
     NomadAPIError,
     RawFileWriter,
     build_client,
@@ -21,6 +23,8 @@ from sand.services.nomad_api import (
     entry_mainfile,
     entry_ref,
     gui_entry_url,
+    gui_upload_url,
+    upload_id_from_ref,
 )
 
 INPUT_COLLECTION_M_DEF = (
@@ -145,6 +149,9 @@ class VoiceElnService:
 
     def entry_url(self, upload_id: str, entry_id: str) -> str:
         return gui_entry_url(self._base_url, upload_id, entry_id)
+
+    def upload_url(self, upload_id: str) -> str:
+        return gui_upload_url(self._base_url, upload_id)
 
     async def list_input_collections(
         self, client: httpx.AsyncClient
@@ -688,6 +695,78 @@ class VoiceElnService:
             if ref not in refs:
                 refs.append(ref)
                 await self.writer.write_archive(client, upload_id, mainfile, archive)
+
+    async def send_sheet(
+        self,
+        client: httpx.AsyncClient,
+        upload_id: str,
+        collection_entry_id: str,
+        file_name: str,
+        sheet: bytes,
+    ) -> EntryHandle:
+        """Put the sheet into a new upload of its own, where NOMAD's parsers
+        read it into entries, and link the sheet's entry from the
+        collection (`derived_entries`). The work upload stays apart: it can
+        stay private when the data upload is published."""
+        mainfile = await self.resolve_collection_mainfile(
+            client, upload_id, collection_entry_id
+        )
+        data_upload_id = await create_upload(
+            client, upload_name=posixpath.splitext(file_name)[0]
+        )
+        try:
+            await self.writer.upload_raw_file(
+                client, data_upload_id, file_name, sheet, XLSX_CONTENT_TYPE
+            )
+        except NomadAPIError:
+            # an upload without its sheet is of no use: take it back
+            with contextlib.suppress(NomadAPIError):
+                await delete_upload(client, data_upload_id)
+            raise
+        sent = EntryHandle(
+            upload_id=data_upload_id,
+            entry_id=generate_entry_id(data_upload_id, file_name),
+        )
+        try:
+            async with self._collection_lock(upload_id, mainfile):
+                archive = await self.writer.read_archive(client, upload_id, mainfile)
+                data = archive.get('data')
+                if not isinstance(data, dict):
+                    raise NomadAPIError(
+                        0,
+                        f'Experiment mainfile {mainfile} has no data section',
+                        step='read_collection',
+                    )
+                data['derived_entries'] = [entry_ref(sent.upload_id, sent.entry_id)]
+                await self._write_input(client, upload_id, mainfile, archive)
+        except NomadAPIError as exc:
+            # the sheet is in NOMAD, it is only not linked: say where, not
+            # delete it (NOMAD refuses while it processes the sheet anyway)
+            raise NomadAPIError(
+                exc.status_code,
+                f'{exc.detail}; the sheet was sent to upload {data_upload_id} '
+                'but is not linked to this sheet',
+                step='link_sent_sheet',
+            ) from exc
+        return sent
+
+    async def sent_sheet(
+        self, client: httpx.AsyncClient, upload_id: str, collection_entry_id: str
+    ) -> EntryHandle | None:
+        """Where the sheet was sent (`send_sheet`), None if not yet."""
+        mainfile = await self.resolve_collection_mainfile(
+            client, upload_id, collection_entry_id
+        )
+        archive = await self.writer.read_archive(
+            client, upload_id, mainfile, wait=False
+        )
+        data = archive.get('data')
+        refs = data.get('derived_entries') if isinstance(data, dict) else None
+        if not refs:
+            return None
+        return EntryHandle(
+            upload_id=upload_id_from_ref(refs[0]), entry_id=entry_id_from_ref(refs[0])
+        )
 
     async def input_collection_name(
         self, client: httpx.AsyncClient, upload_id: str, collection_entry_id: str

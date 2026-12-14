@@ -8,7 +8,12 @@ import pytest
 from nomad.utils import generate_entry_id
 
 from sand.services import voice_eln
-from sand.services.nomad_api import NomadAPIError, NomadAuthError, entry_ref
+from sand.services.nomad_api import (
+    NomadAPIError,
+    NomadAuthError,
+    entry_ref,
+    upload_id_from_ref,
+)
 from sand.services.voice_eln import (
     AUDIO_INPUT_M_DEF,
     EXPERIMENT_MAINFILE,
@@ -863,3 +868,102 @@ async def test_rename_refuses_a_blank_name_without_asking_nomad():
     assert excinfo.value.status_code == HTTPStatus.BAD_REQUEST
     assert fake.upload_name is None
     assert fake.put_attempts == 0
+
+
+# --- sending the sheet to an upload of its own ------------------------------
+
+DATA_UPLOAD_ID = 'up-data'
+SHEET_NAME = 'KIT_Synth_20250101_B1_0.xlsx'
+
+
+class _FakeNomadWithData:
+    """`_FakeNomad` for the sheet's own upload, plus the data upload a
+    send creates."""
+
+    def __init__(self, fake: _FakeNomad, put_fails: bool = False):
+        self.fake = fake
+        self.put_fails = put_fails
+        self.created_name: str | None = None
+        self.data_files: dict[str, bytes] = {}
+        self.data_params: dict[str, str] = {}
+        self.deleted: list[str] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == 'POST' and path.endswith('/uploads'):
+            self.created_name = request.url.params.get('upload_name')
+            return httpx.Response(200, json={'upload_id': DATA_UPLOAD_ID})
+        if f'/uploads/{DATA_UPLOAD_ID}' not in path:
+            return self.fake(request)
+        if request.method == 'DELETE':
+            self.deleted.append(DATA_UPLOAD_ID)
+            return httpx.Response(200, json={})
+        if request.method == 'PUT':
+            if self.put_fails:
+                return httpx.Response(500, json={'detail': 'disk full'})
+            self.data_params = dict(request.url.params)
+            self.data_files[request.url.params['file_name']] = request.content
+            return httpx.Response(200, json={})
+        return httpx.Response(
+            200, json={'data': {'process_running': False, 'published': False}}
+        )
+
+
+@pytest.mark.asyncio
+async def test_send_puts_the_sheet_into_a_new_upload_and_links_it():
+    fake = _FakeNomadWithData(_fake_with_collection('batch 7'))
+
+    async with _client(fake) as client:
+        sent = await _service().send_sheet(
+            client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+        )
+
+    assert fake.created_name == 'KIT_Synth_20250101_B1_0'
+    assert fake.data_files == {SHEET_NAME: b'XLSX'}
+    # at the upload's top, processed: the parser is to read it
+    assert 'trigger_processing' not in fake.data_params
+    assert (sent.upload_id, sent.entry_id) == (
+        DATA_UPLOAD_ID,
+        generate_entry_id(DATA_UPLOAD_ID, SHEET_NAME),
+    )
+    data = fake.fake.archive(EXPERIMENT_MAINFILE)['data']
+    assert data['derived_entries'] == [entry_ref(DATA_UPLOAD_ID, sent.entry_id)]
+    assert data['name'] == 'batch 7'  # the rest left as it was
+
+
+@pytest.mark.asyncio
+async def test_a_failed_send_takes_the_new_upload_back():
+    fake = _FakeNomadWithData(_fake_with_collection('batch 7'), put_fails=True)
+
+    async with _client(fake) as client:
+        with pytest.raises(NomadAPIError):
+            await _service().send_sheet(
+                client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+            )
+
+    assert fake.deleted == [DATA_UPLOAD_ID]
+    assert 'derived_entries' not in fake.fake.archive(EXPERIMENT_MAINFILE)['data']
+
+
+@pytest.mark.asyncio
+async def test_where_a_sheet_was_sent():
+    fake = _FakeNomadWithData(_fake_with_collection('batch 7'))
+
+    async with _client(fake) as client:
+        service = _service()
+        assert await service.sent_sheet(client, UPLOAD_ID, SAND_COLLECTION_ID) is None
+        await service.send_sheet(
+            client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+        )
+        sent = await service.sent_sheet(client, UPLOAD_ID, SAND_COLLECTION_ID)
+
+    assert (sent.upload_id, sent.entry_id) == (
+        DATA_UPLOAD_ID,
+        generate_entry_id(DATA_UPLOAD_ID, SHEET_NAME),
+    )
+
+
+def test_the_upload_of_a_reference():
+    assert upload_id_from_ref(entry_ref('up-1', 'e-1')) == 'up-1'
+    with pytest.raises(NomadAPIError):
+        upload_id_from_ref('e-1')

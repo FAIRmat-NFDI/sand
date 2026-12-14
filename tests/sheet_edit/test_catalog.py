@@ -7,6 +7,7 @@ from sand.sheet_edit.catalog import (
     Catalog,
     ColumnInfo,
     Family,
+    batch_id,
     build,
     sample_ranges,
     value_type,
@@ -277,3 +278,13 @@ def test_real_kit_samples_and_groups(real_kit_xlsx):
     assert all(
         s.nomad_id and s.nomad_id.endswith(f'_{s.label}') for s in catalog.samples
     )
+
+
+def test_the_batch_is_the_first_nomad_id_without_its_sample(synthetic_xlsx):
+    nomad_id = letter(INFO, 'Nomad ID')
+    stored = with_formula_results(
+        synthetic_xlsx, {f'{nomad_id}3': 'KIT_Synth_20250101_B1_0_1'}
+    )
+    assert batch_id(build(stored)) == 'KIT_Synth_20250101_B1_0'
+    # Excel stored no results: no batch to name
+    assert batch_id(build(synthetic_xlsx)) is None

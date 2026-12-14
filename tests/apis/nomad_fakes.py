@@ -109,6 +109,8 @@ class FakeVoice:
     renamed: list[str] = field(default_factory=list)
     undeletable: bool = False
     unrenamable: bool = False
+    sent: EntryHandle | None = None  # where the sheet was sent
+    sends: list[tuple[str, bytes]] = field(default_factory=list)  # (file name, sheet)
 
     def build_client(self, token):
         assert token == TOKEN
@@ -120,6 +122,21 @@ class FakeVoice:
 
     def entry_url(self, upload_id, entry_id):
         return f'http://nomad/{upload_id}/{entry_id}'
+
+    def upload_url(self, upload_id):
+        return f'http://nomad/{upload_id}'
+
+    async def send_sheet(
+        self, client, upload_id, collection_entry_id, file_name, sheet
+    ):
+        assert (upload_id, collection_entry_id) == (UPLOAD, COLLECTION)
+        self.sends.append((file_name, sheet))
+        self.sent = EntryHandle(upload_id='data-upload', entry_id='sheet-entry')
+        return self.sent
+
+    async def sent_sheet(self, client, upload_id, collection_entry_id):
+        assert (upload_id, collection_entry_id) == (UPLOAD, COLLECTION)
+        return self.sent
 
     async def list_input_collections(self, client):
         return self.collections

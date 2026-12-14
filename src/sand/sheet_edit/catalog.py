@@ -121,6 +121,16 @@ class Catalog:
         )
 
 
+def batch_id(catalog: Catalog) -> str | None:
+    """The batch NOMAD's parser makes of the sheet: the first Nomad ID
+    without its last part ('KIT_..._275nmPbI2_0_1' -> 'KIT_..._275nmPbI2_0').
+    None without a Nomad ID."""
+    first = next((s.nomad_id for s in catalog.samples if s.nomad_id), None)
+    if first is None or '_' not in first:
+        return None
+    return first.rsplit('_', 1)[0]
+
+
 def column_id(index: int) -> str:
     return f'C{index:03d}'
 

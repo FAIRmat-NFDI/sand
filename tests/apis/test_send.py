@@ -1,0 +1,136 @@
+"""Sending the sheet to a NOMAD upload of its own, against a fake NOMAD."""
+
+from http import HTTPStatus
+
+import pytest
+from nomad_fakes import COLLECTION, UPLOAD, FakeVoice, api, note
+from synthetic_sheet import letter, with_formula_results
+from test_confirm_export import put_final, put_status
+
+from sand.services.voice_eln import EntryHandle
+from sand.sheet_edit.session import ORIGINAL_FILE
+from sand.sheet_edit.workbook import sha256
+
+pytestmark = pytest.mark.asyncio
+
+NOMAD_ID = f'{letter("Experiment Info", "Nomad ID")}3'
+
+
+@pytest.fixture
+def sheet(synthetic_xlsx) -> bytes:
+    # the first sample's Nomad ID as Excel stored it
+    return with_formula_results(synthetic_xlsx, {NOMAD_ID: 'KIT_Synth_20250101_B1_0_1'})
+
+
+@pytest.fixture
+def voice() -> FakeVoice:
+    return FakeVoice()
+
+
+async def send(voice):
+    async with api(voice) as client:
+        return await client.post(
+            f'/api/input-collections/{UPLOAD}/send',
+            params={'collection_entry_id': COLLECTION},
+        )
+
+
+async def sent(voice):
+    async with api(voice) as client:
+        return await client.get(
+            f'/api/input-collections/{UPLOAD}/sent',
+            params={'collection_entry_id': COLLECTION},
+        )
+
+
+async def test_an_unedited_sheet_is_sent_as_the_batch(voice, sheet):
+    voice.writer.files[ORIGINAL_FILE] = sheet
+
+    response = await send(voice)
+
+    assert response.status_code == HTTPStatus.CREATED, response.text
+    # named as the parser names the batch: the Nomad ID without the sample
+    assert voice.sends == [('KIT_Synth_20250101_B1_0.xlsx', sheet)]
+    assert response.json() == {
+        'upload_id': 'data-upload',
+        'entry_id': 'sheet-entry',
+        'upload_url': 'http://nomad/data-upload',
+    }
+
+
+async def test_the_edited_sheet_is_sent_once_every_edit_is_decided(voice, sheet):
+    voice.writer.files[ORIGINAL_FILE] = b'not this one'
+    put_final(voice, sheet)
+
+    response = await send(voice)
+
+    assert response.status_code == HTTPStatus.CREATED, response.text
+    assert voice.sends == [('KIT_Synth_20250101_B1_0.xlsx', sheet)]
+
+
+async def test_nothing_is_sent_while_an_edit_waits(voice, sheet):
+    put_final(voice, sheet)
+    undecided = {
+        'input': 1,
+        'entry_id': 'n1',
+        'text': 'speed 4000',
+        'ready': [{'key': 'k3', 'line': 'speed 3000 → 4000'}],
+        'confirmed': [],
+    }
+    put_status(voice, final=sha256(sheet), inputs=[undecided])
+
+    response = await send(voice)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert 'decide' in response.json()['detail'].lower(), response.text
+    assert voice.sends == []
+
+
+async def test_nothing_is_sent_while_an_update_is_not_read(voice, sheet):
+    put_final(voice, sheet)
+    voice.inputs = [note('n1', 'speed 4000'), note('n2', 'time 40')]
+
+    response = await send(voice)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert voice.sends == []
+
+
+async def test_a_sheet_is_sent_once(voice, sheet):
+    voice.writer.files[ORIGINAL_FILE] = sheet
+    voice.sent = EntryHandle(upload_id='data-upload', entry_id='sheet-entry')
+
+    response = await send(voice)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert 'http://nomad/data-upload' in response.json()['detail']
+    assert voice.sends == []
+
+
+async def test_a_sheet_without_a_nomad_id_is_not_sent(voice, synthetic_xlsx):
+    voice.writer.files[ORIGINAL_FILE] = synthetic_xlsx  # no stored Nomad IDs
+
+    response = await send(voice)
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert voice.sends == []
+
+
+async def test_where_the_sheet_was_sent(voice, sheet):
+    assert (await sent(voice)).json() is None
+
+    voice.writer.files[ORIGINAL_FILE] = sheet
+    await send(voice)
+
+    assert (await sent(voice)).json()['upload_url'] == 'http://nomad/data-upload'
+
+
+async def test_nothing_is_sent_before_the_first_reading(voice, sheet):
+    # updates said, no job has read them yet: the uploaded sheet is not it
+    voice.writer.files[ORIGINAL_FILE] = sheet
+    voice.inputs = [note('n1', 'speed 4000')]
+
+    response = await send(voice)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert voice.sends == []

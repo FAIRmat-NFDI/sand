@@ -485,6 +485,7 @@ async def test_no_final_sheet_stored(voice, synthetic_xlsx):
 
 async def test_the_uploaded_sheet_downloads_before_any_job(voice, synthetic_xlsx):
     voice.writer.files[ORIGINAL_FILE] = synthetic_xlsx
+    voice.inputs = []
 
     response = await get(voice, 'final-sheet')
 
@@ -529,7 +530,19 @@ async def test_another_collections_job_is_refused(voice, synthetic_xlsx):
     assert "another sheet's job" in response.json()['detail']
 
 
+async def test_no_download_before_the_first_reading(voice, synthetic_xlsx):
+    # an update said, no job has read it yet: the uploaded sheet is not it
+    voice.writer.files[ORIGINAL_FILE] = synthetic_xlsx
+
+    response = await get(voice, 'final-sheet')
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert 'not read yet' in response.json()['detail']
+
+
 async def test_no_sheet_uploaded(voice):
+    voice.inputs = []
+
     response = await get(voice, 'final-sheet')
 
     assert response.status_code == HTTPStatus.NOT_FOUND

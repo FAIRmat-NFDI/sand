@@ -79,6 +79,11 @@ body {
   border-color: #2A4CDF;
 }
 
+/* a link that looks like a button: "Sent: open in NOMAD" */
+a.btn {
+  text-decoration: none;
+}
+
 .btn-text {
   background: transparent;
   color: #fff;

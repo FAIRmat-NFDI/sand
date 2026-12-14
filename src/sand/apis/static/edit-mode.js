@@ -38,6 +38,9 @@ const writtenTable = document.getElementById("written-table");
 const writtenBody = writtenTable.querySelector("tbody");
 const downloadFinalBtn = document.getElementById("download-final-btn");
 const downloadOriginalBtn = document.getElementById("download-original-btn");
+const sendBtn = document.getElementById("send-btn");
+const sendLabel = document.getElementById("send-label");
+const sentLink = document.getElementById("sent-link");
 
 const POLL_MS = 3000;
 // changes made one after the other (updates said, unticks) go into one job
@@ -46,6 +49,8 @@ let pollTimer = null;
 let pollGeneration = 0;
 let current = null; // the experiment the card shows
 let downloading = false;
+let sending = false;
+let sentFor = null; // the experiment the send button shows: its sent state is loaded
 let editedReady = false; // the shown experiment's last job completed: an edited sheet exists
 let confirming = null; // entry id of the experiment whose Confirm all is on its way
 
@@ -247,6 +252,69 @@ function gateDownload(block) {
       : editedReady ? "" : "No edited sheet yet: the updates have not been read");
   // the original is there whatever the job does
   downloadOriginalBtn.disabled = downloading;
+  // sent is what a download gives: the edited sheet, or the uploaded one
+  // while no job has run, unless updates wait for their first reading
+  const items = shownItems();
+  const unread = !lastStatus && items && items.length ? "An update is not read yet" : "";
+  const sendBlock = block || unread;
+  sendBtn.disabled = !statusKnown || !sentFor || Boolean(sendBlock) || running || sending;
+  sendBtn.title = sendBlock || (running ? "The updates are being read"
+    : "A new NOMAD upload with this sheet: NOMAD reads it into the batch's entries");
+}
+
+function showSent(sent) {
+  sentLink.hidden = !sent;
+  sendBtn.hidden = Boolean(sent);
+  if (sent) sentLink.href = sent.upload_url;
+}
+
+// where the experiment's sheet was sent, once per selection
+async function loadSent(experiment) {
+  sentFor = null;
+  showSent(null);
+  gateDownload(blockShown);
+  try {
+    const res = await fetch(experimentUrl(experiment, "sent"));
+    if (current !== experiment) return;
+    if (!res.ok) {
+      showError("Could not read where the sheet was sent: " + await errorDetail(res));
+      return;
+    }
+    showSent(await res.json());
+    sentFor = experiment;
+  } catch (err) {
+    if (current === experiment) showError("Network error: " + err.message);
+  }
+  gateDownload(blockShown);
+}
+
+async function sendSheet() {
+  clearError();
+  const experiment = requireExperiment();
+  if (!experiment) return;
+  const ok = await confirmDialog(
+    "Send this sheet to NOMAD? It goes into a new upload, where NOMAD reads it into "
+      + "the batch's entries. The recordings and notes stay here.",
+    "Send");
+  if (!ok || current !== experiment) return;
+  sending = true;
+  sendLabel.textContent = "Sending...";
+  gateDownload(blockShown);
+  try {
+    const res = await fetch(experimentUrl(experiment, "send"), { method: "POST" });
+    if (!res.ok) {
+      showError("Sending failed: " + await errorDetail(res));
+      return;
+    }
+    const sent = await res.json();
+    if (current === experiment) showSent(sent);
+  } catch (err) {
+    showError("Network error: " + err.message);
+  } finally {
+    sending = false;
+    sendLabel.textContent = "Send to NOMAD";
+    gateDownload(blockShown);
+  }
 }
 
 // what is in the sheet now, a table to glance at: the step once per
@@ -309,6 +377,7 @@ async function poll(experiment, generation) {
     updateProgress();
     setReports({}, false, true, null, marks);
     showActions(null);
+    gateDownload("");
     settle(experiment);
     return;
   }
@@ -392,6 +461,7 @@ function inputsLoaded(experiment, items) {
   // a revised or deleted update holds back the ones after it
   if (!running) showActions(lastStatus);
   if (lastStatus && !running) gateDownload(downloadBlock(lastStatus, items));
+  else gateDownload(blockShown);
   if (statusKnown) settle(experiment);
 }
 
@@ -534,6 +604,7 @@ export function showEdit(experiment, view) {
   // made before sheets, or by the other tool of this page's past: the
   // header says so, nothing to poll
   if (!experiment || !view) return;
+  loadSent(experiment);
   startPolling(experiment);
 }
 
@@ -697,4 +768,5 @@ export function initEdit() {
   });
   downloadFinalBtn.addEventListener("click", () => downloadSheet("final-sheet", ".xlsx"));
   downloadOriginalBtn.addEventListener("click", () => downloadSheet("original-sheet", " (original).xlsx"));
+  sendBtn.addEventListener("click", sendSheet);
 }

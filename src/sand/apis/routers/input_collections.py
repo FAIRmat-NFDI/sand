@@ -26,6 +26,7 @@ from sand.models.input_collections import (
     ReviseLabelRequest,
     RoundRequest,
     RoundResponse,
+    SentSheetModel,
 )
 from sand.services.nomad_api import (
     XLSX_CONTENT_TYPE,
@@ -36,6 +37,7 @@ from sand.services.nomad_api import (
 from sand.services.voice_eln import (
     AUDIO_EXTENSIONS,
     AudioUpload,
+    EntryHandle,
     VoiceElnService,
     normalize_audio_filename,
 )
@@ -1482,70 +1484,13 @@ async def download_final_sheet(
     request: Request,
     collection_entry_id: str,
 ) -> Response:
-    """The sheet as an xlsx download under the sheet's name: the one the
-    last completed job left (the original plus the confirmed edits), once
-    every edit is decided; or the uploaded one while no job has written a
-    sheet."""
+    """The sheet as an xlsx download under the sheet's name (`_final_sheet`)."""
     voice = _voice_service(request)
     token = get_bearer_token(request)
 
     try:
         async with voice.build_client(token) as client:
-            status = await voice.writer.read_json(client, upload_id, STATUS_FILE)
-            if status is not None and (
-                status.get('collection_entry_id') != collection_entry_id
-            ):
-                # the upload's sheet files are another collection's now
-                raise HTTPException(
-                    status_code=409,
-                    detail="another sheet's job wrote this upload's sheet; "
-                    'run the job again',
-                )
-            _not_while_running(status, 'wait for it')
-            final = (
-                await voice.writer.read_raw_file(client, upload_id, FINAL_FILE)
-                if status is not None
-                else None
-            )
-            if status is not None and status.get('phase') == 'completed':
-                if final is None:
-                    raise HTTPException(status_code=404, detail='no final sheet stored')
-                if sha256(final) != status.get('final'):
-                    # a file touched by hand
-                    raise HTTPException(
-                        status_code=409,
-                        detail='the stored sheet is not the one the last job '
-                        'recorded; run the job again',
-                    )
-                confirmed = await _confirmations(client, voice, upload_id)
-                rejected = await _rejections(client, voice, upload_id)
-                inputs = await voice.collect_inputs(
-                    client, upload_id, collection_entry_id=collection_entry_id
-                )
-                why = _not_final(
-                    _with_confirmations(status, confirmed, rejected),
-                    {i.entry_id: i.text for i in inputs},
-                )
-                if why is not None:
-                    raise HTTPException(status_code=409, detail=why)
-                sheet = final
-            elif final is not None:
-                # a failed job after one that wrote: the stored sheet is the
-                # earlier job's, and this status cannot vouch for it
-                raise HTTPException(
-                    status_code=409,
-                    detail='the last edit job did not complete; run it again',
-                )
-            else:
-                # no job yet, or none that wrote a sheet
-                sheet = await voice.writer.read_raw_file(
-                    client, upload_id, ORIGINAL_FILE
-                )
-                if sheet is None:
-                    raise HTTPException(
-                        status_code=404,
-                        detail='no sheet was uploaded here',
-                    )
+            sheet = await _final_sheet(client, voice, upload_id, collection_entry_id)
             name = await voice.input_collection_name(
                 client, upload_id, collection_entry_id
             )
@@ -1557,6 +1502,141 @@ async def download_final_sheet(
         media_type=XLSX_CONTENT_TYPE,
         headers={'Content-Disposition': _attachment(f'{name}.xlsx')},
     )
+
+
+@router.get('/input-collections/{upload_id}/sent', response_model=SentSheetModel | None)
+async def sent_sheet(
+    upload_id: str,
+    request: Request,
+    collection_entry_id: str,
+) -> SentSheetModel | None:
+    """Where the sheet was sent to NOMAD; null if not yet."""
+    voice = _voice_service(request)
+    token = get_bearer_token(request)
+
+    try:
+        async with voice.build_client(token) as client:
+            sent = await voice.sent_sheet(client, upload_id, collection_entry_id)
+    except NomadAPIError as exc:
+        raise _http_error(exc) from exc
+
+    return _sent_model(voice, sent) if sent else None
+
+
+@router.post(
+    '/input-collections/{upload_id}/send',
+    response_model=SentSheetModel,
+    status_code=201,
+)
+async def send_sheet(
+    upload_id: str,
+    request: Request,
+    collection_entry_id: str,
+) -> SentSheetModel:
+    """Send the final sheet (`_final_sheet`) to a new upload as
+    '<batch>.xlsx', named as NOMAD's parser names the batch, so the parser
+    reads it into entries there. The sheet's own upload keeps the
+    recordings, notes and changelog. Once only: sending again is not
+    built yet."""
+    voice = _voice_service(request)
+    token = get_bearer_token(request)
+
+    try:
+        async with _upload_lock(upload_id), voice.build_client(token) as client:
+            sent = await voice.sent_sheet(client, upload_id, collection_entry_id)
+            if sent is not None:
+                raise HTTPException(
+                    status_code=409,
+                    detail='this sheet was sent to NOMAD already: '
+                    + voice.upload_url(sent.upload_id),
+                )
+            sheet = await _final_sheet(client, voice, upload_id, collection_entry_id)
+            batch = await asyncio.to_thread(
+                lambda: catalog.batch_id(catalog.build(sheet))
+            )
+            if not batch or '/' in batch:
+                raise HTTPException(
+                    status_code=422,
+                    detail="the sheet's first Nomad ID names no batch "
+                    f'({batch!r}); NOMAD names the batch after it',
+                )
+            sent = await voice.send_sheet(
+                client, upload_id, collection_entry_id, f'{batch}.xlsx', sheet
+            )
+    except NomadAPIError as exc:
+        raise _http_error(exc) from exc
+
+    return _sent_model(voice, sent)
+
+
+def _sent_model(voice: VoiceElnService, sent: EntryHandle) -> SentSheetModel:
+    return SentSheetModel(
+        upload_id=sent.upload_id,
+        entry_id=sent.entry_id,
+        upload_url=voice.upload_url(sent.upload_id),
+    )
+
+
+async def _final_sheet(
+    client, voice: VoiceElnService, upload_id: str, collection_entry_id: str
+) -> bytes:
+    """The sheet the last completed job left (the original plus the
+    confirmed edits), once every edit is decided; or the uploaded one
+    while there is nothing to read into it. HTTPException otherwise."""
+    status = await voice.writer.read_json(client, upload_id, STATUS_FILE)
+    if status is not None and (
+        status.get('collection_entry_id') != collection_entry_id
+    ):
+        # the upload's sheet files are another collection's now
+        raise HTTPException(
+            status_code=409,
+            detail="another sheet's job wrote this upload's sheet; run the job again",
+        )
+    _not_while_running(status, 'wait for it')
+    final = (
+        await voice.writer.read_raw_file(client, upload_id, FINAL_FILE)
+        if status is not None
+        else None
+    )
+    if status is not None and status.get('phase') == 'completed':
+        if final is None:
+            raise HTTPException(status_code=404, detail='no final sheet stored')
+        if sha256(final) != status.get('final'):
+            # a file touched by hand
+            raise HTTPException(
+                status_code=409,
+                detail='the stored sheet is not the one the last job '
+                'recorded; run the job again',
+            )
+        confirmed = await _confirmations(client, voice, upload_id)
+        rejected = await _rejections(client, voice, upload_id)
+        inputs = await voice.collect_inputs(
+            client, upload_id, collection_entry_id=collection_entry_id
+        )
+        why = _not_final(
+            _with_confirmations(status, confirmed, rejected),
+            {i.entry_id: i.text for i in inputs},
+        )
+        if why is not None:
+            raise HTTPException(status_code=409, detail=why)
+        return final
+    if final is not None:
+        # a failed job after one that wrote: the stored sheet is the
+        # earlier job's, and this status cannot vouch for it
+        raise HTTPException(
+            status_code=409,
+            detail='the last edit job did not complete; run it again',
+        )
+    # no job yet, or none that wrote a sheet: the uploaded sheet, unless
+    # updates wait to be read into it
+    if status is None and await voice.collect_inputs(
+        client, upload_id, collection_entry_id=collection_entry_id
+    ):
+        raise HTTPException(status_code=409, detail='the updates are not read yet')
+    sheet = await voice.writer.read_raw_file(client, upload_id, ORIGINAL_FILE)
+    if sheet is None:
+        raise HTTPException(status_code=404, detail='no sheet was uploaded here')
+    return sheet
 
 
 def _attachment(filename: str) -> str:
