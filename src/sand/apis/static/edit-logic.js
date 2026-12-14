@@ -358,6 +358,19 @@ export function downloadBlock(status, items) {
   return "";
 }
 
+// Why the sheet is not to send to NOMAD yet, or "": what a download of
+// the edited sheet gives, or the uploaded sheet while no job has run and
+// no update waits to be read into it. As the server decides it
+// (`_final_sheet`). `items`: the inputs list, null when not loaded.
+export function sendBlock({ block, running, editedReady, jobRan, items }) {
+  if (running) return "The updates are being read";
+  if (block) return block;
+  if (items === null) return "Loading the updates";
+  if (editedReady) return "";
+  if (jobRan) return "No edited sheet yet: the updates have not been read";
+  return items.length ? "An update is not read yet" : "";
+}
+
 // Why the reports are not what the next run reads, or "": every update
 // read in its words, nothing decided since the last run. As the server
 // decides it (`_not_settled`).

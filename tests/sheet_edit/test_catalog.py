@@ -288,3 +288,6 @@ def test_the_batch_is_the_first_nomad_id_without_its_sample(synthetic_xlsx):
     assert batch_id(build(stored)) == 'KIT_Synth_20250101_B1_0'
     # Excel stored no results: no batch to name
     assert batch_id(build(synthetic_xlsx)) is None
+    # nothing to cut off
+    one_part = with_formula_results(synthetic_xlsx, {f'{nomad_id}3': 'KIT'})
+    assert batch_id(build(one_part)) is None

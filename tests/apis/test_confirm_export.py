@@ -500,6 +500,7 @@ async def test_the_uploaded_sheet_downloads_after_a_job_that_wrote_nothing(
     voice, synthetic_xlsx
 ):
     voice.writer.files[ORIGINAL_FILE] = synthetic_xlsx
+    voice.inputs = []  # with an update, its reading failed: not this sheet
     put_status(voice, phase='failed', error='provider down')
 
     response = await get(voice, 'final-sheet')

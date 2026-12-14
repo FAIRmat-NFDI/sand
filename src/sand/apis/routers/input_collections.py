@@ -1627,9 +1627,9 @@ async def _final_sheet(
             status_code=409,
             detail='the last edit job did not complete; run it again',
         )
-    # no job yet, or none that wrote a sheet: the uploaded sheet, unless
-    # updates wait to be read into it
-    if status is None and await voice.collect_inputs(
+    # no job yet, or a failed or stale first one: the uploaded sheet,
+    # unless updates wait to be read into it
+    if await voice.collect_inputs(
         client, upload_id, collection_entry_id=collection_entry_id
     ):
         raise HTTPException(status_code=409, detail='the updates are not read yet')

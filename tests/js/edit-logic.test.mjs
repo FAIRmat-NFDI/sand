@@ -4,7 +4,7 @@ import { test } from "node:test";
 import {
   confirmAllLabel, describeEditPhase, downloadBlock, downloadFilename, editSummary, inputApplied, inputState,
   changedEntries, checkedKeys, confirmQuestion, decisionCount, lostUnticks, recomputeLabel, inputsToRead, outdatedEntries, pendingKeys, previewNotes, problemLines, problemShort, readKey,
-  failedReadKey, recomputeDue, reportsByEntry, resetNote, roundSnapshot, rewriteWarning, settledBlock, withRound,
+  failedReadKey, recomputeDue, reportsByEntry, resetNote, roundSnapshot, rewriteWarning, sendBlock, settledBlock, withRound,
   freshReports, unchangedAbove, unwrittenKey, writtenCount, writtenEdits,
 } from "../../src/sand/apis/static/edit-logic.js";
 
@@ -528,4 +528,22 @@ test("a ready edit's checks are not shown twice, its new term not at all", () =>
   assert.deepEqual(previewNotes(report), [
     "= 2: Spin Coating · Rotation time [s]", "   ⚠ check: of a no-op",
   ]);
+});
+
+test("the sheet goes to NOMAD when a download would give it", () => {
+  const base = { block: "", running: false, editedReady: false, jobRan: false, items: [] };
+  const note = [{ entry_id: "n1", text: "speed 4000" }];
+  // no job, nothing said: the uploaded sheet as it is
+  assert.equal(sendBlock(base), "");
+  // the last job's sheet, every edit decided
+  assert.equal(sendBlock({ ...base, editedReady: true, jobRan: true, items: note }), "");
+  assert.equal(sendBlock({ ...base, running: true }), "The updates are being read");
+  assert.equal(sendBlock({ ...base, editedReady: true, block: "Decide every edit first" }),
+    "Decide every edit first");
+  // the notes not loaded yet: not known whether one waits
+  assert.equal(sendBlock({ ...base, items: null }), "Loading the updates");
+  // a job failed (after one that wrote, too): no sheet the server vouches for
+  assert.equal(sendBlock({ ...base, jobRan: true }), "No edited sheet yet: the updates have not been read");
+  // no job yet, an update said: it waits for its first reading
+  assert.equal(sendBlock({ ...base, items: note }), "An update is not read yet");
 });

@@ -880,9 +880,12 @@ class _FakeNomadWithData:
     """`_FakeNomad` for the sheet's own upload, plus the data upload a
     send creates."""
 
-    def __init__(self, fake: _FakeNomad, put_fails: bool = False):
+    def __init__(self, fake: _FakeNomad, put_fails: bool = False, link: str = 'works'):
         self.fake = fake
         self.put_fails = put_fails
+        # 'works'; 'fails': the collection's write is refused; 'lands':
+        # written, but NOMAD answers an error all the same
+        self.link = link
         self.created_name: str | None = None
         self.data_files: dict[str, bytes] = {}
         self.data_params: dict[str, str] = {}
@@ -894,7 +897,17 @@ class _FakeNomadWithData:
             self.created_name = request.url.params.get('upload_name')
             return httpx.Response(200, json={'upload_id': DATA_UPLOAD_ID})
         if f'/uploads/{DATA_UPLOAD_ID}' not in path:
-            return self.fake(request)
+            return self._work_upload(request)
+        return self._data_upload(request)
+
+    def _work_upload(self, request: httpx.Request) -> httpx.Response:
+        if request.method == 'PUT' and self.link != 'works':
+            if self.link == 'lands':
+                self.fake(request)
+            return httpx.Response(502, json={'detail': 'gateway timeout'})
+        return self.fake(request)
+
+    def _data_upload(self, request: httpx.Request) -> httpx.Response:
         if request.method == 'DELETE':
             self.deleted.append(DATA_UPLOAD_ID)
             return httpx.Response(200, json={})
@@ -967,3 +980,31 @@ def test_the_upload_of_a_reference():
     assert upload_id_from_ref(entry_ref('up-1', 'e-1')) == 'up-1'
     with pytest.raises(NomadAPIError):
         upload_id_from_ref('e-1')
+
+
+@pytest.mark.asyncio
+async def test_a_failed_link_takes_the_new_upload_back():
+    # left there, a second send would put the same samples into NOMAD twice
+    fake = _FakeNomadWithData(_fake_with_collection('batch 7'), link='fails')
+
+    async with _client(fake) as client:
+        with pytest.raises(NomadAPIError) as info:
+            await _service().send_sheet(
+                client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+            )
+
+    assert fake.deleted == [DATA_UPLOAD_ID]
+    assert 'nothing was sent' in info.value.detail
+
+
+@pytest.mark.asyncio
+async def test_a_link_that_landed_despite_an_error_is_sent():
+    fake = _FakeNomadWithData(_fake_with_collection('batch 7'), link='lands')
+
+    async with _client(fake) as client:
+        sent = await _service().send_sheet(
+            client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+        )
+
+    assert sent.upload_id == DATA_UPLOAD_ID
+    assert fake.deleted == []

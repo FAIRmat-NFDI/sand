@@ -718,9 +718,9 @@ class VoiceElnService:
             await self.writer.upload_raw_file(
                 client, data_upload_id, file_name, sheet, XLSX_CONTENT_TYPE
             )
-        except NomadAPIError:
+        except (NomadAPIError, httpx.HTTPError):
             # an upload without its sheet is of no use: take it back
-            with contextlib.suppress(NomadAPIError):
+            with contextlib.suppress(NomadAPIError, httpx.HTTPError):
                 await delete_upload(client, data_upload_id)
             raise
         sent = EntryHandle(
@@ -739,16 +739,45 @@ class VoiceElnService:
                     )
                 data['derived_entries'] = [entry_ref(sent.upload_id, sent.entry_id)]
                 await self._write_input(client, upload_id, mainfile, archive)
-        except NomadAPIError as exc:
-            # the sheet is in NOMAD, it is only not linked: say where, not
-            # delete it (NOMAD refuses while it processes the sheet anyway)
-            raise NomadAPIError(
-                exc.status_code,
-                f'{exc.detail}; the sheet was sent to upload {data_upload_id} '
-                'but is not linked to this sheet',
-                step='link_sent_sheet',
-            ) from exc
+        except (NomadAPIError, httpx.HTTPError) as exc:
+            await self._unsend(client, upload_id, collection_entry_id, sent, exc)
         return sent
+
+    async def _unsend(
+        self,
+        client: httpx.AsyncClient,
+        upload_id: str,
+        collection_entry_id: str,
+        sent: EntryHandle,
+        error: Exception,
+    ) -> None:
+        """After the link failed: fine if it landed all the same (a wait
+        that timed out after the write). Else the unlinked upload goes, or
+        a second send would put the same samples into NOMAD twice."""
+        with contextlib.suppress(NomadAPIError, httpx.HTTPError):
+            if await self.sent_sheet(client, upload_id, collection_entry_id) == sent:
+                return
+        try:
+            # NOMAD refuses to delete while it parses the sheet
+            await self.writer.wait_until_writable(
+                client,
+                sent.upload_id,
+                time.monotonic() + self.writer.write_timeout_s,
+                'the sent sheet',
+            )
+            await delete_upload(client, sent.upload_id)
+        except (NomadAPIError, httpx.HTTPError):
+            raise NomadAPIError(
+                getattr(error, 'status_code', 0),
+                f'{error}; the sheet is in upload {sent.upload_id} but not '
+                'linked to this sheet: delete that upload before sending again',
+                step='link_sent_sheet',
+            ) from error
+        raise NomadAPIError(
+            getattr(error, 'status_code', 0),
+            f'{error}; nothing was sent, send again',
+            step='link_sent_sheet',
+        ) from error
 
     async def sent_sheet(
         self, client: httpx.AsyncClient, upload_id: str, collection_entry_id: str

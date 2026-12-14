@@ -93,6 +93,7 @@ async def test_nothing_is_sent_while_an_update_is_not_read(voice, sheet):
     response = await send(voice)
 
     assert response.status_code == HTTPStatus.CONFLICT
+    assert 'not read' in response.json()['detail'], response.text
     assert voice.sends == []
 
 
@@ -133,4 +134,16 @@ async def test_nothing_is_sent_before_the_first_reading(voice, sheet):
     response = await send(voice)
 
     assert response.status_code == HTTPStatus.CONFLICT
+    assert voice.sends == []
+
+
+async def test_nothing_is_sent_after_a_failed_first_reading(voice, sheet):
+    voice.writer.files[ORIGINAL_FILE] = sheet
+    voice.inputs = [note('n1', 'speed 4000')]
+    put_status(voice, phase='failed', inputs=[])
+
+    response = await send(voice)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert 'not read yet' in response.json()['detail']
     assert voice.sends == []

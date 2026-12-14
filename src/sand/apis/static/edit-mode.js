@@ -13,7 +13,7 @@ import { errorDetail, experimentUrl, postJson } from "./api.js";
 import {
   changedEntries, checkedKeys, confirmAllLabel, confirmQuestion, decisionCount, describeEditPhase, downloadBlock,
   downloadFilename, editSummary, failedReadKey, inputsToRead, lostUnticks, pendingKeys, readKey, recomputeDue, recomputeLabel,
-  reportsByEntry,
+  reportsByEntry, sendBlock,
   freshReports, roundSnapshot, settledBlock, unchangedAbove, unwrittenKey, withRound, writtenEdits,
 } from "./edit-logic.js";
 import { requireExperiment, showSheet } from "./experiments.js";
@@ -49,7 +49,7 @@ let pollTimer = null;
 let pollGeneration = 0;
 let current = null; // the experiment the card shows
 let downloading = false;
-let sending = false;
+let sendingFor = null; // the experiment whose sheet is on its way to NOMAD
 let sentFor = null; // the experiment the send button shows: its sent state is loaded
 let editedReady = false; // the shown experiment's last job completed: an edited sheet exists
 let confirming = null; // entry id of the experiment whose Confirm all is on its way
@@ -252,14 +252,13 @@ function gateDownload(block) {
       : editedReady ? "" : "No edited sheet yet: the updates have not been read");
   // the original is there whatever the job does
   downloadOriginalBtn.disabled = downloading;
-  // sent is what a download gives: the edited sheet, or the uploaded one
-  // while no job has run, unless updates wait for their first reading
-  const items = shownItems();
-  const unread = !lastStatus && items && items.length ? "An update is not read yet" : "";
-  const sendBlock = block || unread;
-  sendBtn.disabled = !statusKnown || !sentFor || Boolean(sendBlock) || running || sending;
-  sendBtn.title = sendBlock || (running ? "The updates are being read"
-    : "A new NOMAD upload with this sheet: NOMAD reads it into the batch's entries");
+  const why = sendBlock({
+    block, running, editedReady, jobRan: Boolean(decisionStatus), items: shownItems(),
+  });
+  const sending = Boolean(current) && sendingFor === current;
+  sendBtn.disabled = !statusKnown || sentFor !== current || Boolean(why) || sending;
+  sendBtn.title = why || "A new NOMAD upload with this sheet: NOMAD reads it into the batch's entries";
+  sendLabel.textContent = sending ? "Sending..." : "Send to NOMAD";
 }
 
 function showSent(sent) {
@@ -297,22 +296,20 @@ async function sendSheet() {
       + "the batch's entries. The recordings and notes stay here.",
     "Send");
   if (!ok || current !== experiment) return;
-  sending = true;
-  sendLabel.textContent = "Sending...";
+  sendingFor = experiment;
   gateDownload(blockShown);
   try {
     const res = await fetch(experimentUrl(experiment, "send"), { method: "POST" });
+    if (current !== experiment) return;
     if (!res.ok) {
       showError("Sending failed: " + await errorDetail(res));
       return;
     }
-    const sent = await res.json();
-    if (current === experiment) showSent(sent);
+    showSent(await res.json());
   } catch (err) {
-    showError("Network error: " + err.message);
+    if (current === experiment) showError("Network error: " + err.message);
   } finally {
-    sending = false;
-    sendLabel.textContent = "Send to NOMAD";
+    sendingFor = null;
     gateDownload(blockShown);
   }
 }
