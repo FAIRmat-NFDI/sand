@@ -179,6 +179,16 @@ async def test_nothing_is_sent_with_a_nomad_id_in_nomad_already(voice, sheet):
     assert voice.sends == []
 
 
+async def test_the_upload_a_failed_send_left_does_not_take_the_ids(voice, sheet):
+    # it is deleted before the IDs are looked up
+    voice.writer.files[ORIGINAL_FILE] = sheet
+    voice.in_nomad = voice.left_ids = {'KIT_Synth_20250101_B1_0_1'}
+
+    response = await send(voice)
+
+    assert response.status_code == HTTPStatus.CREATED, response.text
+
+
 async def test_nothing_is_sent_with_a_nomad_id_twice(voice, synthetic_xlsx):
     twice = with_formula_results(
         synthetic_xlsx,

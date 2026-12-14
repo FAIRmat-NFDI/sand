@@ -729,15 +729,7 @@ class VoiceElnService:
         mainfile = await self.resolve_collection_mainfile(
             client, upload_id, collection_entry_id
         )
-        sending = await self.writer.read_json(client, upload_id, SENDING_FILE) or {}
-        left = sending.get(collection_entry_id)
-        if left and not await self._take_back(client, left):
-            raise NomadAPIError(
-                HTTPStatus.CONFLICT,
-                f'an earlier send left upload {left}, not linked to this sheet: '
-                'delete it before sending again',
-                step='send_sheet',
-            )
+        sending = await self.take_back_left(client, upload_id, collection_entry_id)
         data_upload_id = await create_upload(
             client, upload_name=posixpath.splitext(file_name)[0]
         )
@@ -785,6 +777,23 @@ class VoiceElnService:
         except (NomadAPIError, httpx.HTTPError) as exc:
             await self._unsend(client, upload_id, mainfile, sent, exc)
         return sent
+
+    async def take_back_left(
+        self, client: httpx.AsyncClient, upload_id: str, collection_entry_id: str
+    ) -> dict:
+        """Delete the upload an earlier send of this collection left
+        (`SENDING_FILE`); returns the record. Only for a collection that
+        links no upload."""
+        sending = await self.writer.read_json(client, upload_id, SENDING_FILE) or {}
+        left = sending.get(collection_entry_id)
+        if left and not await self._take_back(client, left):
+            raise NomadAPIError(
+                HTTPStatus.CONFLICT,
+                f'an earlier send left upload {left}, not linked to this sheet: '
+                'delete it before sending again',
+                step='send_sheet',
+            )
+        return sending
 
     async def _unsend(
         self,

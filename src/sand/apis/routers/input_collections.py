@@ -1572,6 +1572,8 @@ async def send_sheet(
                     'the Nomad ID of more than one sample: each sample needs '
                     'its own',
                 )
+            # first: its samples would count as in NOMAD already
+            await voice.take_back_left(client, upload_id, collection_entry_id)
             used = await voice.lab_ids_in_use(client, lab_ids)
             if used:
                 raise HTTPException(
