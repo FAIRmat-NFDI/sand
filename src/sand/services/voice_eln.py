@@ -32,6 +32,11 @@ INPUT_COLLECTION_M_DEF = (
 WRITTEN_NOTE_M_DEF = 'nomad_voice_eln.schema_packages.schema_package.WrittenNote'
 AUDIO_INPUT_M_DEF = 'nomad_voice_eln.schema_packages.schema_package.AudioInput'
 
+# The lab's batch sheets in NOMAD: the Excel files its parser reads into a
+# batch, its samples and their process steps
+BATCH_SHEET_PARSER = 'nomad_perotf.parsers:perotf_experiment_parser'
+BATCH_SAMPLE_M_DEF = 'nomad_perotf.schema_packages.perotf_package.peroTF_Sample'
+
 # Mainfile of the InputCollection entry in an experiment upload created by sand.
 EXPERIMENT_MAINFILE = 'experiment.archive.json'
 
@@ -107,6 +112,16 @@ class InputCollectionSummary:
     entry_id: str
     name: str
     created: str | None = None  # entry_create_time, ISO 8601
+
+
+@dataclass
+class BatchSummary:
+    upload_id: str
+    entry_id: str
+    name: str  # the Excel's file name without '.xlsx'
+    created: str | None  # entry_create_time, ISO 8601
+    published: bool
+    samples: int  # the parser's sample entries in the upload
 
 
 @dataclass
@@ -215,6 +230,83 @@ class VoiceElnService:
             )
             for entry in entries
         ]
+
+    async def list_batches(self, client: httpx.AsyncClient) -> list[BatchSummary]:
+        """The user's batch sheets in NOMAD, newest first, published ones
+        too: a new batch can start from one."""
+        entries: list[dict] = []
+        page_after_value = None
+        while True:
+            pagination = {
+                'page_size': 100,
+                'order_by': 'entry_create_time',
+                'order': 'desc',
+            }
+            if page_after_value:
+                pagination['page_after_value'] = page_after_value
+            response = await client.post(
+                '/entries/query',
+                json={
+                    'owner': 'user',
+                    'query': {'parser_name': BATCH_SHEET_PARSER},
+                    'required': {
+                        'include': [
+                            'entry_id',
+                            'upload_id',
+                            'mainfile',
+                            'entry_create_time',
+                            'published',
+                        ]
+                    },
+                    'pagination': pagination,
+                },
+            )
+            check_response(response, step='list_batches')
+            body = response.json()
+            page = body.get('data', [])
+            entries.extend(page)
+            page_after_value = body.get('pagination', {}).get('next_page_after_value')
+            if not page_after_value or not page:
+                break
+        samples = await self._samples_per_upload(
+            client, sorted({e['upload_id'] for e in entries})
+        )
+        return [
+            BatchSummary(
+                upload_id=e['upload_id'],
+                entry_id=e['entry_id'],
+                name=posixpath.splitext(posixpath.basename(e.get('mainfile', '')))[0],
+                created=e.get('entry_create_time'),
+                published=bool(e.get('published')),
+                samples=samples.get(e['upload_id'], 0),
+            )
+            for e in entries
+        ]
+
+    async def _samples_per_upload(
+        self, client: httpx.AsyncClient, upload_ids: list[str]
+    ) -> dict[str, int]:
+        if not upload_ids:
+            return {}
+        response = await client.post(
+            '/entries/query',
+            json={
+                'owner': 'user',
+                'query': {
+                    'section_defs.definition_qualified_name': BATCH_SAMPLE_M_DEF,
+                    'upload_id:any': upload_ids,
+                },
+                'pagination': {'page_size': 0},
+                'aggregations': {
+                    'per_upload': {
+                        'terms': {'quantity': 'upload_id', 'size': len(upload_ids)}
+                    }
+                },
+            },
+        )
+        check_response(response, step='samples_per_upload')
+        buckets = response.json()['aggregations']['per_upload']['terms']['data']
+        return {b['value']: b['count'] for b in buckets}
 
     async def delete_input_collection(
         self, client: httpx.AsyncClient, upload_id: str

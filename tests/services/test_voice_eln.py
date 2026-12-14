@@ -1130,3 +1130,63 @@ async def test_whether_an_upload_is_published():
         assert await _service().upload_published(client, DATA_UPLOAD_ID)
     async with _client(gone) as client:
         assert await _service().upload_published(client, DATA_UPLOAD_ID) is None
+
+
+@pytest.mark.asyncio
+async def test_the_batches_are_the_sheets_the_lab_parser_read():
+    queries = []
+
+    def handler(request):
+        query = json.loads(request.content)
+        queries.append(query)
+        if 'aggregations' in query:
+            buckets = [{'value': 'up-a', 'count': 43}]
+            return httpx.Response(
+                200, json={'aggregations': {'per_upload': {'terms': {'data': buckets}}}}
+            )
+        entries = [
+            {
+                'entry_id': 'e-a',
+                'upload_id': 'up-a',
+                'mainfile': 'KIT_S_20260914_B1_0.xlsx',
+                'entry_create_time': '2026-09-14T10:00:00',
+                'published': False,
+            },
+            # parsed, but its samples not (yet)
+            {
+                'entry_id': 'e-b',
+                'upload_id': 'up-b',
+                'mainfile': 'sheets/B2_0.xlsx',
+                'published': True,
+            },
+        ]
+        return httpx.Response(200, json={'data': entries, 'pagination': {}})
+
+    async with _client(handler) as client:
+        batches = await _service().list_batches(client)
+
+    assert [(b.name, b.published, b.samples) for b in batches] == [
+        ('KIT_S_20260914_B1_0', False, 43),
+        ('B2_0', True, 0),
+    ]
+    assert batches[0].created == '2026-09-14T10:00:00'
+    # the user's own, published ones too
+    assert queries[0]['owner'] == 'user'
+    assert queries[0]['query'] == {
+        'parser_name': 'nomad_perotf.parsers:perotf_experiment_parser'
+    }
+    assert queries[1]['query']['upload_id:any'] == ['up-a', 'up-b']
+
+
+@pytest.mark.asyncio
+async def test_no_batches_asks_nothing_more():
+    queries = []
+
+    def handler(request):
+        queries.append(request)
+        return httpx.Response(200, json={'data': [], 'pagination': {}})
+
+    async with _client(handler) as client:
+        assert await _service().list_batches(client) == []
+
+    assert len(queries) == 1
