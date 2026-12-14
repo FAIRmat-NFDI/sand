@@ -142,3 +142,20 @@ class BatchModel(BaseModel):
 
 class BatchListResponse(BaseModel):
     batches: list[BatchModel]
+
+
+class FromBatchRequest(BaseModel):
+    """A batch sheet in NOMAD (`BatchModel`) to start a new sheet from."""
+
+    upload_id: str
+    entry_id: str
+    name: str = ''  # defaults to the batch's, marked as a copy
+
+
+class OriginModel(BaseModel):
+    """The batch sheet in NOMAD a sheet was copied from."""
+
+    upload_id: str
+    entry_id: str
+    name: str
+    upload_url: str

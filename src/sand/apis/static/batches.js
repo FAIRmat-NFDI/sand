@@ -10,7 +10,8 @@ const listEl = document.getElementById("batch-list");
 
 let loads = 0; // the latest load wins
 
-export async function loadBatches() {
+// `copy(batch, button)`: makes a new sheet from the batch
+export async function loadBatches(copy) {
   const load = ++loads;
   statusEl.textContent = "Looking for your batches...";
   statusEl.hidden = false;
@@ -30,10 +31,10 @@ export async function loadBatches() {
   }
   statusEl.textContent = text;
   statusEl.hidden = !text;
-  listEl.replaceChildren(...batches.map(batchItem));
+  listEl.replaceChildren(...batches.map((batch) => batchItem(batch, copy)));
 }
 
-function batchItem(batch) {
+function batchItem(batch, copy) {
   const li = document.createElement("li");
   li.className = "batch-item";
   const link = document.createElement("a");
@@ -49,6 +50,14 @@ function batchItem(batch) {
   const meta = document.createElement("span");
   meta.className = "batch-meta";
   meta.textContent = batchText(batch);
-  li.append(link, meta);
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn btn-outlined btn-small batch-copy";
+  button.textContent = "New batch from it";
+  button.title = "A new sheet with a copy of this batch's Excel; the batch in NOMAD stays as it is";
+  // a sheet NOMAD could not read may not be a batch sheet at all
+  button.disabled = batch.state === "failed";
+  button.addEventListener("click", () => copy(batch, button));
+  li.append(link, meta, button);
   return li;
 }

@@ -17,6 +17,7 @@ const sheetNameEl = document.getElementById("sheet-name");
 const renameBtn = document.getElementById("rename-btn");
 const renameInput = document.getElementById("sheet-name-edit");
 const sheetLink = document.getElementById("sheet-link");
+const sheetOrigin = document.getElementById("sheet-origin");
 const sheetMeta = document.getElementById("sheet-meta");
 const sheetStack = document.getElementById("sheet-stack");
 const sheetsBtn = document.getElementById("sheets-btn");
@@ -40,6 +41,7 @@ let locked = false; // a recording runs: no switching, no new sheet
 let uploading = false;
 let renaming = false; // a rename request is on its way
 let chosenFile = null; // the file dropped or chosen, not uploaded yet
+let originFor = null; // entry id of the sheet whose origin is shown or loading
 
 export function selectedExperiment() {
   return experimentsById[selectedId] || null;
@@ -90,6 +92,8 @@ export function showSheet(experiment, view) {
   if (!experiment) {
     sheetNameEl.textContent = "";
     sheetLink.hidden = true;
+    sheetOrigin.hidden = true;
+    originFor = null;
     renderParts(sheetMeta, []);
     renderParts(sheetStack, []);
     return;
@@ -99,6 +103,9 @@ export function showSheet(experiment, view) {
   sheetNameEl.textContent = listed.name || listed.upload_id;
   sheetLink.href = experiment.entry_url;
   sheetLink.hidden = false;
+  // with the sheet's view: a new sheet's files have landed in NOMAD
+  if (view && experiment.entry_id !== originFor) loadOrigin(experiment);
+  else if (!view && experiment.entry_id !== originFor) sheetOrigin.hidden = true;
   if (!view) {
     renderParts(sheetMeta, view === null ? ["Made without a sheet: nothing to update here."] : []);
     renderParts(sheetStack, []);
@@ -107,6 +114,22 @@ export function showSheet(experiment, view) {
   renderParts(sheetMeta, metaLines(view.info || {}).main);
   const stack = layerStack(view);
   renderParts(sheetStack, stack ? [stack] : []);
+}
+
+// the batch in NOMAD the sheet was copied from, once per sheet shown
+async function loadOrigin(experiment) {
+  originFor = experiment.entry_id;
+  sheetOrigin.hidden = true;
+  try {
+    const res = await fetch(experimentUrl(experiment, "origin"));
+    const origin = res.ok ? await res.json() : null;
+    if (originFor !== experiment.entry_id || !origin) return;
+    sheetOrigin.textContent = "Copied from " + origin.name;
+    sheetOrigin.href = origin.upload_url;
+    sheetOrigin.hidden = false;
+  } catch {
+    // only a hint: the sheet works without it
+  }
 }
 
 // --- rename ------------------------------------------------------------------
@@ -278,7 +301,7 @@ function closeMenu() {
 function showUpload(on) {
   uploadPanel.hidden = !on;
   cancelUploadBtn.hidden = !selectedId;
-  if (on) loadBatches();
+  if (on) loadBatches(newFromBatch);
   else resetUpload();
 }
 
@@ -286,7 +309,7 @@ function resetUpload() {
   chosenFile = null;
   sheetFile.value = "";
   sheetNameInput.value = "";
-  sheetNameInput.placeholder = "Name of the sheet (defaults to the file's)";
+  sheetNameInput.placeholder = "Name of the sheet (defaults to the file's or batch's)";
   dropText.textContent = "Drop the Excel sheet here, or";
   dropZone.classList.remove("has-file");
   sheetProblems.replaceChildren();
@@ -327,20 +350,7 @@ async function uploadSheet() {
   uploadBtn.disabled = true;
   try {
     const res = await fetch("api/input-collections/from-sheet", { method: "POST", body: form });
-    if (res.status === 422) {
-      const body = await res.json().catch(() => null);
-      const problems = body?.detail?.problems;
-      if (Array.isArray(problems)) {
-        for (const problem of problems) {
-          const li = document.createElement("li");
-          li.textContent = problem;
-          sheetProblems.append(li);
-        }
-        sheetProblems.hidden = false;
-        showError("The sheet cannot be updated as it is; see the problems under the drop zone.");
-        return;
-      }
-    }
+    if (await shownProblems(res)) return;
     if (!res.ok) {
       showError("Could not upload the sheet: " + await errorDetail(res));
       return;
@@ -354,6 +364,63 @@ async function uploadSheet() {
     uploading = false;
     uploadBtn.disabled = locked;
   }
+}
+
+// A new sheet with a copy of a batch's Excel from NOMAD, checked as an
+// uploaded sheet is.
+async function newFromBatch(batch, button) {
+  if (locked || uploading) {
+    showError(locked ? "Stop the recording first." : "Wait: a sheet is being made.");
+    return;
+  }
+  clearError();
+  sheetProblems.replaceChildren();
+  sheetProblems.hidden = true;
+  uploading = true;
+  button.disabled = true;
+  uploadBtn.disabled = true;
+  try {
+    const res = await fetch("api/input-collections/from-batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        upload_id: batch.upload_id,
+        entry_id: batch.entry_id,
+        name: sheetNameInput.value.trim(),
+      }),
+    });
+    if (await shownProblems(res)) return;
+    if (!res.ok) {
+      showError("Could not copy the batch: " + await errorDetail(res));
+      return;
+    }
+    const created = await res.json();
+    setExperiments([created, ...experiments]);
+    select(created.entry_id);
+  } catch (err) {
+    showError("Network error: " + err.message);
+  } finally {
+    uploading = false;
+    button.disabled = false;
+    uploadBtn.disabled = locked;
+  }
+}
+
+// a refused sheet's problems, verbatim under the drop zone; false if the
+// response is no refusal of that kind
+async function shownProblems(res) {
+  if (res.status !== 422) return false;
+  const body = await res.clone().json().catch(() => null);
+  const problems = body?.detail?.problems;
+  if (!Array.isArray(problems)) return false;
+  for (const problem of problems) {
+    const li = document.createElement("li");
+    li.textContent = problem;
+    sheetProblems.append(li);
+  }
+  sheetProblems.hidden = false;
+  showError("The sheet cannot be updated as it is; see the problems under the drop zone.");
+  return true;
 }
 
 export function initExperiments() {

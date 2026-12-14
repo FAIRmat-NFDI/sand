@@ -442,6 +442,15 @@ a.btn {
   overflow-wrap: anywhere;
 }
 
+.batch-copy {
+  margin-left: auto;
+}
+
+.sheet-origin {
+  margin-left: 12px;
+  overflow-wrap: anywhere;
+}
+
 .batch-meta {
   color: #5f6673;
   font-size: 0.875rem;

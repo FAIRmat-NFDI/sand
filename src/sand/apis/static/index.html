@@ -44,6 +44,7 @@
               <input class="sheet-name sheet-name-edit" id="sheet-name-edit" aria-label="New name of the sheet" maxlength="200" hidden>
             </div>
             <a id="sheet-link" target="_blank" rel="noopener noreferrer" hidden>View in NOMAD</a>
+            <a class="sheet-origin" id="sheet-origin" target="_blank" rel="noopener noreferrer" title="The batch in NOMAD this sheet was copied from; it stays as it is" hidden></a>
           </div>
           <div class="sheet-actions">
             <div class="sheet-switch">
@@ -87,7 +88,7 @@
             <input type="file" id="sheet-file" accept=".xlsx" aria-label="The Excel sheet to update" hidden>
           </div>
           <div class="controls sheet-upload-row">
-            <input class="form-input" id="sheet-name-input" placeholder="Name of the sheet (defaults to the file's)" aria-label="Name of the sheet, as shown in the list">
+            <input class="form-input" id="sheet-name-input" placeholder="Name of the sheet (defaults to the file's or batch's)" aria-label="Name of the sheet, as shown in the list">
             <button class="btn btn-primary" id="upload-sheet-btn" type="button">
               <span class="material-icons">upload</span>
               Upload the sheet

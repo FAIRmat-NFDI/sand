@@ -43,9 +43,11 @@ class FakeWriter:
     reads: list[tuple[str, bool]] = field(default_factory=list)  # (name, waited)
     # other uploads' files, by upload id: the sheet sent to NOMAD
     elsewhere: dict[str, dict[str, bytes]] = field(default_factory=dict)
+    reads_elsewhere: list[tuple[str, str, bool]] = field(default_factory=list)
 
     async def read_raw_file(self, client, upload_id, name, *, wait=True):
         if upload_id != UPLOAD:
+            self.reads_elsewhere.append((upload_id, name, wait))
             return self.elsewhere.get(upload_id, {}).get(name)
         self.reads.append((name, wait))
         return self.files.get(name)
