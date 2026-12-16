@@ -8,7 +8,7 @@ from fastapi import HTTPException
 
 from sand.apis.shared.job_guard import not_while_running
 from sand.rules.decisions import not_final, with_confirmations
-from sand.rules.job_status import stopped_as_failed
+from sand.rules.job_status import Status, is_of, stopped_as_failed
 from sand.services.voice_eln import VoiceElnService
 from sand.sheet_edit.session import (
     CHECKPOINT_FILE,
@@ -59,11 +59,10 @@ async def write_checked(
 
 async def stored_status(
     client, voice: VoiceElnService, upload_id: str, collection_entry_id: str
-) -> dict:
+) -> Status:
+    """The collection's status with the decisions made since the job ran."""
     status = await voice.writer.read_json(client, upload_id, STATUS_FILE)
-    # the status file is upload-level and an upload can hold several
-    # collections: only report a status belonging to the requested one
-    if status is None or status.get('collection_entry_id') != collection_entry_id:
+    if not is_of(status, collection_entry_id):
         raise HTTPException(status_code=404, detail='no edit job for this sheet yet')
     status = stopped_as_failed(status)
     confirmed = await stored_confirmations(client, voice, upload_id)
@@ -147,9 +146,7 @@ async def final_sheet(
     confirmed edits), once every edit is decided; or the uploaded one
     while there is nothing to read into it. HTTPException otherwise."""
     status = await voice.writer.read_json(client, upload_id, STATUS_FILE)
-    if status is not None and (
-        status.get('collection_entry_id') != collection_entry_id
-    ):
+    if status is not None and not is_of(status, collection_entry_id):
         # the upload's sheet files are another collection's now
         raise HTTPException(
             status_code=409,

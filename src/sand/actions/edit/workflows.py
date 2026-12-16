@@ -60,6 +60,14 @@ with workflow.unsafe.imports_passed_through():
         StoreInput,
         WriteStatusInput,
     )
+    from sand.rules.job_status import (
+        JobFields,
+        Report,
+        Status,
+        failed,
+        interpreting,
+        writing_sheet,
+    )
     from sand.sheet_edit.resolve import PROMPT_VERSION
 
 # the two opinions must differ by what they read, not by chance
@@ -74,42 +82,43 @@ class EditSheetWorkflow:
     @workflow.run
     async def run(self, data: EditInput) -> dict:  # noqa: PLR0915
         job_id = workflow.info().workflow_id
-        reports: list[dict] = []  # one per finished input, in order
+        reports: list[Report] = []  # one per finished input, in order
         # when the status was last written; the API's reservation is
         # written just before the job starts
         last_written = [workflow.info().start_time]
 
-        def status_of(payload: dict) -> dict:
-            return {
+        def job_now(model: str | None = None) -> JobFields:
+            fields: JobFields = {
                 'job_id': job_id,
                 'collection_entry_id': data.collection_entry_id,
-                # tells this job's reservation from a newer job's (_ours)
                 'started_at': workflow.info().start_time.isoformat(),
                 'updated_at': workflow.now().isoformat(),
                 'prompt_version': PROMPT_VERSION,
                 'temperature': TEMPERATURE,
                 'inputs': list(reports),
-                **payload,
             }
+            if model is not None:
+                fields['model'] = model
+            return fields
 
-        async def status(payload: dict) -> None:
+        async def write(status: Status) -> None:
             await workflow.execute_activity(
                 write_edit_status,
                 WriteStatusInput(
                     upload_id=data.upload_id,
                     user_id=data.user_id,
-                    status=status_of(payload),
+                    status=status,
                 ),
                 start_to_close_timeout=timedelta(minutes=2),
                 retry_policy=RetryPolicy(maximum_attempts=3),
             )
             last_written[0] = workflow.now()
 
-        async def heartbeat(payload: dict) -> None:
+        async def heartbeat(status: Status) -> None:
             """A status only when the last one is getting old: progress is
             told by the writes of each input."""
             if workflow.now() - last_written[0] >= HEARTBEAT:
-                await status(payload)
+                await write(status)
 
         try:
             # the reservation says "starting" until the first note is read
@@ -140,19 +149,25 @@ class EditSheetWorkflow:
             replay = await self._replay_cached(
                 job,
                 collected['input_entry_ids'],
-                status_of({'model': job.llm_model_name}),
+                job_now(job.llm_model_name),
             )
             replayed = replay['replayed']
             reports.extend(replay['reports'])
             if 'done' in replay:
                 return {'job_id': job_id, 'inputs': reports, **replay['done']}
-            progress = {
-                'phase': 'interpreting',
-                'inputs_total': total,
-                'inputs_replayed': replayed,
-                'model': job.llm_model_name,
-            }
-            await status({**progress, 'inputs_done': replayed})
+            # the page counts from the inputs replayed at the start
+            at_start = replayed
+
+            def progress(done: int, asking: str | None = None) -> Status:
+                return interpreting(
+                    job_now(job.llm_model_name),
+                    total=total,
+                    replayed=at_start,
+                    done=done,
+                    asking=asking,
+                )
+
+            await write(progress(replayed))
 
             for number, entry_id in enumerate(collected['input_entry_ids'], 1):
                 if number <= replayed:
@@ -171,13 +186,11 @@ class EditSheetWorkflow:
                 if prepared['prompts']:
                     # the page's "Reading..." goes on this input only: one
                     # whose answer is reused is not read by the model (#217)
-                    await status(
-                        {**progress, 'inputs_done': number - 1, 'asking': entry_id}
-                    )
+                    await write(progress(number - 1, asking=entry_id))
                 else:
                     # the API's staleness guard must not open while one
                     # input is being worked on
-                    await heartbeat({**progress, 'inputs_done': number - 1})
+                    await heartbeat(progress(number - 1))
                 # the two opinions at once; none when the proposal is cached
                 answers = await asyncio.gather(
                     *(
@@ -195,7 +208,7 @@ class EditSheetWorkflow:
                         number=number,
                         entry_id=entry_id,
                         answers=list(answers),
-                        status=status_of({**progress, 'inputs_done': number}),
+                        status=progress(number),
                     ),
                     start_to_close_timeout=timedelta(minutes=5),
                     retry_policy=RetryPolicy(maximum_attempts=3),
@@ -208,7 +221,7 @@ class EditSheetWorkflow:
                     more = await self._replay_cached(
                         job,
                         collected['input_entry_ids'],
-                        status_of({'model': job.llm_model_name}),
+                        job_now(job.llm_model_name),
                         after=number,
                     )
                     reports.extend(more['reports'])
@@ -216,13 +229,11 @@ class EditSheetWorkflow:
                     if 'done' in more:
                         return {'job_id': job_id, 'inputs': reports, **more['done']}
 
-            await heartbeat({'phase': 'writing-sheet', 'model': job.llm_model_name})
+            await heartbeat(writing_sheet(job_now(job.llm_model_name)))
             # the completed status goes with the final sheet, in one write
             done = await workflow.execute_activity(
                 store_final_sheet_and_changelog,
-                StoreInput(
-                    **job.model_dump(), status=status_of({'model': job.llm_model_name})
-                ),
+                StoreInput(**job.model_dump(), status=job_now(job.llm_model_name)),
                 start_to_close_timeout=timedelta(minutes=15),
                 retry_policy=RetryPolicy(maximum_attempts=3),
             )
@@ -231,14 +242,14 @@ class EditSheetWorkflow:
             # make the failure visible to the poll, then re-raise so Temporal
             # records the real error; best-effort, never masks the original
             try:
-                await status({'phase': 'failed', 'error': error_message(exc)})
+                await write(failed(job_now(), error_message(exc)))
             except Exception:
                 workflow.logger.exception('could not write the failed status')
             raise
 
     @staticmethod
     async def _replay_cached(
-        job: JobInput, entry_ids: list[str], store_status: dict, after=0
+        job: JobInput, entry_ids: list[str], store_status: JobFields, after=0
     ) -> dict:
         """The leading cached inputs; with every input cached, the final
         sheet stored too with `store_status` (`done`). The first `after`

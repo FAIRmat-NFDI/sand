@@ -20,6 +20,15 @@ from sand.actions.edit.models import (
     StoreInput,
     WriteStatusInput,
 )
+from sand.rules.job_status import (
+    JobFields,
+    Report,
+    Result,
+    completed,
+    reports,
+    still_ours,
+    with_report,
+)
 from sand.services.nomad_api import XLSX_CONTENT_TYPE
 from sand.sheet_edit.apply import (
     Step,
@@ -120,19 +129,19 @@ async def replay_cached_inputs(data: ReplayInput) -> dict:
         steps_of=data.labels,
     )
     rejected = set(data.rejections)
-    reports = [
+    replayed = [
         _report(number, entry_id, step, rejected, from_cache=True)
         for number, (entry_id, step) in enumerate(zip(data.entry_ids, steps), 1)
         if number > data.after
     ]
-    replayed = {'replayed': len(steps), 'reports': reports}
+    result = {'replayed': len(steps), 'reports': replayed}
     if len(steps) == len(data.texts):
         # nothing left to ask: the sheet built here is the final one,
         # stored at once (#202)
-        earlier = data.store_status.get('inputs', [])[: data.after]
-        status = {**data.store_status, 'inputs': [*earlier, *reports]}
-        replayed['done'] = await _store(data, files, steps, status)
-    return replayed
+        earlier = reports(data.store_status)[: data.after]
+        job = {**data.store_status, 'inputs': [*earlier, *replayed]}
+        result['done'] = await _store(data, files, steps, job)
+    return result
 
 
 @activity.defn
@@ -208,7 +217,7 @@ async def agree_cache_and_apply_input(data: ApplyInput) -> dict:
     return report
 
 
-async def _write_input(files: '_Files', data: ApplyInput, report: dict) -> None:
+async def _write_input(files: '_Files', data: ApplyInput, report: Report) -> None:
     """The job's own cache file (with a new answer) and its status with
     this report: one request, one NOMAD run (#202)."""
     from sand.sheet_edit.resolve import CACHE_VERSION
@@ -220,11 +229,7 @@ async def _write_input(files: '_Files', data: ApplyInput, report: dict) -> None:
             files.cache.of_job(data.job_id), data.llm_model_name, CACHE_VERSION
         )
         outputs.append((job_cache_file(data.job_id), _json(own), JSON_TYPE))
-    status = {
-        **data.status,
-        'inputs': [*data.status.get('inputs', []), report],
-        'updated_at': datetime.now(timezone.utc).isoformat(),
-    }
+    status = with_report(data.status, report, datetime.now(timezone.utc))
     outputs.append((STATUS_FILE, _json(status), JSON_TYPE))
     voice = common.voice_service()
     async with voice.build_client(common.user_token(data.user_id)) as client:
@@ -259,10 +264,10 @@ async def store_final_sheet_and_changelog(data: StoreInput) -> dict:
 
 
 async def _store(
-    data: JobInput, files: '_Files', steps: list[Step], status: dict
-) -> dict:
+    data: JobInput, files: '_Files', steps: list[Step], job: JobFields
+) -> Result:
     """The final sheet of `steps`, its changelog, the shared cache and
-    `status` as completed: in one request."""
+    the status, completed: in one request."""
     from sand.sheet_edit.catalog import build
     from sand.sheet_edit.changelog import (
         CheckFailed,
@@ -284,7 +289,7 @@ async def _store(
     # input reworded, or a decision above that changed what it shows,
     # leaves it matching nothing, and the user should be told to look again
     ready = {key for step in steps for key in step.interpretation.ready}
-    done = {
+    done: Result = {
         'final': sha256(final),
         'changed': final != files.original,
         'changes': len(log.entries),
@@ -297,20 +302,15 @@ async def _store(
         (FINAL_FILE, final, XLSX_CONTENT_TYPE),
         (CHANGELOG_FILE, to_json(log).encode(), JSON_TYPE),
     ]
-    completed = {
-        **status,
-        'updated_at': datetime.now(timezone.utc).isoformat(),
-        'phase': 'completed',
-        **done,
-    }
-    outputs.append((STATUS_FILE, _json(completed), JSON_TYPE))
+    status = completed(job, done, datetime.now(timezone.utc))
+    outputs.append((STATUS_FILE, _json(status), JSON_TYPE))
     voice = common.voice_service()
     async with voice.build_client(common.user_token(data.user_id)) as client:
         writer = voice.writer
         # a retry after "completed" landed: a newer job may own the sheet
         # and the status now, and must not be overwritten
-        if not _ours(
-            await writer.read_json(client, data.upload_id, STATUS_FILE), status
+        if not still_ours(
+            await writer.read_json(client, data.upload_id, STATUS_FILE), job
         ):
             return done
         shared = await writer.read_json(client, data.upload_id, CACHE_FILE)
@@ -328,7 +328,7 @@ async def _store(
         )
         # the PUT only queues NOMAD's file update: read back (the reads
         # wait until it is done) before the job reports success
-        await _check_stored(writer, client, data, final, status)
+        await _check_stored(writer, client, data, final, job)
         # only a job that asked the model has a file of its own; a
         # leftover is harmless, a failure here must not retry the above
         if files.cache.of_job(data.job_id).answers:
@@ -343,22 +343,8 @@ async def _store(
     return done
 
 
-def _ours(current: dict | None, status: dict) -> bool:
-    """Whether the status file is still this job's: its own, or the API's
-    reservation made before it started. A newer job's reservation is
-    newer than this job's start."""
-    if not current:
-        return True
-    if current.get('job_id') == status.get('job_id'):
-        return True
-    if current.get('job_id') != 'starting':
-        return False
-    reserved = datetime.fromisoformat(current['updated_at'])
-    return reserved <= datetime.fromisoformat(status['started_at'])
-
-
 async def _check_stored(
-    writer, client, data: JobInput, final: bytes, status: dict
+    writer, client, data: JobInput, final: bytes, job: JobFields
 ) -> None:
     """Raises (Temporal retries) unless the final sheet and the completed
     status are this job's. A newer job's status
@@ -366,7 +352,7 @@ async def _check_stored(
     own reservation still there means it was not."""
     stored = await writer.read_raw_file(client, data.upload_id, FINAL_FILE)
     current = await writer.read_json(client, data.upload_id, STATUS_FILE)
-    if not _ours(current, status):
+    if not still_ours(current, job):
         return
     if (current or {}).get('job_id') != data.job_id or current.get(
         'phase'
@@ -385,7 +371,7 @@ def _json(payload: dict) -> bytes:
 async def write_edit_status(data: WriteStatusInput) -> None:
     voice = common.voice_service()
     async with voice.build_client(common.user_token(data.user_id)) as client:
-        if data.status.get('phase') == 'failed' and not _ours(
+        if data.status.get('phase') == 'failed' and not still_ours(
             await voice.writer.read_json(client, data.upload_id, STATUS_FILE),
             data.status,
         ):
@@ -569,7 +555,7 @@ def _report(
     rejected: set[str],
     *,
     from_cache: bool,
-) -> dict:
+) -> Report:
     """One input as the GUI shows it: the preview, and each edit that may
     be confirmed with its key."""
     from sand.sheet_edit.ground import Grounded, Refused

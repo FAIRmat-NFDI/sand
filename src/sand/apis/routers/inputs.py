@@ -21,6 +21,7 @@ from sand.models.input_collections import (
     ReviseLabelRequest,
 )
 from sand.rules.decisions import ready_keys, still_matching
+from sand.rules.job_status import is_of, reports
 from sand.services.nomad_api import NomadAPIError
 from sand.services.voice_eln import (
     AUDIO_EXTENSIONS,
@@ -299,13 +300,13 @@ async def _applied_inputs(
     if confirmed is None:
         return set()
     status = await voice.writer.read_json(client, upload_id, STATUS_FILE)
-    if status is None or status.get('collection_entry_id') != collection_entry_id:
+    if not is_of(status, collection_entry_id):
         return set()
     # an input a running job has not reported yet counts by its record
     # a held key is not in the sheet (finding T)
     ready = {
         report['entry_id']: ready_keys(report) - set(report.get('held', []))
-        for report in status.get('inputs', [])
+        for report in reports(status)
     }
     return {c.input for c in still_matching(confirmed, ready).values()}
 

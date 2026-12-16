@@ -3,8 +3,10 @@
 import contextlib
 import json
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 import pytest
+from status_shape import check_report, check_status
 from temporalio.exceptions import ApplicationError
 
 from sand.actions import common
@@ -19,6 +21,7 @@ from sand.actions.edit.models import (
     StoreInput,
     WriteStatusInput,
 )
+from sand.rules.job_status import interpreting, starting
 from sand.services.voice_eln import CollectedInput
 from sand.sheet_edit import changelog
 from sand.sheet_edit.catalog import build
@@ -782,6 +785,33 @@ async def test_the_end_of_a_job_is_one_request(upload):
     assert stored['inputs'] == [{'input': 1}]
     for name in (FINAL_FILE, CHANGELOG_FILE, CACHE_FILE):
         assert name in upload.writer.files
+
+
+async def test_the_stored_status_and_its_reports_have_the_defined_fields(upload):
+    """As `rules.job_status` defines them, from the real activities: the
+    page and the API rely on no others."""
+    now = datetime(2026, 11, 18, 10, 5, tzinfo=timezone.utc)
+    reserved = starting('c1', [], now)
+    read = interpreting(
+        {**reserved, **job_status('job-1')}, total=2, replayed=0, done=1
+    )
+    first = apply(upload, 1, [answer(SPEED_EDIT)] * 2)
+    report = await activities.agree_cache_and_apply_input(
+        first.model_copy(update={'status': read})
+    )
+    check_report(report)
+    assert report['ready']  # its edits were checked too
+    check_status(json.loads(upload.writer.files[STATUS_FILE]))
+
+    await confirm(upload, report['ready'][0]['key'])
+    await activities.agree_cache_and_apply_input(apply(upload, 2, [answer()] * 2))
+    fields = {**job_status('job-1'), 'collection_entry_id': 'c1', 'inputs': [report]}
+    await activities.store_final_sheet_and_changelog(
+        StoreInput(**job(upload).model_dump(exclude={'status'}), status=fields)
+    )
+    stored = json.loads(upload.writer.files[STATUS_FILE])
+    check_status(stored)
+    assert stored['written']  # its rows were checked too
 
 
 async def test_an_input_read_is_one_request_with_its_status(upload):

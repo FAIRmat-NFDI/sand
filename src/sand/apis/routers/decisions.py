@@ -32,6 +32,7 @@ from sand.rules.decisions import (
     still_matching,
     undecided_keys,
 )
+from sand.rules.job_status import ShownReport, Status, reports
 from sand.services.nomad_api import NomadAPIError
 from sand.services.voice_eln import VoiceElnService
 from sand.sheet_edit.session import (
@@ -54,7 +55,7 @@ async def _decidable(  # noqa: PLR0913
     *,
     keys: list[str],
     verb: str,
-) -> tuple[dict, dict]:
+) -> tuple[Status, dict[str, ShownReport]]:
     """The last job's status and, by key, the report each key is a ready
     edit of: a key to confirm must be one, of an input whose words are
     the ones the report read, once every input is read."""
@@ -66,8 +67,8 @@ async def _decidable(  # noqa: PLR0913
             status_code=409,
             detail=f'the last reading of the updates failed; read them again, then {verb}',
         )
-    reports = report_by_key(status)
-    unknown = sorted(set(keys) - set(reports))
+    by_key = report_by_key(status)
+    unknown = sorted(set(keys) - set(by_key))
     if unknown:
         raise HTTPException(
             status_code=422,
@@ -80,7 +81,7 @@ async def _decidable(  # noqa: PLR0913
     )
     texts = {i.entry_id: i.text for i in inputs}
     if any(
-        texts.get(reports[key].get('entry_id')) != reports[key].get('text')
+        texts.get(by_key[key].get('entry_id')) != by_key[key].get('text')
         for key in keys
     ):
         raise HTTPException(
@@ -89,7 +90,7 @@ async def _decidable(  # noqa: PLR0913
             f'apply the updates again, then {verb}',
         )
     outdated = outdated_inputs(status, texts)
-    if any(reports[key].get('entry_id') in outdated for key in keys):
+    if any(by_key[key].get('entry_id') in outdated for key in keys):
         raise HTTPException(
             status_code=409,
             detail='an update above changed: this one is read again first; '
@@ -98,7 +99,7 @@ async def _decidable(  # noqa: PLR0913
     why = not_settled(status, texts)
     if why:
         raise HTTPException(status_code=409, detail=why)
-    return status, reports
+    return status, by_key
 
 
 @router.post(
@@ -122,7 +123,7 @@ async def confirm_edits(
         raise HTTPException(status_code=400, detail='no keys to confirm')
     try:
         async with upload_lock(upload_id), voice.build_client(token) as client:
-            status, reports = await _decidable(
+            status, by_key = await _decidable(
                 client,
                 voice,
                 upload_id,
@@ -131,10 +132,7 @@ async def confirm_edits(
                 verb='confirm',
             )
             if set(body.keys) != {
-                key
-                for report in status.get('inputs', [])
-                if isinstance(report, dict)
-                for key in undecided_keys(report)
+                key for report in reports(status) for key in undecided_keys(report)
             }:
                 # what is confirmed is what the page showed, all of it
                 raise HTTPException(
@@ -151,12 +149,12 @@ async def confirm_edits(
             for key in body.keys:
                 confirmed.setdefault(
                     key,
-                    Confirmation(by=by, at=now, input=reports[key].get('entry_id')),
+                    Confirmation(by=by, at=now, input=by_key[key].get('entry_id')),
                 )
             # an input confirmed again: its confirmations that match none
             # of its edits (an earlier input changed) are done with
             ready = {
-                reports[key]['entry_id']: ready_keys(reports[key]) for key in body.keys
+                by_key[key]['entry_id']: ready_keys(by_key[key]) for key in body.keys
             }
             confirmed = still_matching(confirmed, ready)
             await _write_with_checkpoint(
@@ -180,7 +178,7 @@ async def _write_with_checkpoint(  # noqa: PLR0913
     voice: VoiceElnService,
     upload_id: str,
     *,
-    status: dict,
+    status: Status,
     confirmed: dict[str, Confirmation],
     by: str,
     now: datetime,
@@ -190,9 +188,7 @@ async def _write_with_checkpoint(  # noqa: PLR0913
     request, so neither is stored without the other."""
     covered = await stored_checkpoint(client, voice, upload_id, strict=True)
     covered |= {
-        r['entry_id']
-        for r in status.get('inputs', [])
-        if isinstance(r, dict) and r.get('entry_id')
+        report['entry_id'] for report in reports(status) if report.get('entry_id')
     }
     checkpoint = {'inputs': sorted(covered), 'by': by, 'at': now.isoformat()}
     await write_checked(
@@ -252,8 +248,8 @@ async def decide_round(
             locked = await stored_checkpoint(client, voice, upload_id, strict=True)
             rejected = await stored_rejections(client, voice, upload_id, strict=True)
             status = await stored_status(client, voice, upload_id, collection_entry_id)
-            reports = report_by_key(status)
-            not_ready = sorted(set(keys) - set(reports))
+            by_key = report_by_key(status)
+            not_ready = sorted(set(keys) - set(by_key))
             if not_ready:
                 raise HTTPException(
                     status_code=422,
@@ -272,7 +268,7 @@ async def decide_round(
                 raise HTTPException(
                     status_code=422, detail=f'not rejected: {", ".join(unknown)}'
                 )
-            inputs = [reports[k].get('entry_id') for k in keys] + [
+            inputs = [by_key[k].get('entry_id') for k in keys] + [
                 rejected[k].get('input') for k in body.restore
             ]
             if any(i in locked for i in inputs):
@@ -287,7 +283,7 @@ async def decide_round(
                     {
                         'by': by,
                         'at': at,
-                        'input': reports[untick.key].get('entry_id'),
+                        'input': by_key[untick.key].get('entry_id'),
                         'reason': untick.reason,
                         'meant': untick.meant.strip(),
                         'proposed': feedback.proposed_edit(status, untick.key),
