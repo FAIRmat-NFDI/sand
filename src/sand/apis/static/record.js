@@ -26,7 +26,7 @@ const audioEntryEl = document.getElementById("audio-entry");
 const unsentEl = document.getElementById("unsent-recordings");
 const sectionEl = recordBtn.closest(".section-record");
 
-// Keep in sync with MAX_UPLOAD_BYTES in apis/routers/input_collections.py.
+// Keep in sync with MAX_UPLOAD_BYTES in apis/shared/http.py.
 const MAX_UPLOAD_SIZE = 25 * 1024 * 1024;
 
 let mediaRecorder = null;

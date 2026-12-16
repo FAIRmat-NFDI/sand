@@ -45,7 +45,7 @@ export function pendingKeys(reports) {
 // after a decision above the last run did not know that changes the
 // sheet they are read on. They are decided once read again. `items`:
 // the inputs list, null when not loaded (words are then not compared).
-// As the server decides it (`_outdated`).
+// As the server decides it (`outdated_inputs`).
 export function outdatedEntries(items, reports) {
   const texts = items ? new Map(items.map((item) => [item.entry_id, item.text])) : null;
   const ordered = Object.values(reports).sort((a, b) => a.input - b.input);
@@ -346,7 +346,7 @@ function sinceLastRun(report) {
 // Why the edited sheet is not to download yet, or "": every edit
 // decided, every update read in its words, nothing decided since the
 // last run. `items`: the inputs list, null when not loaded. As the
-// server decides it (`_not_final`).
+// server decides it (`not_final`).
 export function downloadBlock(status, items) {
   const reports = status.inputs || [];
   const unsettled = settledBlock(status, items);
@@ -361,7 +361,7 @@ export function downloadBlock(status, items) {
 // Why the sheet is not to send to NOMAD yet, or "": what a download of
 // the edited sheet gives, or the uploaded sheet while no job has run and
 // no update waits to be read into it. As the server decides it
-// (`_final_sheet`). `items`: the inputs list, null when not loaded.
+// (`final_sheet`). `items`: the inputs list, null when not loaded.
 // `round`: ticks changed here and not sent yet, which only this page knows.
 export function sendBlock({ block, running, editedReady, jobRan, items, round }) {
   if (running) return "The updates are being read";
@@ -375,7 +375,7 @@ export function sendBlock({ block, running, editedReady, jobRan, items, round })
 
 // Why the reports are not what the next run reads, or "": every update
 // read in its words, nothing decided since the last run. As the server
-// decides it (`_not_settled`).
+// decides it (`not_settled`).
 export function settledBlock(status, items) {
   const reports = status.inputs || [];
   if (reports.some((report) => sinceLastRun(report).length)) {

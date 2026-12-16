@@ -1,0 +1,85 @@
+"""Imports go one way, so a module can be read, tested and replaced without
+the ones above it:
+
+    apis.routers -> apis.shared -> rules -> sheet_edit
+
+and nowhere in sand do modules import each other in a circle."""
+
+import ast
+from graphlib import TopologicalSorter
+from pathlib import Path
+
+import pytest
+
+import sand
+
+ROOT = Path(sand.__file__).parent
+FILES = {
+    '.'.join(('sand', *path.relative_to(ROOT).with_suffix('').parts)).removesuffix(
+        '.__init__'
+    ): path
+    for path in ROOT.rglob('*.py')
+}
+
+
+def imported(module: str) -> set[str]:
+    """Every module it imports, inside functions too."""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(FILES[module].read_text())):
+        if isinstance(node, ast.Import):
+            names |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            assert not node.level, f'{module}: a relative import is not checked here'
+            # `from sand.apis import routers` names a module or its content
+            names |= {
+                full if (full := f'{node.module}.{a.name}') in FILES else node.module
+                for a in node.names
+            }
+    return names
+
+
+def inside(name: str, *packages: str) -> bool:
+    return any(name == p or name.startswith(f'{p}.') for p in packages)
+
+
+# package: what its modules must not import
+FORBIDDEN = {
+    'sand.sheet_edit': ('sand.rules', 'sand.apis', 'sand.actions', 'sand.services'),
+    'sand.rules': (
+        *('sand.apis', 'sand.actions', 'sand.services'),
+        *('fastapi', 'httpx', 'nomad', 'temporalio'),
+    ),
+    'sand.services': ('sand.apis', 'sand.actions', 'sand.rules', 'sand.sheet_edit'),
+    'sand.actions': ('sand.apis',),
+    'sand.apis.shared': ('sand.apis.routers', 'sand.actions'),
+}
+
+
+@pytest.mark.parametrize('package', FORBIDDEN)
+def test_a_package_imports_nothing_above_it(package):
+    modules = [m for m in FILES if inside(m, package)]
+    assert modules
+    wrong = {
+        (m, name)
+        for m in modules
+        for name in imported(m)
+        if inside(name, *FORBIDDEN[package])
+    }
+    assert wrong == set()
+
+
+def test_the_endpoint_topics_do_not_import_each_other():
+    together = 'sand.apis.routers.input_collections'
+    topics = [m for m in FILES if inside(m, 'sand.apis.routers') and m != together]
+    wrong = {
+        (m, name)
+        for m in topics
+        for name in imported(m)
+        if inside(name, 'sand.apis.routers')
+    }
+    assert wrong == set()
+
+
+def test_no_circular_imports():
+    # raises CycleError, which names the circle
+    TopologicalSorter({m: imported(m) & FILES.keys() for m in FILES}).prepare()

@@ -413,3 +413,19 @@ def _where(e: Entry) -> str:
 
 def _sample_text(e: Entry) -> str:
     return e.sample if e.sample.startswith('row ') else f'sample {e.sample}'
+
+
+def current_sheet(
+    original: bytes, final: bytes | None, raw_log: bytes | None
+) -> tuple[bytes, Changelog | None]:
+    """The edited sheet with its log when the three files are one
+    another's (the log names both by hash), else the original alone."""
+    if final is None or raw_log is None:
+        return original, None
+    try:
+        log = from_json(raw_log.decode())
+    except (UnicodeDecodeError, CheckFailed):
+        return original, None
+    if (log.original, log.final) != (sha256(original), sha256(final)):
+        return original, None
+    return final, log

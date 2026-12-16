@@ -1,0 +1,70 @@
+"""What the endpoints share: the service, errors, uploads, the user."""
+
+import json
+
+from fastapi import HTTPException, Request, UploadFile
+
+from sand.services.nomad_api import NomadAPIError, NomadAuthError, check_response
+from sand.services.voice_eln import VoiceElnService
+
+# Keep in sync with MAX_UPLOAD_SIZE in apis/static/record.js.
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+
+
+CLIENT_ERROR_STATUSES = (400, 404, 409)
+
+
+def voice_service(request: Request) -> VoiceElnService:
+    return request.app.state.voice_eln
+
+
+def http_error(exc: NomadAPIError) -> HTTPException:
+    if isinstance(exc, NomadAuthError):
+        return HTTPException(status_code=401, detail=nomad_detail(exc))
+    if exc.status_code in CLIENT_ERROR_STATUSES:
+        return HTTPException(status_code=exc.status_code, detail=nomad_detail(exc))
+    return HTTPException(status_code=502, detail=str(exc))
+
+
+def nomad_detail(exc: NomadAPIError) -> str:
+    """The human-readable message: NOMAD errors carry a raw JSON body."""
+    try:
+        body = json.loads(exc.detail)
+    except ValueError:
+        return exc.detail
+    if isinstance(body, dict) and isinstance(body.get('detail'), str):
+        return body['detail']
+    return exc.detail
+
+
+async def read_upload(file: UploadFile) -> bytes:
+    buf = bytearray()
+    while True:
+        chunk = await file.read(64 * 1024)
+        if not chunk:
+            break
+        buf.extend(chunk)
+        if len(buf) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail='File too large (max 25 MB)')
+    if not buf:
+        raise HTTPException(status_code=400, detail='Uploaded file is empty')
+    return bytes(buf)
+
+
+def entry_response(voice: VoiceElnService, upload_id: str, entry_id: str) -> dict:
+    return {
+        'upload_id': upload_id,
+        'entry_id': entry_id,
+        'entry_url': voice.entry_url(upload_id, entry_id),
+    }
+
+
+async def who_am_i(client) -> dict:
+    me = await client.get('/users/me')
+    check_response(me, step='whoami')
+    return me.json()
+
+
+def user_name(me: dict) -> str:
+    """Who a decision or report is by."""
+    return me.get('username') or me.get('name') or me['user_id']
