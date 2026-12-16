@@ -1,5 +1,7 @@
 """The edit job: start it, poll it."""
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, HTTPException, Request
 
 from sand.apis.deps import get_bearer_token
@@ -7,7 +9,7 @@ from sand.apis.shared.http import http_error, voice_service, who_am_i
 from sand.apis.shared.job_guard import not_while_running, upload_lock
 from sand.apis.shared.sheet_files import stored_status
 from sand.models.input_collections import JobResponse
-from sand.rules.job_status import reservation
+from sand.rules.job_status import Status, failed, is_of, reports, starting
 from sand.services.nomad_api import NomadAPIError
 from sand.services.voice_eln import VoiceElnService
 from sand.sheet_edit.session import ORIGINAL_FILE, STATUS_FILE
@@ -28,7 +30,7 @@ async def _start_action(action_id: str, data) -> str:
 
 
 async def _release_reservation(
-    voice: VoiceElnService, token: str, upload_id: str, file: str, status: dict
+    voice: VoiceElnService, token: str, upload_id: str, status: Status
 ) -> None:
     """A start that failed must not block retries until the staleness
     timeout; a NOMAD error here is secondary to the one being reported.
@@ -36,7 +38,7 @@ async def _release_reservation(
     opens the guard while that job runs."""
     try:
         async with voice.build_client(token) as client:
-            await voice.writer.write_json(client, upload_id, file, status)
+            await voice.writer.write_json(client, upload_id, STATUS_FILE, status)
     except NomadAPIError:
         pass
 
@@ -70,12 +72,8 @@ async def start_edit_async(
                 )
                 # with every update deleted, a job still writes the
                 # original back over the last job's sheet
-                read_before = (
-                    status is not None
-                    and status.get('collection_entry_id') == collection_entry_id
-                    and bool(status.get('inputs'))
-                )
-                if not inputs and not read_before:
+                last = reports(status) if is_of(status, collection_entry_id) else []
+                if not inputs and not last:
                     raise HTTPException(
                         status_code=422, detail='nothing to apply: add an update first'
                     )
@@ -89,13 +87,9 @@ async def start_edit_async(
                 user_id = await _user_id(client)
                 # the last run's reports stay shown until the job's own
                 # replace them; nothing is decided on them while it starts
-                last = status.get('inputs', []) if read_before else []
-                await voice.writer.write_json(
-                    client,
-                    upload_id,
-                    STATUS_FILE,
-                    reservation(collection_entry_id, 'starting', inputs=last),
-                )
+                now = datetime.now(timezone.utc)
+                reserved = starting(collection_entry_id, last, now)
+                await voice.writer.write_json(client, upload_id, STATUS_FILE, reserved)
         except NomadAPIError as exc:
             raise http_error(exc) from exc
 
@@ -112,20 +106,16 @@ async def start_edit_async(
             )
         except Exception as exc:
             error = f'could not start the edit job: {exc}'
-            await _release_reservation(
-                voice,
-                token,
-                upload_id,
-                STATUS_FILE,
-                reservation(collection_entry_id, 'failed', error=error, inputs=last),
-            )
+            now = datetime.now(timezone.utc)
+            released = failed(starting(collection_entry_id, last, now), error)
+            await _release_reservation(voice, token, upload_id, released)
             raise HTTPException(status_code=502, detail=error) from exc
     return JobResponse(job_id=job_id)
 
 
 async def _read_edit_status(
     voice: VoiceElnService, token: str, upload_id: str, collection_entry_id: str
-) -> dict:
+) -> Status:
     try:
         async with voice.build_client(token) as client:
             return await stored_status(client, voice, upload_id, collection_entry_id)

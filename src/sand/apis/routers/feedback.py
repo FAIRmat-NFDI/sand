@@ -8,6 +8,7 @@ from sand import feedback
 from sand.apis.deps import get_bearer_token
 from sand.apis.shared.http import http_error, user_name, voice_service, who_am_i
 from sand.models.input_collections import FeedbackRequest, FeedbackResponse
+from sand.rules.job_status import is_of
 from sand.services.nomad_api import NomadAPIError
 from sand.sheet_edit.session import CONFIRMATIONS_FILE, STATUS_FILE
 
@@ -46,8 +47,7 @@ async def send_feedback(
                 status = await voice.writer.read_json(
                     client, upload_id, STATUS_FILE, wait=False
                 )
-                # upload-level: it may hold another collection's job
-                if status and status.get('collection_entry_id') != collection_entry_id:
+                if not is_of(status, collection_entry_id):
                     status = None
                 confirmed = await voice.writer.read_json(
                     client, upload_id, CONFIRMATIONS_FILE, wait=False

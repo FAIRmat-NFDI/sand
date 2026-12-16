@@ -13,6 +13,8 @@ import dataclasses
 import datetime
 from importlib.metadata import PackageNotFoundError, version
 
+from sand.rules.job_status import reports
+
 FEEDBACK_DIR = 'sand_feedback'
 
 
@@ -70,9 +72,7 @@ def report(  # noqa: PLR0913
 def proposed_edit(status: dict | None, key: str) -> dict | None:
     """The edit with this key as the job reported it, with its input's
     words; None when the status no longer has it (a newer job ran)."""
-    for report in (status or {}).get('inputs') or []:
-        if not isinstance(report, dict):
-            continue
+    for report in reports(status):
         for edit in report.get('ready') or []:
             if isinstance(edit, dict) and edit.get('key') == key:
                 return {

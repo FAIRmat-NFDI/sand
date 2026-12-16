@@ -7,6 +7,10 @@ class EditInput(BaseModel):
     collection_entry_id: str
 
 
+# The statuses are `rules.job_status` ones, typed as plain dicts: pydantic
+# would drop a field its TypedDict does not name.
+
+
 class JobInput(BaseModel):
     """What every activity after collecting needs: the job's identity,
     the inputs and the confirmations as collected. Both are taken once,

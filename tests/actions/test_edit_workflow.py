@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 
 import pytest
+from status_shape import check_fields
 from temporalio import activity, workflow
 from temporalio.client import WorkflowFailureError
 from temporalio.contrib.pydantic import pydantic_data_converter
@@ -25,6 +26,7 @@ from sand.actions.edit.models import (
     WriteStatusInput,
 )
 from sand.actions.edit.workflows import TEMPERATURE, EditSheetWorkflow
+from sand.rules.job_status import Status
 from sand.sheet_edit.resolve import PROMPT_VERSION
 
 pytestmark = pytest.mark.asyncio
@@ -244,6 +246,19 @@ async def test_each_input_in_order_two_opinions_each_then_the_sheet():
         {'input': 2, 'preview': 'preview 2'},
     ]
     assert result['changelog'] == 'log'
+
+
+async def test_every_status_the_workflow_builds_has_the_defined_fields():
+    read = Stubs(['speed 4000', 'clear solvent 2'])
+    await run(read)
+    broken = Stubs(['speed 4000'], failing='apply')
+    with pytest.raises(WorkflowFailureError):
+        await run(broken)
+    statuses = [*read.of('status'), *broken.of('status')]
+    assert {s['phase'] for s in statuses} == {'interpreting', 'completed', 'failed'}
+    for status in statuses:
+        # the stub's store returns a field of its own
+        check_fields({k: v for k, v in status.items() if k != 'changelog'}, Status)
 
 
 async def test_status_shows_progress_then_the_result():

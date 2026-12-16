@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from sand.apis.deps import get_bearer_token
 from sand.apis.shared.http import http_error, voice_service
 from sand.apis.shared.sheet_files import final_sheet
-from sand.rules.job_status import job_running
+from sand.rules.job_status import is_of, job_running
 from sand.services.nomad_api import XLSX_CONTENT_TYPE, NomadAPIError
 from sand.sheet_edit import catalog, changelog, view
 from sand.sheet_edit.session import (
@@ -69,8 +69,10 @@ async def sheet_view(
             else 'the edited sheet stored with this upload does not match '
             'its changelog; this is the uploaded sheet'
         )
-    elif log is not None and (
-        status is not None and status.get('collection_entry_id') != collection_entry_id
+    elif (
+        log is not None
+        and status is not None
+        and not is_of(status, collection_entry_id)
     ):
         # the sheet files are the upload's; the edits came from another
         # collection's updates, so they are not this sheet's
