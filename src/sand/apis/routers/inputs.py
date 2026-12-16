@@ -1,0 +1,345 @@
+"""A sheet's updates: recordings and notes, added, revised, deleted."""
+
+from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFile
+
+from sand.apis.deps import get_bearer_token
+from sand.apis.shared.http import entry_response, http_error, read_upload, voice_service
+from sand.apis.shared.job_guard import upload_lock
+from sand.apis.shared.sheet_files import (
+    LOCKED,
+    stored_checkpoint,
+    stored_confirmations,
+    stored_rejections,
+)
+from sand.models.input_collections import (
+    CreateNoteRequest,
+    InputCollectionResponse,
+    InputItemModel,
+    InputListResponse,
+    ReviseInputRequest,
+    ReviseInputResponse,
+    ReviseLabelRequest,
+)
+from sand.rules.decisions import ready_keys, still_matching
+from sand.services.nomad_api import NomadAPIError
+from sand.services.voice_eln import (
+    AUDIO_EXTENSIONS,
+    AudioUpload,
+    VoiceElnService,
+    normalize_audio_filename,
+)
+from sand.sheet_edit.session import (
+    CONFIRMATIONS_FILE,
+    REJECTIONS_FILE,
+    STATUS_FILE,
+    confirmations_json,
+)
+
+router = APIRouter()
+
+
+@router.post(
+    '/input-collections/{upload_id}/audio', response_model=InputCollectionResponse
+)
+async def add_audio(  # noqa: PLR0913
+    upload_id: str,
+    file: UploadFile,
+    request: Request,
+    collection_entry_id: str,
+    *,
+    transcript: str | None = Form(None),
+    label: str = Form(''),
+) -> InputCollectionResponse:
+    """Add audio to an InputCollection entry, optionally labeled.
+
+    collection_entry_id names the target collection exactly (an upload
+    can hold more than one). `transcript` carries the live transcription
+    result when the user chose to store it (the GUI toggle, defaulting
+    to the store_live_transcript config): the AudioInput is then created
+    pre-transcribed and whisper is skipped. Absent -> the live text was
+    display-only and whisper transcribes the audio (issue #47).
+    """
+    voice = voice_service(request)
+    token = get_bearer_token(request)
+
+    filename = normalize_audio_filename(file.filename or 'audio.m4a')
+    if filename is None:
+        raise HTTPException(
+            status_code=415,
+            detail='Unsupported audio format; use one of: '
+            + ', '.join(sorted(AUDIO_EXTENSIONS)),
+        )
+
+    audio = await read_upload(file)
+
+    try:
+        async with voice.build_client(token) as client:
+            result = await voice.add_audio(
+                client,
+                upload_id,
+                AudioUpload(
+                    audio=audio,
+                    filename=filename,
+                    transcript=transcript,
+                    stt_model=f'deepgram/{request.app.state.deepgram_model}',
+                    label=label,
+                ),
+                collection_entry_id=collection_entry_id,
+            )
+    except NomadAPIError as exc:
+        raise http_error(exc) from exc
+
+    return InputCollectionResponse(
+        **entry_response(voice, result.upload_id, result.entry_id)
+    )
+
+
+@router.post(
+    '/input-collections/{upload_id}/notes', response_model=InputCollectionResponse
+)
+async def add_note(
+    upload_id: str,
+    body: CreateNoteRequest,
+    request: Request,
+    collection_entry_id: str,
+) -> InputCollectionResponse:
+    """Add a typed note (WrittenNote, optionally labeled) to the experiment.
+
+    collection_entry_id names the target collection exactly (an upload
+    can hold more than one).
+    """
+    voice = voice_service(request)
+    token = get_bearer_token(request)
+
+    if not body.text.strip():
+        raise HTTPException(status_code=400, detail='Note text is empty')
+
+    try:
+        async with voice.build_client(token) as client:
+            result = await voice.add_written_note(
+                client,
+                upload_id,
+                body.text,
+                collection_entry_id=collection_entry_id,
+                label=body.label.strip(),
+            )
+    except NomadAPIError as exc:
+        raise http_error(exc) from exc
+
+    return InputCollectionResponse(
+        **entry_response(voice, result.upload_id, result.entry_id)
+    )
+
+
+@router.get('/input-collections/{upload_id}/inputs', response_model=InputListResponse)
+async def list_inputs(
+    upload_id: str,
+    request: Request,
+    collection_entry_id: str,
+) -> InputListResponse:
+    """All of the experiment's inputs, in order."""
+    voice = voice_service(request)
+    token = get_bearer_token(request)
+
+    try:
+        async with voice.build_client(token) as client:
+            inputs = await voice.collect_inputs(
+                client, upload_id, collection_entry_id=collection_entry_id
+            )
+            applied = await _applied_inputs(
+                client, voice, upload_id, collection_entry_id
+            )
+            locked = await stored_checkpoint(client, voice, upload_id)
+    except NomadAPIError as exc:
+        raise http_error(exc) from exc
+
+    return InputListResponse(
+        inputs=[
+            InputItemModel(
+                entry_id=item.entry_id,
+                entry_url=voice.entry_url(upload_id, item.entry_id),
+                kind=item.kind,
+                label=item.label,
+                datetime=item.datetime,
+                text=item.text,
+                corrected=item.corrected,
+                status=item.status,
+                applied=item.entry_id in applied,
+                locked=item.entry_id in locked,
+            )
+            for item in inputs
+        ]
+    )
+
+
+@router.post(
+    '/input-collections/{upload_id}/inputs/{entry_id}/text',
+    response_model=ReviseInputResponse,
+)
+async def revise_input(
+    upload_id: str,
+    entry_id: str,
+    body: ReviseInputRequest,
+    request: Request,
+    collection_entry_id: str,
+) -> ReviseInputResponse:
+    """Save a human revision of one input.
+
+    Audio -> corrected_transcript (empty text withdraws the correction,
+    the machine transcript stays); note -> the text itself (empty is
+    rejected). Only entries referenced by the collection are revisable.
+    """
+    voice = voice_service(request)
+    token = get_bearer_token(request)
+
+    try:
+        async with upload_lock(upload_id), voice.build_client(token) as client:
+            # first: a revision saved with its old confirmations kept would
+            # count as confirmed again if its words were changed back; not
+            # for an input the revision is refused on (an empty note)
+            await _unlocked(client, voice, upload_id, entry_id)
+            item = await _input_of(
+                client, voice, upload_id, collection_entry_id, entry_id
+            )
+            if item is not None and (body.text.strip() or item.kind == 'audio'):
+                await _drop_decisions(client, voice, upload_id, entry_id)
+            kind = await voice.revise_input(
+                client,
+                upload_id,
+                entry_id,
+                body.text,
+                collection_entry_id=collection_entry_id,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except NomadAPIError as exc:
+        raise http_error(exc) from exc
+
+    return ReviseInputResponse(kind=kind)
+
+
+@router.post(
+    '/input-collections/{upload_id}/inputs/{entry_id}/label',
+    response_model=ReviseInputResponse,
+)
+async def revise_input_label(
+    upload_id: str,
+    entry_id: str,
+    body: ReviseLabelRequest,
+    request: Request,
+    collection_entry_id: str,
+) -> ReviseInputResponse:
+    """Set the free-text label of one input; empty clears it."""
+    voice = voice_service(request)
+    token = get_bearer_token(request)
+
+    try:
+        async with voice.build_client(token) as client:
+            kind = await voice.revise_input_label(
+                client,
+                upload_id,
+                entry_id,
+                body.label,
+                collection_entry_id=collection_entry_id,
+            )
+    except NomadAPIError as exc:
+        raise http_error(exc) from exc
+
+    return ReviseInputResponse(kind=kind)
+
+
+@router.delete('/input-collections/{upload_id}/inputs/{entry_id}', status_code=204)
+async def delete_input(
+    upload_id: str,
+    entry_id: str,
+    request: Request,
+    collection_entry_id: str,
+) -> Response:
+    """Delete one input: its entry, a recording's audio, and the
+    collection's reference to it."""
+    voice = voice_service(request)
+    token = get_bearer_token(request)
+
+    try:
+        async with upload_lock(upload_id), voice.build_client(token) as client:
+            await _unlocked(client, voice, upload_id, entry_id)
+            item = await _input_of(
+                client, voice, upload_id, collection_entry_id, entry_id
+            )
+            if item is not None:
+                await _drop_decisions(client, voice, upload_id, entry_id)
+            await voice.delete_input(
+                client,
+                upload_id,
+                entry_id,
+                collection_entry_id=collection_entry_id,
+            )
+    except NomadAPIError as exc:
+        raise http_error(exc) from exc
+
+    return Response(status_code=204)
+
+
+async def _unlocked(
+    client, voice: VoiceElnService, upload_id: str, entry_id: str
+) -> None:
+    if entry_id in await stored_checkpoint(client, voice, upload_id, strict=True):
+        raise HTTPException(status_code=409, detail=LOCKED)
+
+
+async def _applied_inputs(
+    client, voice: VoiceElnService, upload_id: str, collection_entry_id: str
+) -> set[str]:
+    """The inputs (entry ids) named by a confirmation that is still one
+    of their edits: an earlier input revised or deleted leaves it
+    matching nothing once the job read it again. None without this
+    collection's status: the upload's sheet is not its. A damaged file
+    is read as none here (a listing); the confirm endpoint refuses on it."""
+    confirmed = await stored_confirmations(client, voice, upload_id)
+    if confirmed is None:
+        return set()
+    status = await voice.writer.read_json(client, upload_id, STATUS_FILE)
+    if status is None or status.get('collection_entry_id') != collection_entry_id:
+        return set()
+    # an input a running job has not reported yet counts by its record
+    # a held key is not in the sheet (finding T)
+    ready = {
+        report['entry_id']: ready_keys(report) - set(report.get('held', []))
+        for report in status.get('inputs', [])
+    }
+    return {c.input for c in still_matching(confirmed, ready).values()}
+
+
+async def _input_of(
+    client,
+    voice: VoiceElnService,
+    upload_id: str,
+    collection_entry_id: str,
+    entry_id: str,
+):
+    """The collection's input of this entry id; None when it is not one
+    (the revise or delete that follows refuses it)."""
+    inputs = await voice.collect_inputs(
+        client, upload_id, collection_entry_id=collection_entry_id
+    )
+    return next((i for i in inputs if i.entry_id == entry_id), None)
+
+
+async def _drop_decisions(
+    client, voice: VoiceElnService, upload_id: str, entry_id: str
+) -> None:
+    """Remove the confirmations and rejections of an input that was
+    revised or deleted: they were bound to its old words, and words
+    changed back must not count as decided again. The next job reads it
+    (and every later input, whose sheet before changed) anew. Both files
+    are read before either is written: a damaged one changes nothing."""
+    confirmed = await stored_confirmations(client, voice, upload_id, strict=True)
+    rejected = await stored_rejections(client, voice, upload_id, strict=True)
+    kept = {key: c for key, c in confirmed.items() if c.input != entry_id}
+    if len(kept) < len(confirmed):
+        await voice.writer.write_json(
+            client, upload_id, CONFIRMATIONS_FILE, confirmations_json(kept)
+        )
+    still = {key: r for key, r in rejected.items() if r['input'] != entry_id}
+    if len(still) < len(rejected):
+        await voice.writer.write_json(client, upload_id, REJECTIONS_FILE, still)

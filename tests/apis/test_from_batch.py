@@ -6,7 +6,7 @@ from http import HTTPStatus
 import pytest
 from nomad_fakes import UPLOAD, FakeVoice, api
 
-from sand.apis.routers import input_collections
+from sand.apis.routers import sheets
 from sand.sheet_edit.session import COPIED_FROM_FILE, ORIGINAL_FILE
 
 pytestmark = pytest.mark.asyncio
@@ -21,7 +21,7 @@ def voice(monkeypatch) -> FakeVoice:
         assert (upload_id, entry_id) == (BATCH_UPLOAD, 'batch-entry')
         return BATCH_FILE
 
-    monkeypatch.setattr(input_collections, 'entry_mainfile', mainfile)
+    monkeypatch.setattr(sheets, 'entry_mainfile', mainfile)
     return FakeVoice()
 
 

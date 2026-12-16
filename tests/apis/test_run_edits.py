@@ -10,8 +10,8 @@ from http import HTTPStatus
 import pytest
 from nomad_fakes import COLLECTION, UPLOAD, USER, FakeVoice, api, note
 
-from sand.apis.routers import input_collections
-from sand.apis.routers.input_collections import STALE_JOB_S
+from sand.apis.routers import edit_job
+from sand.rules.job_status import STALE_JOB_S
 from sand.services.nomad_api import NomadAPIError
 from sand.sheet_edit.session import CONFIRMATIONS_FILE, ORIGINAL_FILE, STATUS_FILE
 
@@ -43,7 +43,7 @@ def voice(synthetic_xlsx) -> FakeVoice:
 @pytest.fixture
 def starter(monkeypatch) -> FakeStarter:
     starter = FakeStarter()
-    monkeypatch.setattr(input_collections, '_start_action', starter)
+    monkeypatch.setattr(edit_job, '_start_action', starter)
     return starter
 
 
