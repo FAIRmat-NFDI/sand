@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  confirmAllLabel, describeEditPhase, downloadBlock, downloadFilename, editSummary, inputApplied, inputState,
+  confirmAllLabel, describeEditPhase, downloadFilename, editSummary, inputApplied, inputState,
   changedEntries, checkedKeys, confirmQuestion, decisionCount, lostUnticks, recomputeLabel, inputsToRead, outdatedEntries, pendingKeys, previewNotes, problemLines, problemShort, readKey,
-  failedReadKey, recomputeDue, reportsByEntry, resetNote, roundSnapshot, rewriteWarning, sendBlock, settledBlock, withRound,
+  failedReadKey, recomputeDue, reportsByEntry, resetNote, roundSnapshot, rewriteWarning, sendBlock, settled, sheetAnswerOld, sheetBlock, withRound,
   freshReports, unchangedAbove, unwrittenKey, writtenCount, writtenEdits,
 } from "../../src/sand/apis/static/edit-logic.js";
 
@@ -94,10 +94,13 @@ test("the user's own untick or restore is no change of the round", () => {
 
 test("Confirm all waits for every update read and nothing decided since", () => {
   const items = [{ entry_id: "n1", text: REPORT.text }];
-  assert.equal(settledBlock({ inputs: [REPORT] }, items), "");
-  assert.notEqual(settledBlock({ inputs: [{ ...REPORT, rejected_since: ["k1"] }] }, items), "");
-  assert.equal(settledBlock({ inputs: [REPORT] }, [...items, { entry_id: "n2", text: "new" }]),
-    "An update is not read yet");
+  assert.equal(settled({ inputs: [REPORT] }, items), true);
+  // the inputs list not here yet: only the decisions count
+  assert.equal(settled({ inputs: [REPORT] }, null), true);
+  for (const field of ["confirmed_since", "rejected_since", "unrejected_since", "unconfirmed_since"]) {
+    assert.equal(settled({ inputs: [{ ...REPORT, [field]: ["k1"] }] }, items), false, field);
+  }
+  assert.equal(settled({ inputs: [REPORT] }, [...items, { entry_id: "n2", text: "new" }]), false);
 });
 
 test("Reset all counts the decisions it takes back", () => {
@@ -138,24 +141,24 @@ test("confirmed edits the last run did not write", () => {
   assert.equal(unwrittenKey(withdrawn), "withdrawn k0");
 });
 
-test("the edited sheet downloads once every edit is decided and written", () => {
-  const items = [{ entry_id: "n1", text: REPORT.text }];
-  const decided = { ...REPORT, confirmed: ["k1"] };
-  assert.equal(downloadBlock({ inputs: [decided] }, items), "");
-  assert.equal(downloadBlock({ inputs: [{ ...REPORT, rejected: ["k1"] }] }, items), "");
-  // nothing to decide in an unclear update: like a rejection
-  assert.equal(downloadBlock({ inputs: [{ ...REPORT, ready: [], unresolved: 1 }] }, items), "");
-  assert.equal(downloadBlock({ inputs: [REPORT] }, items),
-    "Decide every edit first: 1 edit waits for a decision");
-  for (const field of ["confirmed_since", "rejected_since", "unrejected_since", "unconfirmed_since"]) {
-    assert.match(downloadBlock({ inputs: [{ ...decided, [field]: ["k1"] }] }, items),
-      /being written again/, field);
-  }
-  const added = [...items, { entry_id: "n2", text: "speed 5000" }];
-  assert.equal(downloadBlock({ inputs: [decided] }, added), "An update is not read yet");
-  const transcribing = [...items, { entry_id: "n2", text: null }];
-  assert.equal(downloadBlock({ inputs: [decided] }, transcribing), "An update is not read yet");
-  assert.equal(downloadBlock({ inputs: [decided] }, null), "");
+test("the final sheet waits for the server's answer, and shows its reason", () => {
+  assert.equal(sheetBlock({ running: false, answer: { block: null } }), "");
+  assert.equal(sheetBlock({ running: false, answer: { block: "an update was deleted since the last run" } }),
+    "An update was deleted since the last run");
+  assert.equal(sheetBlock({ running: false, answer: null }), "Checking the sheet");
+  // the list may be older than the job that runs now
+  assert.equal(sheetBlock({ running: true, answer: { block: null } }), "The updates are being read");
+});
+
+test("the server's answer about the sheet is asked again when it is old", () => {
+  const answer = { block: null, at: "t1" };
+  assert.equal(sheetAnswerOld(answer, "t1", undefined), false);
+  // a job ended since, or the status is gone
+  assert.equal(sheetAnswerOld(answer, "t2", undefined), true);
+  assert.equal(sheetAnswerOld(answer, null, undefined), true);
+  // once per status: the list may know a later one than the last poll
+  assert.equal(sheetAnswerOld(answer, "t2", "t2"), false);
+  assert.equal(sheetAnswerOld(answer, "t3", "t2"), true);
 });
 
 test("the inputs a job has to read", () => {
@@ -530,23 +533,13 @@ test("a ready edit's checks are not shown twice, its new term not at all", () =>
   ]);
 });
 
-test("the sheet goes to NOMAD when a download would give it", () => {
-  const base = { block: "", running: false, editedReady: false, jobRan: false, items: [] };
-  const note = [{ entry_id: "n1", text: "speed 4000" }];
-  // no job, nothing said: the uploaded sheet as it is
+test("the sheet goes to NOMAD when the server would give it", () => {
+  const base = { running: false, answer: { block: null }, round: false };
   assert.equal(sendBlock(base), "");
-  // the last job's sheet, every edit decided
-  assert.equal(sendBlock({ ...base, editedReady: true, jobRan: true, items: note }), "");
   assert.equal(sendBlock({ ...base, running: true }), "The updates are being read");
-  assert.equal(sendBlock({ ...base, editedReady: true, block: "Decide every edit first" }),
-    "Decide every edit first");
-  // ticks this page has not sent yet: the sheet does not have them
-  assert.equal(sendBlock({ ...base, editedReady: true, jobRan: true, round: true }),
-    "The ticks changed are not applied yet");
-  // the notes not loaded yet: not known whether one waits
-  assert.equal(sendBlock({ ...base, items: null }), "Loading the updates");
-  // a job failed (after one that wrote, too): no sheet the server vouches for
-  assert.equal(sendBlock({ ...base, jobRan: true }), "No edited sheet yet: the updates have not been read");
-  // no job yet, an update said: it waits for its first reading
-  assert.equal(sendBlock({ ...base, items: note }), "An update is not read yet");
+  assert.equal(sendBlock({ ...base, answer: { block: "decide every edit first" } }), "Decide every edit first");
+  assert.equal(sendBlock({ ...base, answer: null }), "Checking the sheet");
+  // ticks this page has not sent yet: the sheet does not have them, and
+  // the server does not know them
+  assert.equal(sendBlock({ ...base, round: true }), "The ticks changed are not applied yet");
 });

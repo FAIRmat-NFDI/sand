@@ -359,12 +359,31 @@ async def test_a_damaged_confirmations_file_does_not_break_the_status(voice):
 # --- final sheet ------------------------------------------------------------------
 
 
+async def download(voice):
+    """The final sheet; the notes list must tell the page the same: the
+    reason it is refused for, or none."""
+    response = await get(voice, 'final-sheet')
+    block = (await get(voice, 'inputs')).json()['sheet_block']
+    if response.status_code == HTTPStatus.OK:
+        assert block is None
+    elif block is not None:
+        assert response.json()['detail'] == block
+    else:
+        # what only reading the file tells
+        assert response.json()['detail'] in (
+            'no final sheet stored',
+            'no sheet was uploaded here',
+            'the stored sheet is not the one the last job recorded; run the job again',
+        )
+    return response
+
+
 async def test_the_final_sheet_downloads_under_the_experiments_name(
     voice, synthetic_xlsx
 ):
     put_final(voice, synthetic_xlsx)
 
-    response = await get(voice, 'final-sheet')
+    response = await download(voice)
 
     assert response.status_code == HTTPStatus.OK, response.text
     assert response.content == synthetic_xlsx
@@ -379,7 +398,7 @@ async def test_no_download_after_a_written_update_was_withdrawn(voice, synthetic
     put_final(voice, synthetic_xlsx)
     voice.writer.files[CONFIRMATIONS_FILE] = b'{}'
 
-    response = await get(voice, 'final-sheet')
+    response = await download(voice)
     assert response.status_code == HTTPStatus.CONFLICT
     assert 'being written again' in response.json()['detail']
 
@@ -392,7 +411,7 @@ async def test_no_download_after_a_rejection_was_taken_back(voice, synthetic_xls
         {'k2': {'by': 'user', 'at': '2026-10-28T12:16:05+00:00', 'input': 'n1'}}
     ).encode()
 
-    response = await get(voice, 'final-sheet')
+    response = await download(voice)
     assert response.status_code == HTTPStatus.CONFLICT
     assert 'being written again' in response.json()['detail']
 
@@ -403,7 +422,7 @@ async def test_no_download_while_an_edit_waits_for_a_decision(voice, synthetic_x
         {'k1': {'by': 'user', 'at': '2026-10-28T12:16:05+00:00', 'input': 'n1'}}
     ).encode()
 
-    response = await get(voice, 'final-sheet')
+    response = await download(voice)
 
     assert response.status_code == HTTPStatus.CONFLICT
     assert response.json()['detail'] == (
@@ -415,7 +434,7 @@ async def test_no_download_while_an_update_is_not_read(voice, synthetic_xlsx):
     put_final(voice, synthetic_xlsx)
     voice.inputs = [note('n1', 'speed 4000'), note('n2', 'speed 5000')]
 
-    response = await get(voice, 'final-sheet')
+    response = await download(voice)
 
     assert response.status_code == HTTPStatus.CONFLICT
     assert 'not read yet' in response.json()['detail']
@@ -425,7 +444,7 @@ async def test_no_download_after_an_update_was_deleted(voice, synthetic_xlsx):
     put_final(voice, synthetic_xlsx)
     voice.inputs = []
 
-    response = await get(voice, 'final-sheet')
+    response = await download(voice)
 
     assert response.status_code == HTTPStatus.CONFLICT
     assert 'deleted' in response.json()['detail']
@@ -435,7 +454,7 @@ async def test_a_name_in_any_script_downloads(voice, synthetic_xlsx):
     put_final(voice, synthetic_xlsx)
     voice.name = 'Batch 7 – 测试 "x"'
 
-    response = await get(voice, 'final-sheet')
+    response = await download(voice)
 
     assert response.status_code == HTTPStatus.OK, response.text
     assert response.headers['content-disposition'] == (
@@ -448,7 +467,7 @@ async def test_a_name_in_any_script_downloads(voice, synthetic_xlsx):
 async def test_no_download_while_a_job_runs(voice, synthetic_xlsx, phase):
     put_final(voice, synthetic_xlsx, phase=phase)
 
-    response = await get(voice, 'final-sheet')
+    response = await download(voice)
 
     assert response.status_code == HTTPStatus.CONFLICT
     assert response.json()['detail'] == 'the updates are being read; wait for it'
@@ -457,7 +476,7 @@ async def test_no_download_while_a_job_runs(voice, synthetic_xlsx, phase):
 async def test_no_download_after_a_failed_job(voice, synthetic_xlsx):
     put_final(voice, synthetic_xlsx, phase='failed', error='provider down')
 
-    response = await get(voice, 'final-sheet')
+    response = await download(voice)
 
     assert response.status_code == HTTPStatus.CONFLICT
     assert 'did not complete' in response.json()['detail']
@@ -467,7 +486,7 @@ async def test_a_sheet_that_is_not_the_jobs_is_refused(voice, synthetic_xlsx):
     put_final(voice, synthetic_xlsx)
     voice.writer.files[FINAL_FILE] = synthetic_xlsx + b'x'
 
-    response = await get(voice, 'final-sheet')
+    response = await download(voice)
 
     assert response.status_code == HTTPStatus.CONFLICT
     assert 'not the one the last job recorded' in response.json()['detail']
@@ -477,7 +496,7 @@ async def test_no_final_sheet_stored(voice, synthetic_xlsx):
     put_final(voice, synthetic_xlsx)
     del voice.writer.files[FINAL_FILE]
 
-    assert (await get(voice, 'final-sheet')).status_code == HTTPStatus.NOT_FOUND
+    assert (await download(voice)).status_code == HTTPStatus.NOT_FOUND
 
 
 # --- the edited sheet before any job: the uploaded one (#144) -----------------
@@ -487,7 +506,7 @@ async def test_the_uploaded_sheet_downloads_before_any_job(voice, synthetic_xlsx
     voice.writer.files[ORIGINAL_FILE] = synthetic_xlsx
     voice.inputs = []
 
-    response = await get(voice, 'final-sheet')
+    response = await download(voice)
 
     assert response.status_code == HTTPStatus.OK, response.text
     assert response.content == synthetic_xlsx
@@ -503,7 +522,7 @@ async def test_the_uploaded_sheet_downloads_after_a_job_that_wrote_nothing(
     voice.inputs = []  # with an update, its reading failed: not this sheet
     put_status(voice, phase='failed', error='provider down')
 
-    response = await get(voice, 'final-sheet')
+    response = await download(voice)
 
     assert response.status_code == HTTPStatus.OK, response.text
     assert response.content == synthetic_xlsx
@@ -513,7 +532,7 @@ async def test_no_download_while_a_first_job_is_reserved(voice, synthetic_xlsx):
     voice.writer.files[ORIGINAL_FILE] = synthetic_xlsx
     put_status(voice, phase='starting')
 
-    response = await get(voice, 'final-sheet')
+    response = await download(voice)
 
     assert response.status_code == HTTPStatus.CONFLICT
     assert response.json()['detail'] == 'the updates are being read; wait for it'
@@ -525,7 +544,7 @@ async def test_another_collections_job_is_refused(voice, synthetic_xlsx):
     voice.writer.files[ORIGINAL_FILE] = synthetic_xlsx
     put_final(voice, synthetic_xlsx + b'x', collection='other')
 
-    response = await get(voice, 'final-sheet')
+    response = await download(voice)
 
     assert response.status_code == HTTPStatus.CONFLICT
     assert "another sheet's job" in response.json()['detail']
@@ -535,7 +554,7 @@ async def test_no_download_before_the_first_reading(voice, synthetic_xlsx):
     # an update said, no job has read it yet: the uploaded sheet is not it
     voice.writer.files[ORIGINAL_FILE] = synthetic_xlsx
 
-    response = await get(voice, 'final-sheet')
+    response = await download(voice)
 
     assert response.status_code == HTTPStatus.CONFLICT
     assert 'not read yet' in response.json()['detail']
@@ -544,7 +563,7 @@ async def test_no_download_before_the_first_reading(voice, synthetic_xlsx):
 async def test_no_sheet_uploaded(voice):
     voice.inputs = []
 
-    response = await get(voice, 'final-sheet')
+    response = await download(voice)
 
     assert response.status_code == HTTPStatus.NOT_FOUND
     assert 'no sheet was uploaded' in response.json()['detail']
@@ -605,7 +624,27 @@ async def test_no_download_while_a_recording_is_transcribed(voice, synthetic_xls
     put_final(voice, synthetic_xlsx)
     voice.inputs = [note('n1', 'speed 4000'), note('n2', None)]
 
-    response = await get(voice, 'final-sheet')
+    response = await download(voice)
 
     assert response.status_code == HTTPStatus.CONFLICT
     assert 'not read yet' in response.json()['detail']
+
+
+async def test_the_uploaded_sheet_is_there_after_a_first_job_failed(
+    voice, synthetic_xlsx
+):
+    """Its notes deleted since: nothing is left to read into the sheet."""
+    voice.writer.files[ORIGINAL_FILE] = synthetic_xlsx
+    put_status(voice, phase='failed', error='provider down')
+    voice.inputs = [note('n1', 'speed 4000')]
+    assert 'not read yet' in (await download(voice)).json()['detail']
+
+    voice.inputs = []
+    assert (await download(voice)).content == synthetic_xlsx
+
+
+async def test_the_list_names_the_status_it_decided_with(voice, synthetic_xlsx):
+    assert (await get(voice, 'inputs')).json()['status_at'] is None
+    put_final(voice, synthetic_xlsx)
+    status = json.loads(voice.writer.files[STATUS_FILE])
+    assert (await get(voice, 'inputs')).json()['status_at'] == status['updated_at']

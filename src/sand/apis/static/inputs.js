@@ -38,6 +38,7 @@ let fresh = null;
 let decidable = false;
 let marks = { changed: new Set(), lost: {} };
 const inputsListeners = []; // each gets (experiment, items) after every load
+let sheetListener = () => {}; // gets (experiment, data) of every load, rendered or not
 // the last rendered list, re-rendered when the reports change; a change
 // that arrives while an editor is open renders when the editor closes
 let shown = null;
@@ -468,6 +469,10 @@ export function setReports(byEntry, running, canDecide, reported = null, roundMa
   renderIfIdle();
 }
 
+export function onSheetAnswer(fn) {
+  sheetListener = fn;
+}
+
 export function addInputsListener(fn) {
   inputsListeners.push(fn);
 }
@@ -652,16 +657,22 @@ function inputsStillWanted(experiment, generation) {
 
 async function loadInputs(experiment, generation) {
   if (!inputsStillWanted(experiment, generation)) return;
-  let res;
+  let res = null;
   try {
     res = await fetch(experimentUrl(experiment, "inputs"));
-  } catch (err) {
-    return; // next manual refresh or upload will retry
-  }
+  } catch { /* asked again below */ }
   if (!inputsStillWanted(experiment, generation)) return;
+  if (!res || res.status >= 500) {
+    // a hiccup: Download and Send wait for this answer
+    inputsRefreshTimer = setTimeout(() => loadInputs(experiment, generation), 5000);
+    return;
+  }
   if (!res.ok) return;
   const data = await res.json().catch(() => null);
   if (!inputsStillWanted(experiment, generation) || !data) return;
+  sheetListener(experiment, data);
+  // the listener asked for the list anew
+  if (!inputsStillWanted(experiment, generation)) return;
   if (inlineEditing || revising) {
     // don't wipe an open editor; try again shortly
     inputsRefreshTimer = setTimeout(() => loadInputs(experiment, generation), 3000);
@@ -689,9 +700,9 @@ function startInputsRefresh(experiment, delayMs) {
 }
 
 // The shown experiment's list again (a Confirm all locked updates, a
-// Reset all unlocked them).
+// Reset all unlocked them, a job ended).
 export function reloadInputs(experiment) {
-  if (shown && shown.experiment.entry_id === experiment.entry_id) startInputsRefresh(experiment);
+  if (selectedExperiment()?.entry_id === experiment.entry_id) startInputsRefresh(experiment);
 }
 
 // The list for a newly selected experiment (or none).

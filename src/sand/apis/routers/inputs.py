@@ -20,8 +20,9 @@ from sand.models.input_collections import (
     ReviseInputResponse,
     ReviseLabelRequest,
 )
-from sand.rules.decisions import ready_keys, still_matching
-from sand.rules.job_status import is_of, reports
+from sand.rules.decisions import ready_keys, still_matching, with_confirmations
+from sand.rules.final_sheet import busy, not_ready
+from sand.rules.job_status import Status, is_of, reports
 from sand.services.nomad_api import NomadAPIError
 from sand.services.voice_eln import (
     AUDIO_EXTENSIONS,
@@ -31,8 +32,10 @@ from sand.services.voice_eln import (
 )
 from sand.sheet_edit.session import (
     CONFIRMATIONS_FILE,
+    FINAL_FILE,
     REJECTIONS_FILE,
     STATUS_FILE,
+    Confirmation,
     confirmations_json,
 )
 
@@ -147,14 +150,27 @@ async def list_inputs(
             inputs = await voice.collect_inputs(
                 client, upload_id, collection_entry_id=collection_entry_id
             )
-            applied = await _applied_inputs(
-                client, voice, upload_id, collection_entry_id
+            status = await voice.writer.read_json(client, upload_id, STATUS_FILE)
+            confirmed = await stored_confirmations(client, voice, upload_id)
+            ours = status if is_of(status, collection_entry_id) else None
+            # first: the block brings the reports up to date, in place
+            applied = _applied_inputs(ours, confirmed)
+            block = await _sheet_block(
+                client,
+                voice,
+                upload_id,
+                collection_entry_id,
+                status=status,
+                confirmed=confirmed,
+                texts={i.entry_id: i.text for i in inputs},
             )
             locked = await stored_checkpoint(client, voice, upload_id)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
     return InputListResponse(
+        sheet_block=block,
+        status_at=ours.get('updated_at') if ours else None,
         inputs=[
             InputItemModel(
                 entry_id=item.entry_id,
@@ -169,7 +185,7 @@ async def list_inputs(
                 locked=item.entry_id in locked,
             )
             for item in inputs
-        ]
+        ],
     )
 
 
@@ -288,19 +304,38 @@ async def _unlocked(
         raise HTTPException(status_code=409, detail=LOCKED)
 
 
-async def _applied_inputs(
-    client, voice: VoiceElnService, upload_id: str, collection_entry_id: str
+async def _sheet_block(  # noqa: PLR0913
+    client,
+    voice: VoiceElnService,
+    upload_id: str,
+    collection_entry_id: str,
+    *,
+    status: Status | None,
+    confirmed: dict[str, Confirmation] | None,
+    texts: dict[str, str | None],
+) -> str | None:
+    """Why `final_sheet` would refuse, or None. Not that its file is gone
+    or was changed by hand: only a download reads it."""
+    why = busy(status, collection_entry_id)
+    if why is not None or status is None:
+        return why or not_ready(None, texts, final_stored=False)
+    if status.get('phase') == 'completed':
+        rejected = await stored_rejections(client, voice, upload_id)
+        status = with_confirmations(status, confirmed, rejected)
+        return not_ready(status, texts, final_stored=True)
+    final = await voice.writer.read_raw_file(client, upload_id, FINAL_FILE)
+    return not_ready(status, texts, final_stored=final is not None)
+
+
+def _applied_inputs(
+    status: Status | None, confirmed: dict[str, Confirmation] | None
 ) -> set[str]:
     """The inputs (entry ids) named by a confirmation that is still one
     of their edits: an earlier input revised or deleted leaves it
     matching nothing once the job read it again. None without this
     collection's status: the upload's sheet is not its. A damaged file
     is read as none here (a listing); the confirm endpoint refuses on it."""
-    confirmed = await stored_confirmations(client, voice, upload_id)
-    if confirmed is None:
-        return set()
-    status = await voice.writer.read_json(client, upload_id, STATUS_FILE)
-    if not is_of(status, collection_entry_id):
+    if confirmed is None or status is None:
         return set()
     # an input a running job has not reported yet counts by its record
     # a held key is not in the sheet (finding T)
