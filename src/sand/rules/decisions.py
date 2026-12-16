@@ -1,6 +1,9 @@
 """The rules of confirming and rejecting edits: what is decided, what the
 last run did not know, what must be read again. Plain functions on the
-job's status and the stored decisions; no HTTP and no NOMAD here."""
+job's status and the stored decisions; no HTTP and no NOMAD here.
+
+The page has some of them too (edit-logic.js), to react at once: both
+are tested with tests/shared/decision_rules.json."""
 
 from sand.rules.job_status import Report, ShownReport, Status, reports
 from sand.sheet_edit.session import Confirmation

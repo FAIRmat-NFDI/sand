@@ -1,5 +1,7 @@
 // Edit mode's pure logic: what the Sheet card and the input tiles show
 // for a job status. No DOM, so it runs under node's test runner.
+// Where it decides as the server does, both are tested with
+// tests/shared/decision_rules.json.
 
 export function describeEditPhase(status) {
   switch (status.phase) {
