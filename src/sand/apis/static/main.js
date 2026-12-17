@@ -2,11 +2,12 @@
 // selection to the cards that depend on it.
 
 import { initAuth, login } from "./api.js";
-import { fetchSheetView, initEdit, leaveSend, showEdit } from "./edit-mode.js";
+import { fetchSheetView, initEdit, showEdit } from "./edit-mode.js";
 import {
   initExperiments, loadExperiments, onExperimentSelected, showSheet,
 } from "./experiments.js";
 import { initFeedback, showFeedback } from "./feedback.js";
+import { leaveSend } from "./final-sheet.js";
 import { initInputs, showInputs } from "./inputs.js";
 import { initLab, showLab } from "./lab.js";
 import { clearLiveTranscript, initLiveToggle } from "./live-transcript.js";
