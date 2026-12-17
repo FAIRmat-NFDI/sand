@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { COMMANDS, GRAMMAR, commandIn, stopSaidIn, withoutStop } from "../../src/sand/apis/static/voice/commands.js";
+import { COMMANDS, GRAMMAR, commandIn, stopSaidIn } from "../../src/sand/apis/static/voice/commands.js";
 
 test("every phrase gives its command", () => {
   for (const [command, phrases] of Object.entries(COMMANDS)) {
@@ -61,29 +62,11 @@ test("the grammar holds every phrase and the unknown word", () => {
   for (const phrase of Object.values(COMMANDS).flat()) assert.ok(GRAMMAR.includes(phrase));
 });
 
+// the server cuts the same words from the note, on the same examples
+// (tests/services/test_stop_command.py)
 test("the stop command at the end of a transcript", () => {
-  for (const text of ["Hey, Sand. Stop recording.", "and then we wait. Hey Sand, stop recording!",
-    "hey sam stop recording", "Hi Sand, stop the recording.", "Hey, send stop record",
-    "Hello Sand, stop recording.", "Hello, Sam. Stop the record.", "...five millilitres hey sand stop the recording"]) {
-    assert.ok(stopSaidIn(text), text);
+  const file = new URL("../shared/stop_command.json", import.meta.url);
+  for (const [text, rest] of JSON.parse(readFileSync(file, "utf8")).cases) {
+    assert.equal(stopSaidIn(text), rest !== text, text);
   }
-});
-
-test("a transcript that does not end with the stop command", () => {
-  for (const text of ["", "stop", "then we stop recording", "sand stop recording", "Hey Sand",
-    "Hey Sand, stop the pump", "Hey Sand, stop recording. And then", "they sand and stop recording",
-    "hey, stop recording", "stop the recording",
-    // "stop" alone is no command: said to a person, or about anything
-    "Hey Sand, stop.", "Hey Sam, stop!", "and then we wait. Hey Sand, stop"]) {
-    assert.equal(stopSaidIn(text), false, text);
-    assert.equal(withoutStop(text), text);
-  }
-});
-
-test("the stop command is taken off the transcript", () => {
-  assert.equal(withoutStop("Add five millilitres. Hey, Sand. Stop recording."), "Add five millilitres.");
-  assert.equal(withoutStop("the film is dry, hey Sam stop recording"), "the film is dry,");
-  assert.equal(withoutStop("it is 80 degrees - hey sand - stop the recording."), "it is 80 degrees");
-  assert.equal(withoutStop("Hey Sand, stop recording."), "");
-  assert.equal(withoutStop("The film is dry. Hello Sand, stop the record."), "The film is dry.");
 });

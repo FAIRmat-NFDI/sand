@@ -27,6 +27,7 @@ from sand.services.nomad_api import (
     gui_upload_url,
     upload_id_from_ref,
 )
+from sand.services.stop_command import without_stop
 
 INPUT_COLLECTION_M_DEF = (
     'nomad_voice_eln.schema_packages.schema_package.InputCollection'
@@ -593,15 +594,18 @@ class VoiceElnService:
         # 'or {}' at every level: NOMAD serializes unset sections as null
         section = ((body.get('data') or {}).get('archive') or {}).get('data') or {}
 
-        text = str(section.get('text') or '').strip() or None
+        text = str(section.get('text') or '').strip()
         by_user = _last_version(section).get('source') == USER_SOURCE
+        if kind == 'audio' and not by_user:
+            # cut on reading: sand is not told when Whisper's text is saved
+            text = without_stop(text)
         return CollectedInput(
             entry_id=entry_id,
             kind=kind,
-            text=text,
+            text=text or None,
             label=str(section.get('label') or ''),
             datetime=section.get('datetime'),
-            corrected=kind == 'audio' and text is not None and by_user,
+            corrected=kind == 'audio' and bool(text) and by_user,
             status=section.get('transcription_status') if kind == 'audio' else None,
         )
 
