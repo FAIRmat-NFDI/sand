@@ -87,7 +87,12 @@ export function sentUnticks() {
   return [...unticked].map(([key, why]) => ({ key, entry: why.entry, line: why.line }));
 }
 
-export function clearRound() {
+// the round of experiment `id` is dropped (the page may show another one)
+export function clearRound(id) {
+  if (id !== entryId) {
+    rounds.delete(id);
+    return;
+  }
   if (!roundSize()) return;
   unticked = new Map();
   restored = new Map();

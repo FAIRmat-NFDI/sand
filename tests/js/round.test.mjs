@@ -23,21 +23,21 @@ test("a round holds unticks with their reasons and re-ticks, until cleared", () 
   tick("b");
   keepRejected("r");
   assert.equal(roundSize(), 1);
-  clearRound();
+  clearRound("c1");
   assert.equal(roundSize(), 0);
   assert.equal(heard, 6);
 });
 
 test("each experiment keeps its own round", () => {
   roundFor("c1");
-  clearRound();
+  clearRound("c1");
   untick({ key: "a", line: "x" }, "n1");
   roundFor("c2");
   assert.equal(roundSize(), 0);
   assert.ok(anyRound()); // c1's round is not sent yet
   roundFor("c1");
   assert.ok(isUnticked("a"));
-  clearRound();
+  clearRound("c1");
   roundFor("c2");
   assert.ok(!anyRound());
 });
@@ -56,5 +56,18 @@ test("a round applied clears what it sent, not what changed meanwhile", () => {
   clearSent(second, "c3");
   roundFor("c3");
   assert.equal(roundSize(), 0);
-  clearRound();
+  clearRound("c3");
+});
+
+test("dropping one experiment's round leaves the shown one's", () => {
+  roundFor("c5");
+  untick({ key: "a", line: "x" }, "n1");
+  roundFor("c6"); // the page moved on while c5's Reset all was on its way
+  untick({ key: "b", line: "y" }, "n2");
+  clearRound("c5");
+  assert.ok(isUnticked("b"));
+  roundFor("c5");
+  assert.equal(roundSize(), 0);
+  clearRound("c6");
+  assert.ok(!anyRound());
 });
