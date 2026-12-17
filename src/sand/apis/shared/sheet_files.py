@@ -6,8 +6,8 @@ import json
 
 from fastapi import HTTPException
 
-from sand.apis.shared.job_guard import not_while_running
-from sand.rules.decisions import not_final, with_confirmations
+from sand.rules.decisions import with_confirmations
+from sand.rules.final_sheet import busy, not_ready
 from sand.rules.job_status import Status, is_of, stopped_as_failed
 from sand.services.voice_eln import VoiceElnService
 from sand.sheet_edit.session import (
@@ -144,21 +144,19 @@ async def final_sheet(
 ) -> bytes:
     """The sheet the last completed job left (the original plus the
     confirmed edits), once every edit is decided; or the uploaded one
-    while there is nothing to read into it. HTTPException otherwise."""
+    while there is nothing to read into it. HTTPException otherwise, for
+    the reasons of `sand.rules.final_sheet`."""
     status = await voice.writer.read_json(client, upload_id, STATUS_FILE)
-    if status is not None and not is_of(status, collection_entry_id):
-        # the upload's sheet files are another collection's now
-        raise HTTPException(
-            status_code=409,
-            detail="another sheet's job wrote this upload's sheet; run the job again",
-        )
-    not_while_running(status, 'wait for it')
+    why = busy(status, collection_entry_id)
+    if why is not None:
+        raise HTTPException(status_code=409, detail=why)
     final = (
         await voice.writer.read_raw_file(client, upload_id, FINAL_FILE)
         if status is not None
         else None
     )
-    if status is not None and status.get('phase') == 'completed':
+    completed = status is not None and status.get('phase') == 'completed'
+    if completed:
         if final is None:
             raise HTTPException(status_code=404, detail='no final sheet stored')
         if sha256(final) != status.get('final'):
@@ -170,29 +168,16 @@ async def final_sheet(
             )
         confirmed = await stored_confirmations(client, voice, upload_id)
         rejected = await stored_rejections(client, voice, upload_id)
-        inputs = await voice.collect_inputs(
-            client, upload_id, collection_entry_id=collection_entry_id
-        )
-        why = not_final(
-            with_confirmations(status, confirmed, rejected),
-            {i.entry_id: i.text for i in inputs},
-        )
-        if why is not None:
-            raise HTTPException(status_code=409, detail=why)
-        return final
-    if final is not None:
-        # a failed job after one that wrote: the stored sheet is the
-        # earlier job's, and this status cannot vouch for it
-        raise HTTPException(
-            status_code=409,
-            detail='the last edit job did not complete; run it again',
-        )
-    # no job yet, or a failed or stale first one: the uploaded sheet,
-    # unless updates wait to be read into it
-    if await voice.collect_inputs(
+        status = with_confirmations(status, confirmed, rejected)
+    inputs = await voice.collect_inputs(
         client, upload_id, collection_entry_id=collection_entry_id
-    ):
-        raise HTTPException(status_code=409, detail='the updates are not read yet')
+    )
+    texts = {i.entry_id: i.text for i in inputs}
+    why = not_ready(status, texts, final_stored=final is not None)
+    if why is not None:
+        raise HTTPException(status_code=409, detail=why)
+    if completed:
+        return final
     sheet = await voice.writer.read_raw_file(client, upload_id, ORIGINAL_FILE)
     if sheet is None:
         raise HTTPException(status_code=404, detail='no sheet was uploaded here')

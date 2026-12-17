@@ -83,6 +83,11 @@ class InputItemModel(BaseModel):
 
 class InputListResponse(BaseModel):
     inputs: list[InputItemModel]
+    # why the final sheet cannot be downloaded or sent yet; None: it can
+    sheet_block: str | None
+    # the `updated_at` of the status that was decided with, None without
+    # one: the page asks again when it shows a later status
+    status_at: str | None
 
 
 class ReviseInputRequest(BaseModel):

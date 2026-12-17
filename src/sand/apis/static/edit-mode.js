@@ -11,14 +11,14 @@
 
 import { errorDetail, experimentUrl, postJson } from "./api.js";
 import {
-  changedEntries, checkedKeys, confirmAllLabel, confirmQuestion, decisionCount, describeEditPhase, downloadBlock,
+  changedEntries, checkedKeys, confirmAllLabel, confirmQuestion, decisionCount, describeEditPhase,
   downloadFilename, editSummary, failedReadKey, inputsToRead, lostUnticks, pendingKeys, readKey, recomputeDue, recomputeLabel,
-  reportsByEntry, sendBlock,
-  freshReports, roundSnapshot, settledBlock, unchangedAbove, unwrittenKey, withRound, writtenEdits,
+  reportsByEntry, sendBlock, settled, sheetAnswerOld, sheetBlock,
+  freshReports, roundSnapshot, unchangedAbove, unwrittenKey, withRound, writtenEdits,
 } from "./edit-logic.js";
 import { requireExperiment, showSheet } from "./experiments.js";
 import { setOverviewUpdates, showOverview } from "./overview.js";
-import { addInputsListener, reloadInputs, setReports } from "./inputs.js";
+import { addInputsListener, onSheetAnswer, reloadInputs, setReports } from "./inputs.js";
 import { showLab } from "./lab.js";
 import {
   anyRound, clearRound, clearSent, onRoundChange, roundBody, roundEntries, roundFor, roundSize, sentUnticks,
@@ -67,6 +67,11 @@ let confirming = null; // entry id of the experiment whose Confirm all is on its
 // failed is not started again for the same reason; Read again does)
 let inputsSeen = null; // {entryId, items}
 let statusKnown = false; // the shown experiment's status was fetched once
+// why the final sheet cannot be had, as the server said with the inputs
+// list: {entryId, block, at}, null while it is asked (`sheetAnswerOld`)
+let sheetAnswer = null;
+let sheetAskedFor; // the status (updated_at) it was asked again for
+let sheetDecided = false; // a decision was made here since: ask once no job runs
 let running = false; // a job of the shown experiment runs, or is being started
 let sendingRound = false; // a round is on its way
 let lastStatus = null; // the last completed status of the shown experiment
@@ -176,7 +181,7 @@ function idle() {
   running = false;
   applyStatus.textContent = "";
   applyStatus.classList.remove("busy");
-  gateDownload(blockShown);
+  gateDownload();
 }
 
 function note(text) {
@@ -224,7 +229,7 @@ function showActions(status, jobRunning = false) {
   const marked = new Set(checkedKeys(all));
   confirmAllBtn.hidden = keys.length === 0;
   const wait = jobRunning || !status || status.phase !== "completed" ? "The updates are being read"
-    : settledBlock(status, items) ? "Wait: the updates are read again" : "";
+    : settled(status, items) ? "" : "Wait: the updates are read again";
   confirmAllBtn.disabled = Boolean(wait);
   confirmAllBtn.title = wait;
   confirmAllLabelEl.textContent = confirmAllLabel(keys.length, keys.filter((key) => marked.has(key)).length) + "...";
@@ -247,16 +252,40 @@ function showTakeBack(status, jobRunning) {
   resetBtn.title = jobRunning ? "The updates are being read" : "";
 }
 
+// the shown experiment's answer about its final sheet, null while asked
+function answerShown() {
+  return current && !sheetDecided && sheetAnswer && sheetAnswer.entryId === current.entry_id
+    ? sheetAnswer : null;
+}
+
+// the inputs list as it arrived, also while an editor holds its render
+function sheetAnswered(experiment, data) {
+  sheetAnswer = { entryId: experiment.entry_id, block: data.sheet_block, at: data.status_at };
+  if (!stillShown(experiment)) return;
+  askSheetAgain(experiment);
+  gateDownload();
+}
+
+// between jobs: a running one closes the buttons, and its end asks
+function askSheetAgain(experiment) {
+  if (running || !statusKnown) return;
+  const answer = answerShown();
+  const at = decisionStatus ? decisionStatus.updated_at : null;
+  // without an answer the list is on its way
+  if (!sheetDecided && (!answer || !sheetAnswerOld(answer, at, sheetAskedFor))) return;
+  sheetAskedFor = at;
+  sheetDecided = false;
+  sheetAnswer = null;
+  reloadInputs(experiment);
+}
+
 // the sheet to download is the last run's, once every edit is decided
 // and written into it: not while a job runs
-let blockShown = ""; // the shown experiment's gate, kept across a download
-
-function gateDownload(block) {
-  blockShown = block;
-  downloadFinalBtn.disabled = !editedReady || Boolean(block) || downloading || running;
+function gateDownload() {
+  const block = sheetBlock({ running, answer: answerShown() });
+  downloadFinalBtn.disabled = !editedReady || Boolean(block) || downloading;
   downloadFinalBtn.title = block
-    || (running ? "The updates are being read"
-      : editedReady ? "" : "No edited sheet yet: the updates have not been read");
+    || (editedReady ? "" : "No edited sheet yet: the updates have not been read");
   // the original is there whatever the job does
   downloadOriginalBtn.disabled = downloading;
   const why = sendWhyNot();
@@ -277,18 +306,11 @@ export function leaveSend() {
   sendLeft = true;
   sentFor = null;
   showSent(null);
-  gateDownload(blockShown);
+  gateDownload();
 }
 
 function sendWhyNot() {
-  return sendBlock({
-    block: blockShown,
-    running,
-    editedReady,
-    jobRan: Boolean(decisionStatus),
-    items: shownItems(),
-    round: roundSize() > 0 || sendingRound,
-  });
+  return sendBlock({ running, answer: answerShown(), round: roundSize() > 0 || sendingRound });
 }
 
 function showSent(sent) {
@@ -302,7 +324,7 @@ async function loadSent(experiment) {
   const id = experiment.entry_id;
   sentFor = null;
   showSent(sentHere.get(id) || null);
-  gateDownload(blockShown);
+  gateDownload();
   try {
     const res = await fetch(experimentUrl(experiment, "sent"));
     // the body is read first: the sheet shown can change meanwhile
@@ -317,7 +339,7 @@ async function loadSent(experiment) {
   } catch (err) {
     if (sendShown(experiment)) showError("Network error: " + err.message);
   }
-  gateDownload(blockShown);
+  gateDownload();
 }
 
 async function sendSheet() {
@@ -340,7 +362,7 @@ async function sendSheet() {
     return;
   }
   sending.add(id);
-  gateDownload(blockShown);
+  gateDownload();
   try {
     const res = await fetch(experimentUrl(experiment, "send"), { method: "POST" });
     const body = res.ok ? await res.json() : await errorDetail(res);
@@ -357,7 +379,7 @@ async function sendSheet() {
     if (sendShown(experiment)) showError("Network error: " + err.message);
   } finally {
     sending.delete(id);
-    gateDownload(blockShown);
+    gateDownload();
   }
 }
 
@@ -383,7 +405,6 @@ function renderWritten(rows) {
 }
 
 function renderResult(status) {
-  gateDownload(downloadBlock(status, shownItems()));
   applySummary.textContent = editSummary(status);
   renderWritten(writtenEdits(status));
   applyResult.hidden = false;
@@ -421,7 +442,8 @@ async function poll(experiment, generation) {
     updateProgress();
     setReports({}, false, true, null, marks);
     showActions(null);
-    gateDownload("");
+    askSheetAgain(experiment);
+    gateDownload();
     settle(experiment);
     return;
   }
@@ -461,6 +483,8 @@ async function poll(experiment, generation) {
     editedReady = true;
     idle();
     lastStatus = status;
+    askSheetAgain(experiment);
+    gateDownload();
     renderResult(status);
     updateProgress();
     // the job wrote a sheet the header has not been read for yet
@@ -472,6 +496,8 @@ async function poll(experiment, generation) {
     // the download refuses after a failed job, whatever an earlier one wrote
     editedReady = false;
     idle();
+    askSheetAgain(experiment);
+    gateDownload();
     // not started again for these inputs by itself (Read again does)
     readFor = failedReadKey(readFor, itemsOf(experiment)) || FAILED_BEFORE_INPUTS;
     showError("Reading the updates failed: " + (status.error || "unknown error"));
@@ -482,7 +508,7 @@ async function poll(experiment, generation) {
   }
   readAgainBtn.hidden = true;
   busy(describeEditPhase(status));
-  gateDownload(blockShown);
+  gateDownload();
   later(experiment, generation);
 }
 
@@ -504,8 +530,7 @@ function inputsLoaded(experiment, items) {
   if (readFor === FAILED_BEFORE_INPUTS) readFor = readKey(items);
   // a revised or deleted update holds back the ones after it
   if (!running) showActions(lastStatus);
-  if (lastStatus && !running) gateDownload(downloadBlock(lastStatus, items));
-  else gateDownload(blockShown);
+  gateDownload();
   if (statusKnown) settle(experiment);
 }
 
@@ -519,6 +544,14 @@ function waitingNote(items) {
   } else if (!running) {
     note("");
   }
+}
+
+// a decision the server took, with a job to follow: its last answer
+// about the sheet is old, also when that job does not start
+function decidedHere(experiment) {
+  if (!stillShown(experiment)) return;
+  sheetDecided = true;
+  gateDownload();
 }
 
 function post(experiment, path, body) {
@@ -546,6 +579,7 @@ async function confirmEdits(experiment, keys) {
     if (stillShown(experiment)) startPolling(experiment);
     return why;
   }
+  decidedHere(experiment);
   // the write was asked for: it starts even if the user moved on
   if (stillShown(experiment)) confirmAllBtn.hidden = true;
   // every report changes, and the last status predates the confirmations
@@ -579,6 +613,7 @@ async function recompute(experiment) {
       return;
     }
     roundFailedFor = null;
+    decidedHere(experiment);
     clearSent(round, experiment.entry_id);
   }
   roundSent = { entryId: experiment.entry_id, before, sent };
@@ -610,7 +645,11 @@ async function resetDecisions(experiment) {
   const why = await post(experiment, "edits/reset", {});
   // a refused reset keeps the round not sent yet
   if (why) showError("Could not reset: " + why);
-  else clearRound();
+  else {
+    clearRound();
+    // asked again below, by the list
+    if (stillShown(experiment)) sheetAnswer = null;
+  }
   marks = NO_MARKS;
   reloadInputs(experiment);
   if (stillShown(experiment)) startPolling(experiment);
@@ -627,6 +666,8 @@ export function showEdit(experiment, view) {
   kept = NO_KEPT;
   marks = NO_MARKS;
   statusKnown = false;
+  sheetAskedFor = undefined;
+  sheetDecided = false;
   lastStatus = null;
   decisionStatus = null;
   headerFor = view ? view.sha256 : null;
@@ -642,7 +683,7 @@ export function showEdit(experiment, view) {
   sendLeft = false;
   sentFor = null;
   showSent(null);
-  gateDownload("");
+  gateDownload();
   readAgainBtn.hidden = true;
   applyResult.hidden = true;
   if (!experiment || !view) {
@@ -704,7 +745,7 @@ async function startJob(experiment, decided = new Set()) {
     readAgainBtn.hidden = true;
     applyResult.hidden = true;
     busy("Starting...");
-    gateDownload(blockShown);
+    gateDownload();
     confirmAllBtn.hidden = recomputeBtn.hidden = true;
     // the latest status: a failed run's knows only what it reported
     const notes = decided ? unchangedAbove(items, decisionStatus || lastStatus, decided) : new Set();
@@ -758,7 +799,7 @@ async function downloadSheet(path, suffix) {
   const experiment = requireExperiment();
   if (!experiment) return;
   downloading = true;
-  gateDownload(blockShown);
+  gateDownload();
   try {
     const res = await fetch(experimentUrl(experiment, path));
     if (!res.ok) {
@@ -777,7 +818,7 @@ async function downloadSheet(path, suffix) {
   } finally {
     // the button follows the gate of whatever the card shows now
     downloading = false;
-    gateDownload(blockShown);
+    gateDownload();
   }
 }
 
@@ -791,6 +832,7 @@ export async function fetchSheetView(experiment) {
 }
 
 export function initEdit() {
+  onSheetAnswer(sheetAnswered);
   addInputsListener(inputsLoaded);
   readAgainBtn.addEventListener("click", readAgain);
   // the card's experiment, not the selection: they differ while a newly
@@ -802,7 +844,7 @@ export function initEdit() {
     if (current) recompute(current);
   });
   onRoundChange(() => {
-    gateDownload(blockShown); // a round not applied holds the send
+    gateDownload(); // a round not applied holds the send
     if (current && statusKnown && !running && !sendingRound) {
       showActions(lastStatus);
       startSoon(current);

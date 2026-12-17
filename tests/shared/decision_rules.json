@@ -1,5 +1,5 @@
 {
-  "about": "The rules that the server (sand.rules.decisions) and the page (edit-logic.js) both have. One set of examples, run by tests/rules/test_shared_rules.py and tests/js/shared-rules.test.mjs: a rule changed on one side only fails there. reports: the status's inputs, as the page gets them; notes: the notes now; settled: no job has anything to read or write; download: the edited sheet may be downloaded.",
+  "about": "The rules that the server (sand.rules.decisions) and the page (edit-logic.js) both have. One set of examples, run by tests/rules/test_shared_rules.py and tests/js/shared-rules.test.mjs: a rule changed on one side only fails there. reports: the status's inputs, as the page gets them; notes: the notes now; settled: no job has anything to read or write; download: the edited sheet may be downloaded (the server only: the page shows its reason).",
   "cases": [
     {"name": "no notes, nothing read",
      "reports": [],

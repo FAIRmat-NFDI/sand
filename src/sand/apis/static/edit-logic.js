@@ -345,50 +345,39 @@ function sinceLastRun(report) {
   ];
 }
 
-// Why the edited sheet is not to download yet, or "": every edit
-// decided, every update read in its words, nothing decided since the
-// last run. `items`: the inputs list, null when not loaded. As the
-// server decides it (`not_final`).
-export function downloadBlock(status, items) {
-  const reports = status.inputs || [];
-  const unsettled = settledBlock(status, items);
-  if (unsettled) return unsettled;
-  const pending = pendingKeys(reports).length;
-  if (pending) {
-    return "Decide every edit first: " + count(pending, "edit waits", "edits wait") + " for a decision";
-  }
-  return "";
+// Whether the server's answer about the final sheet ({block, at}, with
+// the inputs list) has to be asked again: it was decided with another
+// status than the shown one (`at`: its updated_at, null without one).
+// Once per status (`askedFor`): the list can be ahead of the polled one.
+export function sheetAnswerOld(answer, at, askedFor) {
+  return answer.at !== at && askedFor !== at;
 }
 
-// Why the sheet is not to send to NOMAD yet, or "": what a download of
-// the edited sheet gives, or the uploaded sheet while no job has run and
-// no update waits to be read into it. As the server decides it
-// (`final_sheet`). `items`: the inputs list, null when not loaded.
-// `round`: ticks changed here and not sent yet, which only this page knows.
-export function sendBlock({ block, running, editedReady, jobRan, items, round }) {
+// Why the final sheet is not to download yet, or "": the server's reason
+// (`answer.block`), null while it is not here.
+export function sheetBlock({ running, answer }) {
   if (running) return "The updates are being read";
-  if (round) return "The ticks changed are not applied yet";
-  if (block) return block;
-  if (items === null) return "Loading the updates";
-  if (editedReady) return "";
-  if (jobRan) return "No edited sheet yet: the updates have not been read";
-  return items.length ? "An update is not read yet" : "";
+  if (!answer) return "Checking the sheet";
+  const why = answer.block || "";
+  return why.charAt(0).toUpperCase() + why.slice(1);
 }
 
-// Why the reports are not what the next run reads, or "": every update
-// read in its words, nothing decided since the last run. As the server
-// decides it (`not_settled`).
-export function settledBlock(status, items) {
+// Why it is not to send to NOMAD yet, or "". `round`: ticks changed here
+// and not sent yet, which only this page knows.
+export function sendBlock({ running, answer, round }) {
+  if (round && !running) return "The ticks changed are not applied yet";
+  return sheetBlock({ running, answer });
+}
+
+// Whether the reports are what the next run reads: every update read in
+// its words, nothing decided since the last run. As the server decides
+// it (`not_settled`). `items`: the inputs list, null when not loaded.
+export function settled(status, items) {
   const reports = status.inputs || [];
-  if (reports.some((report) => sinceLastRun(report).length)) {
-    return "The sheet is being written again: edits were decided since";
-  }
+  if (reports.some((report) => sinceLastRun(report).length)) return false;
   // inputsToRead is empty while a recording is transcribed (no job can
   // start then): that recording is not read either
-  if (items && (items.some((item) => !item.text) || inputsToRead(items, reportsByEntry(status)).length)) {
-    return "An update is not read yet";
-  }
-  return "";
+  return !items || (items.every((item) => item.text) && !inputsToRead(items, reportsByEntry(status)).length);
 }
 
 function skippedWhy(report) {
