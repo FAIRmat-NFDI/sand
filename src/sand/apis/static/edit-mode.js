@@ -412,14 +412,15 @@ function post(experiment, path, body) {
 
 // Confirm all's confirmation of every ticked edit, then the job that
 // writes them; "" once confirmed, else why not
-async function confirmEdits(keys) {
-  const { experiment } = sheet;
+async function confirmEdits(experiment, keys) {
   // no job may start on a snapshot without these confirmations: settle
   // waits too (startJob or the poll gives the button back), and a write
   // already due goes with this one
-  confirmAllBtn.disabled = true;
   confirming.add(experiment.entry_id);
-  cancelDue();
+  if (shown(experiment)) {
+    confirmAllBtn.disabled = true;
+    cancelDue();
+  }
   let why;
   try {
     why = await post(experiment, "edits/confirm", { keys });
@@ -483,7 +484,7 @@ async function confirmAll() {
   if (!status || confirmAllBtn.disabled) return;
   if (!await confirmDialog(confirmQuestion(status), "Confirm all")) return;
   clearError();
-  const why = await confirmEdits(pendingKeys(status.inputs || []));
+  const why = await confirmEdits(experiment, pendingKeys(status.inputs || []));
   if (why) {
     showError("Could not confirm: " + why);
     return;
