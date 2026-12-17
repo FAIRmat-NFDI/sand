@@ -99,11 +99,13 @@ test("a refresh keeps the step, a sheet without it starts at the first page", ()
 
 test("what was said before, the newest first", () => {
   const notes = labNotes([
-    { entry_id: "b", kind: "audio", datetime: "2026-11-25T10:05:00+00:00", text: null, status: "RUNNING" },
+    { entry_id: "b", kind: "audio", datetime: "2026-11-25T10:05:00+00:00", text: null, status: "PENDING", transcribing: true },
     { entry_id: "a", kind: "note", datetime: "2026-11-25T10:01:00+00:00", text: "speed 3000 for all samples" },
-    { entry_id: "c", kind: "audio", datetime: "2026-11-25T10:07:00+00:00", text: "", status: "FAILED" },
+    { entry_id: "c", kind: "audio", datetime: "2026-11-25T10:07:00+00:00", text: null, status: "FAILED" },
+    { entry_id: "d", kind: "audio", datetime: "2026-11-25T10:08:00+00:00", text: null, status: "COMPLETED" },
   ]);
   assert.deepEqual(notes, [
+    { id: "d", datetime: "2026-11-25T10:08:00+00:00", text: "no text", pending: true },
     { id: "c", datetime: "2026-11-25T10:07:00+00:00", text: "transcription failed", pending: true },
     { id: "b", datetime: "2026-11-25T10:05:00+00:00", text: "transcribing...", pending: true },
     { id: "a", datetime: "2026-11-25T10:01:00+00:00", text: "speed 3000 for all samples", pending: false },

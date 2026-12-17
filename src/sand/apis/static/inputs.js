@@ -2,16 +2,15 @@
 // of its sheet in the order they were made (the time is fixed). Clicking
 // a row turns its text into an editor in place (one row at a time);
 // clicking its label renames it (free text, for scanning the list).
-// Audio revisions go to corrected_transcript (clearing withdraws them);
-// note revisions overwrite the note text. Under each input, once a job
-// ran, its report: what it changes, a tick per ready edit. Deciding goes
-// in rounds (#208): untick (round.js), revise or delete, each recomputed
-// by itself, then Confirm all (edit-mode.js). An input behind the last Confirm all
-// is locked until Reset all.
+// Under each input, once a job ran, its report: what it changes, a tick
+// per ready edit. Deciding goes in rounds (#208): untick (round.js),
+// revise or delete, each recomputed by itself, then Confirm all
+// (edit-mode.js). An input behind the last Confirm all is locked until
+// Reset all.
 
 import { errorDetail, experimentUrl, postJson } from "./api.js";
 import {
-  inputState, outdatedEntries, previewNotes, problemLines, problemShort, resetNote, rewriteWarning,
+  inputState, missingText, outdatedEntries, previewNotes, problemLines, problemShort, resetNote, rewriteWarning,
 } from "./edit-logic.js";
 import { selectedExperiment } from "./experiments.js";
 import { editReported, reportEdit, untickWhy } from "./feedback.js";
@@ -160,12 +159,7 @@ async function beginRevision(item, experiment, tile, textNode) {
   cancelBtn.className = "btn btn-outlined btn-small";
   cancelBtn.textContent = "Cancel";
   cancelBtn.addEventListener("click", () => endRevision(true));
-  const hint = document.createElement("span");
-  hint.className = "input-revise-hint";
-  hint.textContent = item.kind === "audio"
-    ? "Saved as corrected transcript; empty withdraws the correction."
-    : "";
-  actions.append(saveBtn, cancelBtn, hint);
+  actions.append(saveBtn, cancelBtn);
 
   editor.addEventListener("keydown", (e) => {
     if (e.key === "Escape") endRevision(true);
@@ -578,6 +572,13 @@ function renderInputs(experiment, items) {
       badge.textContent = "corrected";
       meta.append(badge);
     }
+    if (item.transcribing && item.text) {
+      const badge = document.createElement("span");
+      badge.className = "input-badge";
+      badge.textContent = "transcribing again";
+      badge.title = "The new text replaces this one: wait for it before you change it";
+      meta.append(badge);
+    }
     // the state and the hover actions, at the right
     const right = document.createElement("span");
     right.className = "input-right";
@@ -613,8 +614,7 @@ function renderInputs(experiment, items) {
     if (item.text) {
       text.textContent = item.text;
     } else {
-      text.textContent =
-        item.status === "FAILED" ? "transcription failed" : "transcribing...";
+      text.textContent = missingText(item);
       text.classList.add("input-pending");
     }
 
@@ -625,7 +625,8 @@ function renderInputs(experiment, items) {
       const wait = jobRunning ? "The updates are being read" : "";
       li.append(renderReport(report, wait, item.locked));
     }
-    if (item.locked) {
+    if (item.locked || item.transcribing) {
+      // locked, or its text is to come and would replace an edit
       li.classList.add("is-locked");
       inputsList.append(li);
       continue;
@@ -680,8 +681,8 @@ async function loadInputs(experiment, generation) {
   }
   renderInputs(experiment, data.inputs);
   for (const listener of inputsListeners) listener(experiment, data.inputs);
-  // keep refreshing while any audio still has no text and no failure
-  if (data.inputs.some((i) => i.kind === "audio" && !i.text && i.status !== "FAILED")) {
+  // keep refreshing while the text of a recording is to come
+  if (data.inputs.some((i) => i.transcribing)) {
     inputsRefreshTimer = setTimeout(() => loadInputs(experiment, generation), 5000);
   }
 }

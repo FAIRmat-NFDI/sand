@@ -139,9 +139,15 @@ export function rewriteWarning(action, items, reports, entryId) {
     : "The " + later + " written updates after it are read again: where what they show changes, they need your decision again.");
 }
 
+// What stands in the place of a text an input does not have
+export function missingText(item) {
+  if (item.transcribing) return "transcribing...";
+  return item.status === "FAILED" ? "transcription failed" : "no text";
+}
+
 // The one-word state of an input, for the chip in its card header:
 // what the job made of it, or where the job is with it. Null while it
-// has no text (the body says "transcribing...") and when no job is at
+// has no text (the body says why, `missingText`) and when no job is at
 // work on this page.
 // `outdated`: its report is read again before it is decided. `asked`:
 // the running job is asking the model about it; the others it reaches

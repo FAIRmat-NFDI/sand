@@ -3,7 +3,13 @@
 from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFile
 
 from sand.apis.deps import get_bearer_token
-from sand.apis.shared.http import entry_response, http_error, read_upload, voice_service
+from sand.apis.shared.http import (
+    entry_response,
+    http_error,
+    read_upload,
+    voice_service,
+    who_am_i,
+)
 from sand.apis.shared.job_guard import upload_lock
 from sand.apis.shared.sheet_files import (
     LOCKED,
@@ -27,6 +33,7 @@ from sand.services.nomad_api import NomadAPIError
 from sand.services.voice_eln import (
     AUDIO_EXTENSIONS,
     AudioUpload,
+    LiveTranscript,
     VoiceElnService,
     normalize_audio_filename,
 )
@@ -78,16 +85,17 @@ async def add_audio(  # noqa: PLR0913
 
     try:
         async with voice.build_client(token) as client:
+            live = None
+            if transcript and transcript.strip():
+                live = LiveTranscript(
+                    text=transcript.strip(),
+                    model=f'deepgram/{request.app.state.deepgram_model}',
+                    by=(await who_am_i(client))['user_id'],
+                )
             result = await voice.add_audio(
                 client,
                 upload_id,
-                AudioUpload(
-                    audio=audio,
-                    filename=filename,
-                    transcript=transcript,
-                    stt_model=f'deepgram/{request.app.state.deepgram_model}',
-                    label=label,
-                ),
+                AudioUpload(audio=audio, filename=filename, label=label, live=live),
                 collection_entry_id=collection_entry_id,
             )
     except NomadAPIError as exc:
@@ -125,6 +133,7 @@ async def add_note(
                 upload_id,
                 body.text,
                 collection_entry_id=collection_entry_id,
+                by=(await who_am_i(client))['user_id'],
                 label=body.label.strip(),
             )
     except NomadAPIError as exc:
@@ -181,6 +190,7 @@ async def list_inputs(
                 text=item.text,
                 corrected=item.corrected,
                 status=item.status,
+                transcribing=item.transcribing,
                 applied=item.entry_id in applied,
                 locked=item.entry_id in locked,
             )
@@ -200,35 +210,42 @@ async def revise_input(
     request: Request,
     collection_entry_id: str,
 ) -> ReviseInputResponse:
-    """Save a human revision of one input.
-
-    Audio -> corrected_transcript (empty text withdraws the correction,
-    the machine transcript stays); note -> the text itself (empty is
-    rejected). Only entries referenced by the collection are revisable.
-    """
+    """Save the user's text of one input. Not an empty one, and not while
+    a recording is transcribed: the machine's text would replace it. Only
+    entries referenced by the collection are revisable."""
     voice = voice_service(request)
     token = get_bearer_token(request)
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(
+            status_code=400, detail='an update cannot be empty; delete it instead'
+        )
 
     try:
         async with upload_lock(upload_id), voice.build_client(token) as client:
-            # first: a revision saved with its old confirmations kept would
-            # count as confirmed again if its words were changed back; not
-            # for an input the revision is refused on (an empty note)
             await _unlocked(client, voice, upload_id, entry_id)
             item = await _input_of(
                 client, voice, upload_id, collection_entry_id, entry_id
             )
-            if item is not None and (body.text.strip() or item.kind == 'audio'):
+            if item is not None and item.transcribing:
+                raise HTTPException(
+                    status_code=409,
+                    detail='the recording is being transcribed; wait for its text',
+                )
+            by = (await who_am_i(client))['user_id']
+            # first: a revision saved with its old confirmations kept would
+            # count as confirmed again if its words were changed back; not
+            # for an input the revision is refused on
+            if item is not None:
                 await _drop_decisions(client, voice, upload_id, entry_id)
             kind = await voice.revise_input(
                 client,
                 upload_id,
                 entry_id,
-                body.text,
+                text,
                 collection_entry_id=collection_entry_id,
+                by=by,
             )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 

@@ -33,6 +33,8 @@ INPUT_COLLECTION_M_DEF = (
 )
 WRITTEN_NOTE_M_DEF = 'nomad_voice_eln.schema_packages.schema_package.WrittenNote'
 AUDIO_INPUT_M_DEF = 'nomad_voice_eln.schema_packages.schema_package.AudioInput'
+# voice-eln's source of a text version a person wrote; else a model's name
+USER_SOURCE = 'user'
 
 # The lab's batch sheets in NOMAD: the Excel files its parser reads into a
 # batch, its samples and their process steps
@@ -79,6 +81,23 @@ def _parse_input_datetime(value) -> datetime | None:
     return parsed
 
 
+def _last_version(section: dict) -> dict:
+    return (section.get('text_versions') or [{}])[-1]
+
+
+def _set_text(section: dict, text: str, *, source: str, by: str) -> None:
+    """Make `text` an input's current text, with its version: voice-eln
+    takes a text without one for an edit by the upload's main author."""
+    versions = section.get('text_versions') or []
+    before = section.get('text')
+    if before and before != _last_version(section).get('text'):
+        # edited in NOMAD and not processed yet: kept, by whom is not known
+        versions.append({'text': before, 'source': USER_SOURCE, 'at': _utc_now_iso()})
+    versions.append({'text': text, 'source': source, 'by': by, 'at': _utc_now_iso()})
+    section['text'] = text
+    section['text_versions'] = versions
+
+
 @dataclass
 class EntryHandle:
     upload_id: str
@@ -105,12 +124,18 @@ def _sent_in(archive: dict) -> EntryHandle | None:
 
 
 @dataclass(frozen=True)
+class LiveTranscript:
+    text: str
+    model: str
+    by: str  # user id
+
+
+@dataclass(frozen=True)
 class AudioUpload:
     audio: bytes
     filename: str
-    transcript: str | None = None
-    stt_model: str | None = None
     label: str = ''
+    live: LiveTranscript | None = None  # None: NOMAD transcribes it
 
 
 @dataclass(frozen=True)
@@ -118,6 +143,7 @@ class _Note:
     text: str
     label: str
     mainfile: str
+    by: str  # user id
 
 
 @dataclass
@@ -148,17 +174,18 @@ class CollectedInput:
     text: str | None
     label: str
     datetime: str | None
-    # a human revision exists (audio: corrected_transcript is set)
+    # a recording whose current text a person wrote
     corrected: bool = False
     # audio transcription_status (PENDING/COMPLETED/FAILED); None for notes
     status: str | None = None
 
-
-_TRANSCRIPT_FIELDS = (
-    'intended_transcript',
-    'corrected_transcript',
-    'transcript',
-)
+    @property
+    def transcribing(self) -> bool:
+        """The machine's text is still to come, and replaces the current one."""
+        if self.kind != 'audio' or self.status in ('COMPLETED', 'FAILED'):
+            return False
+        # no status yet: just uploaded
+        return self.text is None or self.status is not None
 
 
 class VoiceElnService:
@@ -401,13 +428,14 @@ class VoiceElnService:
             upload_id=upload_id, entry_id=collection_entry_id, name=name
         )
 
-    async def add_written_note(
+    async def add_written_note(  # noqa: PLR0913
         self,
         client: httpx.AsyncClient,
         upload_id: str,
         text: str,
         collection_entry_id: str,
         *,
+        by: str,
         label: str = '',
     ) -> EntryHandle:
         """Add a WrittenNote at a timestamped mainfile.
@@ -416,7 +444,7 @@ class VoiceElnService:
         note is attached to (an upload can hold more than one).
         """
         mainfile = f'note_{_utc_now_stamp()}.archive.json'
-        note = _Note(text=text, label=label, mainfile=mainfile)
+        note = _Note(text=text, label=label, mainfile=mainfile, by=by)
         return await self._add_note(client, upload_id, note, collection_entry_id)
 
     async def _add_note(
@@ -430,19 +458,15 @@ class VoiceElnService:
         collection_mainfile = await self.resolve_collection_mainfile(
             client, upload_id, collection_entry_id
         )
+        data = {
+            'm_def': WRITTEN_NOTE_M_DEF,
+            'name': note.label or 'note',
+            'datetime': _utc_now_iso(),
+            'label': note.label,
+        }
+        _set_text(data, note.text, source=USER_SOURCE, by=note.by)
         await self.writer.write_archive(
-            client,
-            upload_id,
-            note.mainfile,
-            {
-                'data': {
-                    'm_def': WRITTEN_NOTE_M_DEF,
-                    'name': note.label or 'note',
-                    'datetime': _utc_now_iso(),
-                    'text': note.text,
-                    'label': note.label,
-                }
-            },
+            client, upload_id, note.mainfile, {'data': data}
         )
         handle = EntryHandle(
             upload_id=upload_id,
@@ -466,8 +490,8 @@ class VoiceElnService:
         datetime, label, and the live transcript if any) and uploads it
         together with the audio in ONE request, so NOMAD processes both in
         the same run: the voice-eln parser skips the existing companion,
-        and its normalizer starts the transcription only when there is no
-        transcript, with the audio already present. sand never patches the
+        and its normalizer starts the transcription only when no text is
+        a model's, with the audio already present. sand never patches the
         companion after the transcription started, so nothing races with
         the transcription writing its result (issue #67).
         """
@@ -485,13 +509,11 @@ class VoiceElnService:
         data = {'m_def': AUDIO_INPUT_M_DEF, 'raw_audio': stored_name, 'datetime': now}
         if upload.label.strip():
             data['label'] = upload.label.strip()
-        if upload.transcript and upload.transcript.strip():
-            data['transcript'] = upload.transcript.strip()
+        if upload.live:
+            live = upload.live
+            _set_text(data, live.text, source=live.model, by=live.by)
             data['transcription_status'] = 'COMPLETED'
-            data['transcription_meta'] = {
-                'stt_model': upload.stt_model,
-                'transcribed_at': now,
-            }
+            data['transcription_meta'] = {'transcribed_at': now}
 
         await self.writer.upload_raw_files(
             client,
@@ -571,67 +593,39 @@ class VoiceElnService:
         # 'or {}' at every level: NOMAD serializes unset sections as null
         section = ((body.get('data') or {}).get('archive') or {}).get('data') or {}
 
-        if kind == 'audio':
-            text = next(
-                (
-                    str(section[field]).strip()
-                    for field in _TRANSCRIPT_FIELDS
-                    if section.get(field) and str(section[field]).strip()
-                ),
-                None,
-            )
-        else:
-            raw = section.get('text')
-            text = str(raw).strip() if raw and str(raw).strip() else None
-
-        corrected = bool(
-            section.get('corrected_transcript')
-            and str(section['corrected_transcript']).strip()
-        )
+        text = str(section.get('text') or '').strip() or None
+        by_user = _last_version(section).get('source') == USER_SOURCE
         return CollectedInput(
             entry_id=entry_id,
             kind=kind,
             text=text,
             label=str(section.get('label') or ''),
             datetime=section.get('datetime'),
-            corrected=corrected,
+            corrected=kind == 'audio' and text is not None and by_user,
             status=section.get('transcription_status') if kind == 'audio' else None,
         )
 
-    async def revise_input(
+    async def revise_input(  # noqa: PLR0913
         self,
         client: httpx.AsyncClient,
         upload_id: str,
         entry_id: str,
         text: str,
         collection_entry_id: str,
+        *,
+        by: str,
     ) -> str:
-        """Save a human revision of one input; returns its kind.
-
-        Audio: the machine transcript stays untouched, the revision goes
-        to corrected_transcript (voice-eln's normalizer stamps
-        corrected_at and the fingerprint on reprocess); an empty text
-        withdraws the correction, per that field's semantics. Note: the
-        text IS human text, so it is overwritten directly - empty raises.
-        """
+        """Save the text user `by` gave one input; returns its kind. The
+        texts before stay in text_versions."""
         async with self._input_lock(entry_id):
             mainfile, archive = await self._locate_input(
                 client, upload_id, entry_id, collection_entry_id, step='revise_input'
             )
             section = archive.get('data') or {}
             m_def = str(section.get('m_def') or '')
-            text = text.strip()
-
             if m_def.endswith('AudioInput'):
-                if text:
-                    section['corrected_transcript'] = text
-                else:
-                    section.pop('corrected_transcript', None)
                 kind = 'audio'
             elif m_def.endswith('WrittenNote'):
-                if not text:
-                    raise ValueError('a note cannot be empty')
-                section['text'] = text
                 kind = 'note'
             else:
                 raise NomadAPIError(
@@ -639,6 +633,7 @@ class VoiceElnService:
                     f'entry {entry_id} is not a revisable input',
                     step='revise_input',
                 )
+            _set_text(section, text, source=USER_SOURCE, by=by)
             archive['data'] = section
             await self._write_input(client, upload_id, mainfile, archive)
             return kind

@@ -397,8 +397,8 @@ function inputsLoaded(experiment, items) {
 // no job starts while an input has no text (the server refuses): the
 // card says what it waits for, and when waiting is no use
 function waitingNote(items) {
-  if (items.some((item) => !item.text && item.status === "FAILED")) {
-    note("A recording could not be transcribed: delete it, then the updates are read.");
+  if (items.some((item) => !item.text && !item.transcribing)) {
+    note("A recording has no text: write it or delete it, then the updates are read.");
   } else if (items.some((item) => !item.text)) {
     busy("Waiting for the transcript...");
   } else if (!sheet.running) {

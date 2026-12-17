@@ -74,9 +74,10 @@ class InputItemModel(BaseModel):
     kind: str  # 'audio' | 'note'
     label: str
     datetime: str | None
-    text: str | None  # effective text (intended > corrected > transcript)
-    corrected: bool  # a human revision exists
+    text: str | None  # the current text
+    corrected: bool  # a recording whose text a person wrote
     status: str | None  # audio transcription status; None for notes
+    transcribing: bool  # the machine's text is to come: no revising until then
     applied: bool = False  # an edit of it was confirmed
     locked: bool = False  # behind the last Confirm all: Reset all to change it
 
@@ -95,7 +96,7 @@ class ReviseInputRequest(BaseModel):
 
 
 class ReviseInputResponse(BaseModel):
-    kind: str  # which field was written: audio -> corrected_transcript, note -> text
+    kind: str  # 'audio' | 'note'
 
 
 class ReviseLabelRequest(BaseModel):

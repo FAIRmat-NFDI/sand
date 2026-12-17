@@ -1,6 +1,7 @@
 import asyncio
 import json
 from datetime import datetime
+from email import message_from_bytes
 from http import HTTPStatus
 
 import httpx
@@ -21,12 +22,14 @@ from sand.services.voice_eln import (
     WRITTEN_NOTE_M_DEF,
     AudioUpload,
     EntryHandle,
+    LiveTranscript,
     VoiceElnService,
     normalize_audio_filename,
 )
 
 BASE_URL = 'http://localhost:8000/nomad-oasis/api/v1'
 UPLOAD_ID = 'up-123'
+USER_ID = 'user-1'
 SAND_COLLECTION_ID = generate_entry_id(UPLOAD_ID, EXPERIMENT_MAINFILE)
 
 
@@ -92,6 +95,14 @@ class _FakeNomad:
                 400,
                 json={'detail': 'The upload is currently blocked by another process.'},
             )
+        if 'file_name' not in request.url.params:  # several files at once
+            kind = request.headers['content-type'].encode()
+            message = message_from_bytes(
+                b'Content-Type: ' + kind + b'\r\n\r\n' + request.content
+            )
+            for part in message.get_payload():
+                self.raw_files[part.get_filename()] = part.get_payload(decode=True)
+            return httpx.Response(200, json={})
         name = request.url.params['file_name']
         if '/' in name:
             return httpx.Response(400, json={'detail': 'Bad file name provided.'})
@@ -203,6 +214,7 @@ async def test_add_note_writes_labeled_note_and_references_it():
             client,
             UPLOAD_ID,
             'spun coat at 2000 rpm',
+            by=USER_ID,
             collection_entry_id=SAND_COLLECTION_ID,
             label='spin coating',
         )
@@ -211,6 +223,12 @@ async def test_add_note_writes_labeled_note_and_references_it():
     assert len(note_files) == 1
     note = fake.archive(note_files[0])['data']
     assert note['text'] == 'spun coat at 2000 rpm'
+    (version,) = note['text_versions']
+    assert (version['text'], version['source'], version['by']) == (
+        'spun coat at 2000 rpm',
+        'user',
+        USER_ID,
+    )
     assert note['label'] == 'spin coating'
     assert result.entry_id == generate_entry_id(UPLOAD_ID, note_files[0])
     collection = fake.archive(EXPERIMENT_MAINFILE)['data']
@@ -228,7 +246,7 @@ async def test_append_writes_back_nested_mainfile():
 
     async with _client(fake) as client:
         result = await _service().add_written_note(
-            client, UPLOAD_ID, 'a step', collection_entry_id='e-nested'
+            client, UPLOAD_ID, 'a step', by=USER_ID, collection_entry_id='e-nested'
         )
 
     collection = fake.archive('exp/my_collection.archive.json')['data']
@@ -246,7 +264,11 @@ async def test_append_handles_null_refs_field():
 
     async with _client(fake) as client:
         result = await _service().add_written_note(
-            client, UPLOAD_ID, 'a step', collection_entry_id=SAND_COLLECTION_ID
+            client,
+            UPLOAD_ID,
+            'a step',
+            by=USER_ID,
+            collection_entry_id=SAND_COLLECTION_ID,
         )
 
     collection = fake.archive(EXPERIMENT_MAINFILE)['data']
@@ -261,7 +283,11 @@ async def test_append_rejects_collection_without_data_section():
     async with _client(fake) as client:
         with pytest.raises(NomadAPIError, match='no data section'):
             await _service().add_written_note(
-                client, UPLOAD_ID, 'a step', collection_entry_id=SAND_COLLECTION_ID
+                client,
+                UPLOAD_ID,
+                'a step',
+                by=USER_ID,
+                collection_entry_id=SAND_COLLECTION_ID,
             )
 
 
@@ -302,7 +328,11 @@ async def test_write_waits_for_processing_and_sends_body_once():
         service = _service()
         result = await service.create_input_collection(client, 'perov_B1_a')
         note = await service.add_written_note(
-            client, UPLOAD_ID, 'a step', collection_entry_id=SAND_COLLECTION_ID
+            client,
+            UPLOAD_ID,
+            'a step',
+            by=USER_ID,
+            collection_entry_id=SAND_COLLECTION_ID,
         )
 
     assert result.upload_id == UPLOAD_ID
@@ -356,7 +386,11 @@ async def test_write_to_unknown_upload_raises_not_found():
     async with _client(fake) as client:
         with pytest.raises(NomadAPIError) as excinfo:
             await _service().add_written_note(
-                client, UPLOAD_ID, 'a step', collection_entry_id=SAND_COLLECTION_ID
+                client,
+                UPLOAD_ID,
+                'a step',
+                by=USER_ID,
+                collection_entry_id=SAND_COLLECTION_ID,
             )
 
     assert excinfo.value.status_code == HTTPStatus.NOT_FOUND
@@ -373,7 +407,11 @@ async def test_collection_entry_id_resolves_sand_mainfile_without_index():
         service = _service()
         created = await service.create_input_collection(client, 'perov_B1_a')
         result = await service.add_written_note(
-            client, UPLOAD_ID, 'a step', collection_entry_id=created.entry_id
+            client,
+            UPLOAD_ID,
+            'a step',
+            by=USER_ID,
+            collection_entry_id=created.entry_id,
         )
 
     collection = fake.archive(EXPERIMENT_MAINFILE)['data']
@@ -391,7 +429,7 @@ async def test_collection_entry_id_resolves_foreign_mainfile_by_query():
 
     async with _client(fake) as client:
         result = await _service().add_written_note(
-            client, UPLOAD_ID, 'a step', collection_entry_id='e-second'
+            client, UPLOAD_ID, 'a step', by=USER_ID, collection_entry_id='e-second'
         )
 
     collection = fake.archive('second.archive.json')['data']
@@ -422,7 +460,11 @@ async def test_write_to_published_upload_is_rejected():
     async with _client(fake) as client:
         with pytest.raises(NomadAPIError, match='published'):
             await _service().add_written_note(
-                client, UPLOAD_ID, 'a step', collection_entry_id=SAND_COLLECTION_ID
+                client,
+                UPLOAD_ID,
+                'a step',
+                by=USER_ID,
+                collection_entry_id=SAND_COLLECTION_ID,
             )
 
     assert fake.raw_files == {}
@@ -475,13 +517,23 @@ def _fake_with_inputs(audio: dict, note: dict) -> _FakeNomad:
     return fake
 
 
+HEARD = {'text': 'spun coat', 'source': 'whisper-large-v3', 'by': USER_ID}
+
+
+def _versions(fake: _FakeNomad, entry_id: str) -> list[tuple]:
+    data = fake.archive(f'{entry_id}.archive.json')['data']
+    # the rule voice-eln reads by: the last version is the current text
+    assert data['text'] == data['text_versions'][-1]['text']
+    return [(v['source'], v.get('by'), v['text']) for v in data['text_versions']]
+
+
 @pytest.mark.asyncio
-async def test_collect_inputs_takes_the_most_human_text_and_orders_by_time():
+async def test_collect_inputs_reads_the_current_text_and_orders_by_time():
+    edit = {'text': 'spin coated', 'source': 'user', 'by': USER_ID}
     fake = _fake_with_inputs(
         audio={
-            'transcript': 'machine',
-            'corrected_transcript': 'said',
-            'intended_transcript': 'meant',
+            'text': 'spin coated',
+            'text_versions': [HEARD, edit],
             'transcription_status': 'COMPLETED',
             'datetime': '2026-09-22T10:00:00+00:00',
         },
@@ -492,56 +544,131 @@ async def test_collect_inputs_takes_the_most_human_text_and_orders_by_time():
         inputs = await _service().collect_inputs(client, UPLOAD_ID, SAND_COLLECTION_ID)
 
     assert [i.entry_id for i in inputs] == ['n1', 'a1']
-    audio = inputs[1]
-    assert (audio.text, audio.corrected, audio.status) == ('meant', True, 'COMPLETED')
-    assert inputs[0].status is None
-
-
-@pytest.mark.asyncio
-async def test_collect_inputs_reports_untranscribed_audio_without_text():
-    fake = _fake_with_inputs(
-        audio={'transcription_status': 'PENDING'}, note={'text': 'a note'}
+    note, audio = inputs
+    assert (audio.text, audio.corrected, audio.status) == (
+        'spin coated',
+        True,
+        'COMPLETED',
     )
+    assert (note.text, note.corrected, note.status) == ('a note', False, None)
+
+
+@pytest.mark.parametrize(
+    ('audio', 'text', 'transcribing'),
+    [
+        ({}, None, True),  # just uploaded
+        ({'transcription_status': 'PENDING'}, None, True),
+        ({'transcription_status': 'FAILED'}, None, False),
+        ({'transcription_status': 'COMPLETED', 'text': ''}, None, False),
+        ({'transcription_status': 'COMPLETED', 'text': 'spun'}, 'spun', False),
+        # Re-transcribe was pressed in NOMAD
+        ({'transcription_status': 'PENDING', 'text': 'spun'}, 'spun', True),
+    ],
+)
+@pytest.mark.asyncio
+async def test_collect_inputs_tells_whether_a_text_is_to_come(
+    audio, text, transcribing
+):
+    versions = [HEARD] if 'text' in audio else []
+    fake = _fake_with_inputs({**audio, 'text_versions': versions}, {'text': 'a note'})
 
     async with _client(fake) as client:
         inputs = await _service().collect_inputs(client, UPLOAD_ID, SAND_COLLECTION_ID)
 
-    audio = next(i for i in inputs if i.kind == 'audio')
-    assert (audio.text, audio.corrected, audio.status) == (None, False, 'PENDING')
+    found = {i.kind: i for i in inputs}
+    assert (found['audio'].text, found['audio'].transcribing) == (text, transcribing)
+    assert not found['audio'].corrected
+    assert not found['note'].transcribing
 
 
 @pytest.mark.asyncio
-async def test_revise_audio_sets_and_withdraws_the_correction():
-    fake = _fake_with_inputs(audio={'transcript': 'machine'}, note={'text': 'n'})
+async def test_a_recording_with_its_live_transcript_is_stored_as_transcribed():
+    fake = _FakeNomad()
+    live = LiveTranscript(text='spun coat', model='deepgram/nova-3', by=USER_ID)
 
     async with _client(fake) as client:
         service = _service()
-        await service.revise_input(
-            client, UPLOAD_ID, 'a1', 'fixed', collection_entry_id=SAND_COLLECTION_ID
-        )
-        assert fake.archive('a1.archive.json')['data']['corrected_transcript'] == (
-            'fixed'
-        )
-        await service.revise_input(
-            client, UPLOAD_ID, 'a1', '  ', collection_entry_id=SAND_COLLECTION_ID
-        )
+        await service.create_input_collection(client, 'perov_B1_a')
+        for upload in (
+            AudioUpload(audio=b'AUDIO', filename='live.webm', live=live),
+            AudioUpload(audio=b'AUDIO', filename='plain.webm'),
+        ):
+            await service.add_audio(
+                client, UPLOAD_ID, upload, collection_entry_id=SAND_COLLECTION_ID
+            )
 
-    audio = fake.archive('a1.archive.json')['data']
-    assert 'corrected_transcript' not in audio
-    assert audio['transcript'] == 'machine'
+    stored = {
+        name.split('_')[-1].split('.')[0]: name.removesuffix('.archive.json')
+        for name in fake.raw_files
+        if name.endswith('.webm.archive.json')
+    }
+    assert _versions(fake, stored['live']) == [
+        ('deepgram/nova-3', USER_ID, 'spun coat')
+    ]
+    data = fake.archive(stored['live'] + '.archive.json')['data']
+    assert data['transcription_status'] == 'COMPLETED'
+    # without one NOMAD transcribes the recording
+    plain = fake.archive(stored['plain'] + '.archive.json')['data']
+    assert not {'text', 'text_versions', 'transcription_status'} & set(plain)
 
 
 @pytest.mark.asyncio
-async def test_revise_note_rejects_empty_text():
-    fake = _fake_with_inputs(audio={}, note={'text': 'keep me'})
+async def test_every_revision_is_kept_as_a_version():
+    note = {'text': 'anneal', 'source': 'user', 'by': USER_ID}
+    fake = _fake_with_inputs(
+        audio={'text': 'spun coat', 'text_versions': [HEARD]},
+        note={'text': 'anneal', 'text_versions': [note]},
+    )
 
     async with _client(fake) as client:
-        with pytest.raises(ValueError):
-            await _service().revise_input(
-                client, UPLOAD_ID, 'n1', ' ', collection_entry_id=SAND_COLLECTION_ID
+        service = _service()
+        for entry_id, text in (
+            ('a1', 'spin coated'),
+            ('a1', 'spin coated twice'),
+            ('n1', 'anneal 10 min'),
+        ):
+            await service.revise_input(
+                client,
+                UPLOAD_ID,
+                entry_id,
+                text,
+                collection_entry_id=SAND_COLLECTION_ID,
+                by='user-2',
             )
 
-    assert fake.archive('n1.archive.json')['data']['text'] == 'keep me'
+    assert _versions(fake, 'a1') == [
+        ('whisper-large-v3', USER_ID, 'spun coat'),
+        ('user', 'user-2', 'spin coated'),
+        ('user', 'user-2', 'spin coated twice'),
+    ]
+    assert _versions(fake, 'n1') == [
+        ('user', USER_ID, 'anneal'),
+        ('user', 'user-2', 'anneal 10 min'),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_text_without_its_version_is_kept_when_it_is_revised():
+    # saved in NOMAD and not processed yet: voice-eln has not added its version
+    fake = _fake_with_inputs(
+        audio={'text': 'spin coated', 'text_versions': [HEARD]}, note={'text': 'n'}
+    )
+
+    async with _client(fake) as client:
+        await _service().revise_input(
+            client,
+            UPLOAD_ID,
+            'a1',
+            'spin coated twice',
+            collection_entry_id=SAND_COLLECTION_ID,
+            by=USER_ID,
+        )
+
+    assert _versions(fake, 'a1') == [
+        ('whisper-large-v3', USER_ID, 'spun coat'),
+        ('user', None, 'spin coated'),
+        ('user', USER_ID, 'spin coated twice'),
+    ]
 
 
 @pytest.mark.asyncio
@@ -557,6 +684,7 @@ async def test_revise_rejects_an_entry_outside_the_collection():
                 'x1',
                 'hijack',
                 collection_entry_id=SAND_COLLECTION_ID,
+                by=USER_ID,
             )
 
     assert excinfo.value.status_code == HTTPStatus.NOT_FOUND
@@ -565,7 +693,7 @@ async def test_revise_rejects_an_entry_outside_the_collection():
 
 @pytest.mark.asyncio
 async def test_revise_label_sets_and_clears_on_both_input_kinds():
-    fake = _fake_with_inputs(audio={'transcript': 'machine'}, note={'text': 'n'})
+    fake = _fake_with_inputs(audio={'text': 'machine'}, note={'text': 'n'})
 
     async with _client(fake) as client:
         service = _service()
@@ -589,7 +717,7 @@ async def test_revise_label_sets_and_clears_on_both_input_kinds():
             assert 'label' not in fake.archive(f'{entry_id}.archive.json')['data']
 
     # the label edit leaves the input's content alone
-    assert fake.archive('a1.archive.json')['data']['transcript'] == 'machine'
+    assert fake.archive('a1.archive.json')['data']['text'] == 'machine'
     assert fake.archive('n1.archive.json')['data']['text'] == 'n'
 
 
@@ -614,7 +742,7 @@ async def test_revise_label_rejects_an_entry_outside_the_collection():
 
 @pytest.mark.asyncio
 async def test_concurrent_revisions_of_one_input_keep_both_changes():
-    fake = _fake_with_inputs(audio={'transcript': 'machine'}, note={'text': 'n'})
+    fake = _fake_with_inputs(audio={'text': 'machine'}, note={'text': 'n'})
 
     async def interleaving(request: httpx.Request) -> httpx.Response:
         # yield on every request so the two revisions actually overlap
@@ -625,7 +753,12 @@ async def test_concurrent_revisions_of_one_input_keep_both_changes():
         service = _service()
         await asyncio.gather(
             service.revise_input(
-                client, UPLOAD_ID, 'a1', 'fixed', collection_entry_id=SAND_COLLECTION_ID
+                client,
+                UPLOAD_ID,
+                'a1',
+                'fixed',
+                collection_entry_id=SAND_COLLECTION_ID,
+                by=USER_ID,
             ),
             service.revise_input_label(
                 client,
@@ -637,7 +770,7 @@ async def test_concurrent_revisions_of_one_input_keep_both_changes():
         )
 
     audio = fake.archive('a1.archive.json')['data']
-    assert audio['corrected_transcript'] == 'fixed'
+    assert audio['text'] == 'fixed'
     assert audio['label'] == 'anneal'
 
 
@@ -753,7 +886,11 @@ async def test_concurrent_adds_keep_both_references(monkeypatch):
         first, second = await asyncio.gather(
             *(
                 service.add_written_note(
-                    client, UPLOAD_ID, 'a step', collection_entry_id=SAND_COLLECTION_ID
+                    client,
+                    UPLOAD_ID,
+                    'a step',
+                    by=USER_ID,
+                    collection_entry_id=SAND_COLLECTION_ID,
                 )
                 for _ in range(2)
             )
