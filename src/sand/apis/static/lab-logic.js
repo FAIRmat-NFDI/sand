@@ -3,6 +3,7 @@
 // step as the sheet does, the empty ones too: the user says these names.
 // Pure functions: tested with node.
 
+import { missingText } from "./edit-logic.js";
 import { valueCell } from "./overview-logic.js";
 
 const SOME_EMPTY = " · some empty"; // as valueCell ends a partly filled column
@@ -80,7 +81,7 @@ export function labNotes(items) {
     .map((item) => ({
       id: item.entry_id,
       datetime: item.datetime || null,
-      text: item.text || (item.status === "FAILED" ? "transcription failed" : "transcribing..."),
+      text: item.text || missingText(item),
       pending: !item.text,
     }));
 }

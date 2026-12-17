@@ -5,8 +5,9 @@ import json
 from http import HTTPStatus
 
 import pytest
-from nomad_fakes import COLLECTION, UPLOAD, FakeVoice, api, note
+from nomad_fakes import COLLECTION, UPLOAD, USER, FakeVoice, api, note
 
+from sand.services.voice_eln import CollectedInput, LiveTranscript
 from sand.sheet_edit.session import CONFIRMATIONS_FILE, STATUS_FILE
 
 pytestmark = pytest.mark.asyncio
@@ -291,3 +292,69 @@ async def test_no_input_is_applied_by_another_collections_job(voice):
         )
 
     assert [i['applied'] for i in response.json()['inputs']] == [False]
+
+
+async def test_an_update_is_not_revised_to_nothing(voice):
+    put_confirmations(voice, {'k1': 'n1'})
+
+    response = await revise(voice, text='  ')
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.json()['detail'] == 'an update cannot be empty; delete it instead'
+    assert voice.revised == []
+
+
+async def test_a_recording_is_not_revised_while_it_is_transcribed(voice):
+    """The machine's text would replace the user's."""
+    put_confirmations(voice, {'k1': 'a1'})
+    recording = CollectedInput(
+        entry_id='a1',
+        kind='audio',
+        text='time 1 is 1000',
+        label='',
+        datetime=None,
+        status='PENDING',
+    )
+    voice.inputs = [recording]
+
+    async with api(voice) as client:
+        listed = await client.get(
+            f'/api/input-collections/{UPLOAD}/inputs',
+            params={'collection_entry_id': COLLECTION},
+        )
+    assert [i['transcribing'] for i in listed.json()['inputs']] == [True]
+    response = await revise(voice, 'a1')
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert 'being transcribed' in response.json()['detail']
+    assert voice.revised == []
+    assert list(confirmations(voice)) == ['k1']  # refused before anything changed
+
+    recording.status = 'COMPLETED'
+    assert (await revise(voice, 'a1')).status_code == HTTPStatus.OK
+    assert voice.revised == [('a1', 'time 1 is 1100')]
+
+
+async def test_new_notes_and_live_transcripts_say_whose_they_are(voice):
+    params = {'collection_entry_id': COLLECTION}
+    async with api(voice) as client:
+        client._transport.app.state.deepgram_model = 'nova-3'
+        added = await client.post(
+            f'/api/input-collections/{UPLOAD}/notes',
+            params=params,
+            json={'text': 'anneal', 'label': ''},
+        )
+        for transcript in (' spun coat ', ' '):
+            sent = await client.post(
+                f'/api/input-collections/{UPLOAD}/audio',
+                params=params,
+                files={'file': ('rec.webm', b'AUDIO')},
+                data={'transcript': transcript},
+            )
+            assert sent.status_code == HTTPStatus.OK, sent.text
+
+    assert added.status_code == HTTPStatus.OK, added.text
+    assert voice.notes == [('anneal', USER, '')]
+    assert [r.live for r in voice.recordings] == [
+        LiveTranscript(text='spun coat', model='deepgram/nova-3', by=USER),
+        None,  # nothing heard: NOMAD transcribes it
+    ]

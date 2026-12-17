@@ -1460,11 +1460,6 @@ a.btn {
   margin-top: 8px;
 }
 
-.input-revise-hint {
-  font-size: 0.75rem;
-  color: #757575;
-}
-
 /* The edits an update makes: rows inside the card, under a rule. The
    report is one grid, so the cells of its edit rows line up: column,
    old → new, samples, state. Each row is a subgrid of it, so a row
