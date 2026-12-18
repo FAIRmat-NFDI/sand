@@ -7,10 +7,10 @@ from fastapi import APIRouter, Request
 from sand import feedback
 from sand.apis.deps import get_bearer_token
 from sand.apis.shared.http import (
+    collections_service,
     http_error,
     inputs_service,
     user_name,
-    voice_service,
     who_am_i,
 )
 from sand.models.input_collections import FeedbackRequest, FeedbackResponse
@@ -35,18 +35,18 @@ async def send_feedback(
     """Store a "Something's wrong" report in the sheet's upload, with a
     snapshot of what the user saw. With `edit`, the report is about one
     proposed edit; nothing is written to or withheld from the sheet."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     input_service = inputs_service(request)
     token = get_bearer_token(request)
 
     at = datetime.now(timezone.utc)
     try:
-        async with voice.build_client(token) as client:
-            store = SheetStore(voice.writer, client, upload_id)
+        async with collections.build_client(token) as client:
+            store = SheetStore(collections.writer, client, upload_id)
             me = await who_am_i(client)
             name = inputs = status = confirmed = context_error = None
             try:
-                name = await voice.input_collection_name(
+                name = await collections.input_collection_name(
                     client, upload_id, collection_entry_id
                 )
                 inputs = await input_service.collect_inputs(

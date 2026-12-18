@@ -6,7 +6,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from sand.apis.deps import get_bearer_token
-from sand.apis.shared.http import http_error, inputs_service, voice_service
+from sand.apis.shared.http import collections_service, http_error, inputs_service
 from sand.apis.shared.sheet_files import final_sheet
 from sand.rules.job_status import is_of, job_running
 from sand.services.nomad_api import XLSX_CONTENT_TYPE, NomadAPIError
@@ -29,12 +29,12 @@ async def sheet_view(
     the original by their hashes and the job that wrote them was this
     collection's; from the uploaded sheet otherwise, with a warning
     saying why. Reads do not wait for processing: the page polls this."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     token = get_bearer_token(request)
 
     try:
-        async with voice.build_client(token) as client:
-            store = SheetStore(voice.writer, client, upload_id)
+        async with collections.build_client(token) as client:
+            store = SheetStore(collections.writer, client, upload_id)
             original = await store.original(wait=False)
             if original is None:
                 raise HTTPException(
@@ -90,23 +90,23 @@ async def download_original_sheet(
     "(original)" when that is gone or not a file name any more. Both
     were written at the upload: read at once, a running job's writes
     must not hold this up."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     token = get_bearer_token(request)
 
     try:
-        async with voice.build_client(token) as client:
-            store = SheetStore(voice.writer, client, upload_id)
+        async with collections.build_client(token) as client:
+            store = SheetStore(collections.writer, client, upload_id)
             sheet = await store.original(wait=False)
             if sheet is None:
                 raise HTTPException(
                     status_code=404,
                     detail='no sheet was uploaded here',
                 )
-            file_name = await voice.input_collection_description(
+            file_name = await collections.input_collection_description(
                 client, upload_id, collection_entry_id, wait=False
             )
             if not file_name.lower().endswith('.xlsx'):
-                name = await voice.input_collection_name(
+                name = await collections.input_collection_name(
                     client, upload_id, collection_entry_id
                 )
                 file_name = f'{name} (original).xlsx'
@@ -127,17 +127,17 @@ async def download_final_sheet(
     collection_entry_id: str,
 ) -> Response:
     """The sheet as an xlsx download under the sheet's name (`final_sheet`)."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     input_service = inputs_service(request)
     token = get_bearer_token(request)
 
     try:
-        async with voice.build_client(token) as client:
-            store = SheetStore(voice.writer, client, upload_id)
+        async with collections.build_client(token) as client:
+            store = SheetStore(collections.writer, client, upload_id)
             sheet = await final_sheet(
                 client, store, input_service, upload_id, collection_entry_id
             )
-            name = await voice.input_collection_name(
+            name = await collections.input_collection_name(
                 client, upload_id, collection_entry_id
             )
     except NomadAPIError as exc:

@@ -14,9 +14,9 @@ from sand.apis.routers.input_collections import router as input_collections_rout
 from sand.apis.routers.live_transcript import router as live_transcript_router
 from sand.feedback import sand_version
 from sand.keyterms import KEYTERMS
+from sand.services.input_collections import InputCollectionsService
 from sand.services.inputs import InputsService
 from sand.services.sending import SendingService
-from sand.services.voice_eln import VoiceElnService
 
 # TODO: this need to be updated maybe to uplaod access when the api scope is supprted.
 require_login = Depends(get_current_user({}, allow_anonymous=False))
@@ -49,11 +49,11 @@ app = FastAPI(
 # Read config from the entry point (configured in nomad.yaml)
 # Transcription happens inside NOMAD (voice-eln plugin); sand only creates the
 # AudioInput entry and links the user to it.
-app.state.voice_eln = VoiceElnService(
+app.state.collections = InputCollectionsService(
     base_url=sand_api_entry_point.nomad_base_url,
 )
-app.state.inputs = InputsService(app.state.voice_eln)
-app.state.sending = SendingService(app.state.voice_eln)
+app.state.inputs = InputsService(app.state.collections)
+app.state.sending = SendingService(app.state.collections)
 app.state.deepgram_api_key = sand_api_entry_point.deepgram_api_key or os.environ.get(
     'DEEPGRAM_API_KEY', ''
 )
@@ -91,7 +91,7 @@ async def me(request: Request) -> dict:
     login prompt."""
     token = get_bearer_token(request)
     try:
-        async with app.state.voice_eln.build_client(token) as client:
+        async with app.state.collections.build_client(token) as client:
             response = await client.get('/users/me')
     except httpx.HTTPError as exc:
         raise HTTPException(

@@ -12,13 +12,13 @@ from nomad_http_fake import (
     open_client,
 )
 
+from sand.services.input_collections import EXPERIMENT_MAINFILE
 from sand.services.nomad_api import (
     NomadAPIError,
     NomadAuthError,
     entry_ref,
     upload_id_from_ref,
 )
-from sand.services.voice_eln import EXPERIMENT_MAINFILE
 
 
 @pytest.mark.asyncio

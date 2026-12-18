@@ -14,6 +14,11 @@ from http import HTTPStatus
 import httpx
 from nomad.utils import generate_entry_id
 
+from sand.services.input_collections import (
+    EntryHandle,
+    InputCollectionsService,
+    utc_now_iso,
+)
 from sand.services.nomad_api import (
     NomadAPIError,
     check_response,
@@ -22,7 +27,6 @@ from sand.services.nomad_api import (
     entry_ref,
 )
 from sand.services.stop_command import without_stop
-from sand.services.voice_eln import EntryHandle, VoiceElnService, utc_now_iso
 
 WRITTEN_NOTE_M_DEF = 'nomad_voice_eln.schema_packages.schema_package.WrittenNote'
 AUDIO_INPUT_M_DEF = 'nomad_voice_eln.schema_packages.schema_package.AudioInput'
@@ -124,11 +128,11 @@ class CollectedInput:
 
 
 class InputsService:
-    def __init__(self, voice: VoiceElnService) -> None:
+    def __init__(self, collections: InputCollectionsService) -> None:
         # the experiment's upload: its files, and its collection, which
         # links the inputs
-        self._voice = voice
-        self._writer = voice.writer
+        self._collections = collections
+        self._writer = collections.writer
         # Revisions read-modify-write the whole input archive; concurrent
         # ones on the same entry (a label edit and a text save) would drop
         # each other's change. Per-process only: enough for one app worker.
@@ -161,7 +165,7 @@ class InputsService:
         collection_entry_id: str,
     ) -> EntryHandle:
         """Create the WrittenNote entry and reference it from the collection."""
-        collection_mainfile = await self._voice.resolve_collection_mainfile(
+        collection_mainfile = await self._collections.resolve_collection_mainfile(
             client, upload_id, collection_entry_id
         )
         data = {
@@ -202,7 +206,7 @@ class InputsService:
         the transcription writing its result (issue #67).
         """
 
-        mainfile = await self._voice.resolve_collection_mainfile(
+        mainfile = await self._collections.resolve_collection_mainfile(
             client, upload_id, collection_entry_id
         )
         await self._writer.read_archive(client, upload_id, mainfile)
@@ -247,7 +251,7 @@ class InputsService:
         Ordered by the entry's datetime, the time the input was made.
         Entries without one sort last; ties break by entry id.
         """
-        mainfile = await self._voice.resolve_collection_mainfile(
+        mainfile = await self._collections.resolve_collection_mainfile(
             client, upload_id, collection_entry_id
         )
         archive = await self._writer.read_archive(client, upload_id, mainfile)
@@ -344,7 +348,7 @@ class InputsService:
                 )
             _set_text(section, text, source=USER_SOURCE, by=by)
             archive['data'] = section
-            await self._voice.write_and_wait(client, upload_id, mainfile, archive)
+            await self._collections.write_and_wait(client, upload_id, mainfile, archive)
             return kind
 
     async def revise_input_label(
@@ -382,7 +386,7 @@ class InputsService:
             else:
                 section.pop('label', None)
             archive['data'] = section
-            await self._voice.write_and_wait(client, upload_id, mainfile, archive)
+            await self._collections.write_and_wait(client, upload_id, mainfile, archive)
             return kind
 
     async def delete_input(
@@ -415,10 +419,12 @@ class InputsService:
                     step='delete_input',
                 )
 
-            collection_mainfile = await self._voice.resolve_collection_mainfile(
+            collection_mainfile = await self._collections.resolve_collection_mainfile(
                 client, upload_id, collection_entry_id
             )
-            async with self._voice.collection_lock(upload_id, collection_mainfile):
+            async with self._collections.collection_lock(
+                upload_id, collection_mainfile
+            ):
                 collection = await self._writer.read_archive(
                     client, upload_id, collection_mainfile
                 )
@@ -453,7 +459,7 @@ class InputsService:
     ) -> tuple[str, dict]:
         """Mainfile and archive of one input; 404 unless the collection
         references the entry (revisions must stay within the experiment)."""
-        collection_mainfile = await self._voice.resolve_collection_mainfile(
+        collection_mainfile = await self._collections.resolve_collection_mainfile(
             client, upload_id, collection_entry_id
         )
         collection = await self._writer.read_archive(
@@ -486,7 +492,7 @@ class InputsService:
         mainfile: str,
     ) -> None:
         """Reference a new entry from the experiment's InputCollection."""
-        async with self._voice.collection_lock(upload_id, mainfile):
+        async with self._collections.collection_lock(upload_id, mainfile):
             archive = await self._writer.read_archive(client, upload_id, mainfile)
             data = archive.get('data')
             if not isinstance(data, dict):

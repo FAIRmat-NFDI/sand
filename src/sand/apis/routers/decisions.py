@@ -8,10 +8,10 @@ from fastapi import APIRouter, HTTPException, Request
 from sand import feedback
 from sand.apis.deps import get_bearer_token
 from sand.apis.shared.http import (
+    collections_service,
     http_error,
     inputs_service,
     user_name,
-    voice_service,
     who_am_i,
 )
 from sand.apis.shared.job_guard import not_while_running, upload_lock
@@ -119,15 +119,15 @@ async def confirm_edits(
     checkpoint that locks the inputs; the next job run writes them into
     the sheet (its answers are cached, so the run costs no model calls).
     An already confirmed key keeps its first record."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     input_service = inputs_service(request)
     token = get_bearer_token(request)
 
     if not body.keys:
         raise HTTPException(status_code=400, detail='no keys to confirm')
     try:
-        async with upload_lock(upload_id), voice.build_client(token) as client:
-            store = SheetStore(voice.writer, client, upload_id)
+        async with upload_lock(upload_id), collections.build_client(token) as client:
+            store = SheetStore(collections.writer, client, upload_id)
             status, by_key = await _decidable(
                 client,
                 store,
@@ -228,7 +228,7 @@ async def decide_round(
     the same round: an untick whose edit changes when read again no
     longer applies, and the next round drops it (as every rejection that
     matches no edit of the last run). None behind the last Confirm all."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     token = get_bearer_token(request)
 
     keys = [u.key for u in body.reject]
@@ -240,8 +240,8 @@ async def decide_round(
             status_code=400, detail=f'unticked and ticked again: {", ".join(both)}'
         )
     try:
-        async with upload_lock(upload_id), voice.build_client(token) as client:
-            store = SheetStore(voice.writer, client, upload_id)
+        async with upload_lock(upload_id), collections.build_client(token) as client:
+            store = SheetStore(collections.writer, client, upload_id)
             await _idle(store)
             locked = await stored_checkpoint(store, strict=True)
             rejected = await stored_rejections(store, strict=True)
@@ -305,12 +305,12 @@ async def reset_decisions(
     emptied, not deleted, until a log keeps them (#201). The original,
     the cache, the status, the final sheet and its changelog stay: the
     job after the reset rewrites the last three."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     token = get_bearer_token(request)
 
     try:
-        async with upload_lock(upload_id), voice.build_client(token) as client:
-            store = SheetStore(voice.writer, client, upload_id)
+        async with upload_lock(upload_id), collections.build_client(token) as client:
+            store = SheetStore(collections.writer, client, upload_id)
             await _idle(store)
             # damaged files are refused, not wiped: they need a look. All
             # are read before any is changed: one damaged changes nothing

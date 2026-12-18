@@ -4,11 +4,11 @@ from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFil
 
 from sand.apis.deps import get_bearer_token
 from sand.apis.shared.http import (
+    collections_service,
     entry_response,
     http_error,
     inputs_service,
     read_upload,
-    voice_service,
     who_am_i,
 )
 from sand.apis.shared.job_guard import upload_lock
@@ -69,7 +69,7 @@ async def add_audio(  # noqa: PLR0913
     pre-transcribed and whisper is skipped. Absent -> the live text was
     display-only and whisper transcribes the audio (issue #47).
     """
-    voice = voice_service(request)
+    collections = collections_service(request)
     input_service = inputs_service(request)
     token = get_bearer_token(request)
 
@@ -84,7 +84,7 @@ async def add_audio(  # noqa: PLR0913
     audio = await read_upload(file)
 
     try:
-        async with voice.build_client(token) as client:
+        async with collections.build_client(token) as client:
             live = None
             heard = without_stop((transcript or '').strip())
             if heard:
@@ -103,7 +103,7 @@ async def add_audio(  # noqa: PLR0913
         raise http_error(exc) from exc
 
     return InputCollectionResponse(
-        **entry_response(voice, result.upload_id, result.entry_id)
+        **entry_response(collections, result.upload_id, result.entry_id)
     )
 
 
@@ -121,7 +121,7 @@ async def add_note(
     collection_entry_id names the target collection exactly (an upload
     can hold more than one).
     """
-    voice = voice_service(request)
+    collections = collections_service(request)
     input_service = inputs_service(request)
     token = get_bearer_token(request)
 
@@ -129,7 +129,7 @@ async def add_note(
         raise HTTPException(status_code=400, detail='Note text is empty')
 
     try:
-        async with voice.build_client(token) as client:
+        async with collections.build_client(token) as client:
             result = await input_service.add_written_note(
                 client,
                 upload_id,
@@ -142,7 +142,7 @@ async def add_note(
         raise http_error(exc) from exc
 
     return InputCollectionResponse(
-        **entry_response(voice, result.upload_id, result.entry_id)
+        **entry_response(collections, result.upload_id, result.entry_id)
     )
 
 
@@ -153,13 +153,13 @@ async def list_inputs(
     collection_entry_id: str,
 ) -> InputListResponse:
     """All of the experiment's inputs, in order."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     input_service = inputs_service(request)
     token = get_bearer_token(request)
 
     try:
-        async with voice.build_client(token) as client:
-            store = SheetStore(voice.writer, client, upload_id)
+        async with collections.build_client(token) as client:
+            store = SheetStore(collections.writer, client, upload_id)
             inputs = await input_service.collect_inputs(
                 client, upload_id, collection_entry_id=collection_entry_id
             )
@@ -185,7 +185,7 @@ async def list_inputs(
         inputs=[
             InputItemModel(
                 entry_id=item.entry_id,
-                entry_url=voice.entry_url(upload_id, item.entry_id),
+                entry_url=collections.entry_url(upload_id, item.entry_id),
                 kind=item.kind,
                 label=item.label,
                 datetime=item.datetime,
@@ -215,7 +215,7 @@ async def revise_input(
     """Save the user's text of one input. Not an empty one, and not while
     a recording is transcribed: the machine's text would replace it. Only
     entries referenced by the collection are revisable."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     input_service = inputs_service(request)
     token = get_bearer_token(request)
     text = body.text.strip()
@@ -225,8 +225,8 @@ async def revise_input(
         )
 
     try:
-        async with upload_lock(upload_id), voice.build_client(token) as client:
-            store = SheetStore(voice.writer, client, upload_id)
+        async with upload_lock(upload_id), collections.build_client(token) as client:
+            store = SheetStore(collections.writer, client, upload_id)
             await _unlocked(store, entry_id)
             item = await _input_of(
                 client, input_service, upload_id, collection_entry_id, entry_id
@@ -268,12 +268,12 @@ async def revise_input_label(
     collection_entry_id: str,
 ) -> ReviseInputResponse:
     """Set the free-text label of one input; empty clears it."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     input_service = inputs_service(request)
     token = get_bearer_token(request)
 
     try:
-        async with voice.build_client(token) as client:
+        async with collections.build_client(token) as client:
             kind = await input_service.revise_input_label(
                 client,
                 upload_id,
@@ -296,13 +296,13 @@ async def delete_input(
 ) -> Response:
     """Delete one input: its entry, a recording's audio, and the
     collection's reference to it."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     input_service = inputs_service(request)
     token = get_bearer_token(request)
 
     try:
-        async with upload_lock(upload_id), voice.build_client(token) as client:
-            store = SheetStore(voice.writer, client, upload_id)
+        async with upload_lock(upload_id), collections.build_client(token) as client:
+            store = SheetStore(collections.writer, client, upload_id)
             await _unlocked(store, entry_id)
             item = await _input_of(
                 client, input_service, upload_id, collection_entry_id, entry_id

@@ -6,7 +6,7 @@ import json
 from http import HTTPStatus
 
 import pytest
-from nomad_fakes import COLLECTION, UPLOAD, FakeVoice, api, note
+from nomad_fakes import COLLECTION, UPLOAD, FakeServices, api, note
 from test_confirm_all import TEXTS, put_confirmed, put_status, report
 
 from sand.sheet_edit.session import (
@@ -21,18 +21,18 @@ PARAMS = {'collection_entry_id': COLLECTION}
 
 
 @pytest.fixture
-def voice() -> FakeVoice:
-    voice = FakeVoice()
-    voice.inputs = [note(e, t) for e, t in TEXTS.items()]
+def services() -> FakeServices:
+    services = FakeServices()
+    services.inputs = [note(e, t) for e, t in TEXTS.items()]
     # input 3 is skipped: nothing ready to confirm
     put_status(
-        voice, report(1, 'n1', 'a1', 'a2'), report(2, 'n2', 'b1'), report(3, 'n3')
+        services, report(1, 'n1', 'a1', 'a2'), report(2, 'n2', 'b1'), report(3, 'n3')
     )
-    return voice
+    return services
 
 
-async def round_(voice, reject=(), restore=()):
-    async with api(voice) as client:
+async def round_(services, reject=(), restore=()):
+    async with api(services) as client:
         return await client.post(
             f'/api/input-collections/{UPLOAD}/edits/round',
             params=PARAMS,
@@ -40,8 +40,8 @@ async def round_(voice, reject=(), restore=()):
         )
 
 
-async def confirm_all(voice, keys):
-    async with api(voice) as client:
+async def confirm_all(services, keys):
+    async with api(services) as client:
         return await client.post(
             f'/api/input-collections/{UPLOAD}/edits/confirm',
             params=PARAMS,
@@ -49,12 +49,12 @@ async def confirm_all(voice, keys):
         )
 
 
-def rejections(voice) -> dict:
-    return json.loads(voice.writer.files.get(REJECTIONS_FILE, b'{}'))
+def rejections(services) -> dict:
+    return json.loads(services.writer.files.get(REJECTIONS_FILE, b'{}'))
 
 
-def put_rejected(voice, **keys):
-    voice.writer.files[REJECTIONS_FILE] = json.dumps(
+def put_rejected(services, **keys):
+    services.writer.files[REJECTIONS_FILE] = json.dumps(
         {
             key: {
                 'by': 'user',
@@ -69,42 +69,42 @@ def put_rejected(voice, **keys):
     ).encode()
 
 
-async def test_a_round_unticks_edits_of_any_input_in_one_write(voice):
+async def test_a_round_unticks_edits_of_any_input_in_one_write(services):
     response = await round_(
-        voice,
+        services,
         reject=[{'key': 'b1', 'reason': 'value', 'meant': '3000'}, {'key': 'a2'}],
     )
 
     assert response.status_code == HTTPStatus.OK, response.text
     assert response.json()['rejected'] == ['a2', 'b1']
-    stored = rejections(voice)
+    stored = rejections(services)
     assert (stored['b1']['input'], stored['b1']['meant']) == ('n2', '3000')
     assert stored['a2']['reason'] is None
 
 
-async def test_a_round_ticks_a_rejected_edit_again(voice):
-    put_rejected(voice, a2='n1')
+async def test_a_round_ticks_a_rejected_edit_again(services):
+    put_rejected(services, a2='n1')
 
-    response = await round_(voice, restore=['a2'])
+    response = await round_(services, restore=['a2'])
 
     assert response.status_code == HTTPStatus.OK, response.text
-    assert rejections(voice) == {}
+    assert rejections(services) == {}
 
 
-async def test_a_rejection_matching_no_edit_can_be_ticked_again(voice):
+async def test_a_rejection_matching_no_edit_can_be_ticked_again(services):
     # its edit changed with the sheet: "untick no longer applies"
-    put_rejected(voice, gone='n1', a2='n1')
+    put_rejected(services, gone='n1', a2='n1')
 
-    response = await round_(voice, restore=['gone'])
+    response = await round_(services, restore=['gone'])
 
     assert response.status_code == HTTPStatus.OK, response.text
-    assert list(rejections(voice)) == ['a2']
+    assert list(rejections(services)) == ['a2']
 
 
-async def test_a_round_drops_rejections_that_match_no_edit(voice):
-    put_rejected(voice, gone='n1')
+async def test_a_round_drops_rejections_that_match_no_edit(services):
+    put_rejected(services, gone='n1')
 
-    response = await round_(voice, reject=[{'key': 'a1'}])
+    response = await round_(services, reject=[{'key': 'a1'}])
 
     assert response.json()['rejected'] == ['a1']
 
@@ -118,67 +118,67 @@ async def test_a_round_drops_rejections_that_match_no_edit(voice):
         ([{'key': 'zz'}], [], HTTPStatus.UNPROCESSABLE_ENTITY),  # not an edit
     ],
 )
-async def test_a_round_that_makes_no_sense_is_refused(voice, reject, restore, code):
-    response = await round_(voice, reject=reject, restore=restore)
+async def test_a_round_that_makes_no_sense_is_refused(services, reject, restore, code):
+    response = await round_(services, reject=reject, restore=restore)
 
     assert response.status_code == code
-    assert REJECTIONS_FILE not in voice.writer.files
+    assert REJECTIONS_FILE not in services.writer.files
 
 
-async def test_a_round_waits_for_a_running_job(voice):
-    put_status(voice, report(1, 'n1', 'a1'), phase='interpreting')
+async def test_a_round_waits_for_a_running_job(services):
+    put_status(services, report(1, 'n1', 'a1'), phase='interpreting')
 
-    response = await round_(voice, restore=['a1'])
-
-    assert response.status_code == HTTPStatus.CONFLICT
-
-
-async def test_a_round_cannot_untick_a_confirmed_edit(voice):
-    put_confirmed(voice, a1='n1')
-
-    response = await round_(voice, reject=[{'key': 'a1'}])
+    response = await round_(services, restore=['a1'])
 
     assert response.status_code == HTTPStatus.CONFLICT
 
 
-async def test_a_round_goes_with_the_notes_changed_in_it(voice):
+async def test_a_round_cannot_untick_a_confirmed_edit(services):
+    put_confirmed(services, a1='n1')
+
+    response = await round_(services, reject=[{'key': 'a1'}])
+
+    assert response.status_code == HTTPStatus.CONFLICT
+
+
+async def test_a_round_goes_with_the_notes_changed_in_it(services):
     """Edit note 1 and untick note 2's edit, one round: the untick is on
     the last run's edit; read again, it may no longer apply."""
-    voice.inputs[0] = note('n1', 'time 1 is 1200')
+    services.inputs[0] = note('n1', 'time 1 is 1200')
 
-    response = await round_(voice, reject=[{'key': 'b1'}])
+    response = await round_(services, reject=[{'key': 'b1'}])
 
     assert response.status_code == HTTPStatus.OK, response.text
-    assert list(rejections(voice)) == ['b1']
+    assert list(rejections(services)) == ['b1']
 
 
-async def test_rounds_follow_each_other_before_a_reread(voice):
-    assert (await round_(voice, reject=[{'key': 'a2'}])).status_code == HTTPStatus.OK
+async def test_rounds_follow_each_other_before_a_reread(services):
+    assert (await round_(services, reject=[{'key': 'a2'}])).status_code == HTTPStatus.OK
 
-    response = await round_(voice, reject=[{'key': 'b1'}])
+    response = await round_(services, reject=[{'key': 'b1'}])
 
     assert response.status_code == HTTPStatus.OK
     assert response.json()['rejected'] == ['a2', 'b1']
 
 
-async def test_confirm_all_locks_every_input_it_covered(voice):
-    response = await confirm_all(voice, ['a1', 'a2', 'b1'])
+async def test_confirm_all_locks_every_input_it_covered(services):
+    response = await confirm_all(services, ['a1', 'a2', 'b1'])
 
     assert response.status_code == HTTPStatus.OK, response.text
     # the skipped input 3 too, and with the confirmations in one request
-    checkpoint = json.loads(voice.writer.files[CHECKPOINT_FILE])
+    checkpoint = json.loads(services.writer.files[CHECKPOINT_FILE])
     assert checkpoint['inputs'] == ['n1', 'n2', 'n3']
-    assert CONFIRMATIONS_FILE in voice.writer.files
+    assert CONFIRMATIONS_FILE in services.writer.files
 
 
-async def locked_voice(voice) -> FakeVoice:
-    voice.writer.files[CHECKPOINT_FILE] = json.dumps({'inputs': ['n1']}).encode()
-    return voice
+async def locked(services) -> FakeServices:
+    services.writer.files[CHECKPOINT_FILE] = json.dumps({'inputs': ['n1']}).encode()
+    return services
 
 
-async def test_a_locked_input_cannot_be_revised_or_deleted(voice):
-    await locked_voice(voice)
-    async with api(voice) as client:
+async def test_a_locked_input_cannot_be_revised_or_deleted(services):
+    await locked(services)
+    async with api(services) as client:
         revised = await client.post(
             f'/api/input-collections/{UPLOAD}/inputs/n1/text',
             params=PARAMS,
@@ -197,13 +197,13 @@ async def test_a_locked_input_cannot_be_revised_or_deleted(voice):
     assert revised.json()['detail'] == (
         'confirmed with Confirm all; Reset all to change it'
     )
-    assert voice.removed == []
+    assert services.removed == []
     assert other.status_code == HTTPStatus.OK
 
 
-async def test_the_inputs_list_says_which_are_locked(voice):
-    await locked_voice(voice)
-    async with api(voice) as client:
+async def test_the_inputs_list_says_which_are_locked(services):
+    await locked(services)
+    async with api(services) as client:
         response = await client.get(
             f'/api/input-collections/{UPLOAD}/inputs', params=PARAMS
         )
@@ -211,56 +211,56 @@ async def test_the_inputs_list_says_which_are_locked(voice):
     assert [i['locked'] for i in response.json()['inputs']] == [True, False, False]
 
 
-async def test_a_round_cannot_decide_a_locked_input(voice):
-    await locked_voice(voice)
+async def test_a_round_cannot_decide_a_locked_input(services):
+    await locked(services)
 
-    response = await round_(voice, reject=[{'key': 'a2'}])
+    response = await round_(services, reject=[{'key': 'a2'}])
 
     assert response.status_code == HTTPStatus.CONFLICT
 
 
-async def test_reset_all_unlocks(voice):
-    await locked_voice(voice)
-    async with api(voice) as client:
+async def test_reset_all_unlocks(services):
+    await locked(services)
+    async with api(services) as client:
         response = await client.post(
             f'/api/input-collections/{UPLOAD}/edits/reset', params=PARAMS
         )
 
     assert response.status_code == HTTPStatus.NO_CONTENT
-    assert CHECKPOINT_FILE not in voice.writer.files
+    assert CHECKPOINT_FILE not in services.writer.files
 
 
 @pytest.mark.parametrize('writes', [0, 1])
-async def test_a_reset_that_fails_on_the_way_keeps_the_inputs_locked(voice, writes):
-    await locked_voice(voice)
-    put_rejected(voice, a2='n1')
-    put_confirmed(voice, b1='n2')
-    voice.writer.writes_allowed = writes  # the rejections, then the confirmations
-    async with api(voice) as client:
+async def test_a_reset_that_fails_on_the_way_keeps_the_inputs_locked(services, writes):
+    await locked(services)
+    put_rejected(services, a2='n1')
+    put_confirmed(services, b1='n2')
+    services.writer.writes_allowed = writes  # the rejections, then the confirmations
+    async with api(services) as client:
         response = await client.post(
             f'/api/input-collections/{UPLOAD}/edits/reset', params=PARAMS
         )
 
     assert response.status_code == HTTPStatus.BAD_GATEWAY
-    assert CHECKPOINT_FILE in voice.writer.files
+    assert CHECKPOINT_FILE in services.writer.files
 
 
-async def test_confirm_all_fails_when_nomad_stored_nothing(voice, monkeypatch):
+async def test_confirm_all_fails_when_nomad_stored_nothing(services, monkeypatch):
     async def lost(client, upload_id, files, directory=''):
         pass  # acknowledged, not stored
 
-    monkeypatch.setattr(voice.writer, 'upload_raw_files', lost)
+    monkeypatch.setattr(services.writer, 'upload_raw_files', lost)
 
-    response = await confirm_all(voice, ['a1', 'a2', 'b1'])
+    response = await confirm_all(services, ['a1', 'a2', 'b1'])
 
     assert response.status_code == HTTPStatus.BAD_GATEWAY
     assert 'did not store' in response.json()['detail']
 
 
-async def test_a_key_ticked_again_twice_is_one_restore(voice):
-    put_rejected(voice, a2='n1')
+async def test_a_key_ticked_again_twice_is_one_restore(services):
+    put_rejected(services, a2='n1')
 
-    response = await round_(voice, restore=['a2', 'a2'])
+    response = await round_(services, restore=['a2', 'a2'])
 
     assert response.status_code == HTTPStatus.OK, response.text
-    assert rejections(voice) == {}
+    assert rejections(services) == {}

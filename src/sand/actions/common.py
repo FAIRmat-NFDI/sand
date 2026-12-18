@@ -20,19 +20,19 @@ def error_message(exc: BaseException) -> str:
 TOKEN_EXPIRES_S = 15 * 60
 
 
-def voice_service():
+def collections_service():
     from nomad.config import config
 
-    from sand.services.voice_eln import VoiceElnService
+    from sand.services.input_collections import InputCollectionsService
 
     entry_point = config.get_plugin_entry_point('sand.apis:sand_api')
-    return VoiceElnService(base_url=entry_point.nomad_base_url)
+    return InputCollectionsService(base_url=entry_point.nomad_base_url)
 
 
 def inputs_service():
     from sand.services.inputs import InputsService
 
-    return InputsService(voice_service())
+    return InputsService(collections_service())
 
 
 def user_token(user_id: str) -> str:

@@ -7,7 +7,7 @@ from email import message_from_bytes
 import httpx
 from nomad.utils import generate_entry_id
 
-from sand.services.voice_eln import EXPERIMENT_MAINFILE, VoiceElnService
+from sand.services.input_collections import EXPERIMENT_MAINFILE, InputCollectionsService
 
 BASE_URL = 'http://localhost:8000/nomad-oasis/api/v1'
 UPLOAD_ID = 'up-123'
@@ -15,9 +15,9 @@ USER_ID = 'user-1'
 SAND_COLLECTION_ID = generate_entry_id(UPLOAD_ID, EXPERIMENT_MAINFILE)
 
 
-def new_service() -> VoiceElnService:
+def new_service() -> InputCollectionsService:
     # retry_interval_s=0: no sleeps in tests
-    return VoiceElnService(BASE_URL, retry_interval_s=0, write_timeout_s=5)
+    return InputCollectionsService(BASE_URL, retry_interval_s=0, write_timeout_s=5)
 
 
 def open_client(handler) -> httpx.AsyncClient:

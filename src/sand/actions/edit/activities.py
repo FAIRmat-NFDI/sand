@@ -53,13 +53,13 @@ from sand.sheet_store import NotStored, SheetStore
 async def collect_edit_inputs(data: EditInput) -> dict:
     """The collection's inputs in order, the confirmations so far and the
     model to ask. Input problems are the user's to fix: non-retryable."""
-    voice = common.voice_service()
+    collections = common.collections_service()
     input_service = common.inputs_service()
-    async with voice.build_client(common.user_token(data.user_id)) as client:
+    async with collections.build_client(common.user_token(data.user_id)) as client:
         inputs = await input_service.collect_inputs(
             client, data.upload_id, collection_entry_id=data.collection_entry_id
         )
-        store = SheetStore(voice.writer, client, data.upload_id)
+        store = SheetStore(collections.writer, client, data.upload_id)
         if await store.original() is None:
             raise ApplicationError(
                 'no sheet was uploaded for editing in this collection',
@@ -209,9 +209,9 @@ async def _write_input(files: '_Files', data: ApplyInput, report: Report) -> Non
             files.cache.of_job(data.job_id), data.llm_model_name, CACHE_VERSION
         )
     status = with_report(data.status, report, datetime.now(timezone.utc))
-    voice = common.voice_service()
-    async with voice.build_client(common.user_token(data.user_id)) as client:
-        store = SheetStore(voice.writer, client, data.upload_id)
+    collections = common.collections_service()
+    async with collections.build_client(common.user_token(data.user_id)) as client:
+        store = SheetStore(collections.writer, client, data.upload_id)
         try:
             # read back; a raise retries with the same answers
             await store.write(
@@ -270,9 +270,9 @@ async def _store(
         'written': written_now(log, build(final)),
     }
     status = completed(job, done, datetime.now(timezone.utc))
-    voice = common.voice_service()
-    async with voice.build_client(common.user_token(data.user_id)) as client:
-        store = SheetStore(voice.writer, client, data.upload_id)
+    collections = common.collections_service()
+    async with collections.build_client(common.user_token(data.user_id)) as client:
+        store = SheetStore(collections.writer, client, data.upload_id)
         # a retry after "completed" landed: a newer job may own the sheet
         # and the status now, and must not be overwritten
         if not still_ours(await store.status(), job):
@@ -322,9 +322,9 @@ async def _check_stored(
 
 @activity.defn
 async def write_edit_status(data: WriteStatusInput) -> None:
-    voice = common.voice_service()
-    async with voice.build_client(common.user_token(data.user_id)) as client:
-        store = SheetStore(voice.writer, client, data.upload_id)
+    collections = common.collections_service()
+    async with collections.build_client(common.user_token(data.user_id)) as client:
+        store = SheetStore(collections.writer, client, data.upload_id)
         if data.status.get('phase') == 'failed' and not still_ours(
             await store.status(), data.status
         ):
@@ -353,11 +353,11 @@ async def _drop_leftover_caches(data: EditInput, job_id: str | None = None) -> N
     file goes only once the workflows of its answers have ended.
     Best-effort: a file left behind costs nothing but space. `job_id`:
     the running job's (its workflow id) when not given."""
-    voice = common.voice_service()
+    collections = common.collections_service()
     try:
         own = job_id or activity.info().workflow_id
-        async with voice.build_client(common.user_token(data.user_id)) as client:
-            store = SheetStore(voice.writer, client, data.upload_id)
+        async with collections.build_client(common.user_token(data.user_id)) as client:
+            store = SheetStore(collections.writer, client, data.upload_id)
             for path in await store.other_job_caches(own):
                 cached = await store.cache_at(path)
                 jobs = {
@@ -393,9 +393,9 @@ async def _read_files(data: JobInput) -> _Files:
     what earlier jobs published."""
     from sand.sheet_edit.resolve import CACHE_VERSION
 
-    voice = common.voice_service()
-    async with voice.build_client(common.user_token(data.user_id)) as client:
-        store = SheetStore(voice.writer, client, data.upload_id)
+    collections = common.collections_service()
+    async with collections.build_client(common.user_token(data.user_id)) as client:
+        store = SheetStore(collections.writer, client, data.upload_id)
         original = await store.original()
         shared = await store.shared_cache()
         own = await store.job_cache(data.job_id)
