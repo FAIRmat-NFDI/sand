@@ -5,7 +5,7 @@ from http import HTTPStatus
 import pytest
 from nomad_fakes import FakeVoice, api, nomad_down
 
-from sand.services.voice_eln import BatchSummary
+from sand.services.sending import BatchSummary
 
 pytestmark = pytest.mark.asyncio
 

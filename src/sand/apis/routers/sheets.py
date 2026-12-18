@@ -12,6 +12,7 @@ from sand.apis.shared.http import (
     http_error,
     nomad_detail,
     read_upload,
+    sending_service,
     voice_service,
 )
 from sand.apis.shared.sheet_files import JSON_TYPE, json_bytes
@@ -34,13 +35,14 @@ router = APIRouter()
 
 @router.get('/batches', response_model=BatchListResponse)
 async def list_batches(request: Request) -> BatchListResponse:
-    """The user's batch sheets in NOMAD (`VoiceElnService.list_batches`)."""
+    """The user's batch sheets in NOMAD (`SendingService.list_batches`)."""
     voice = voice_service(request)
+    sending = sending_service(request)
     token = get_bearer_token(request)
 
     try:
         async with voice.build_client(token) as client:
-            batches = await voice.list_batches(client)
+            batches = await sending.list_batches(client)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 

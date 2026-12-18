@@ -1,0 +1,474 @@
+"""Sending the sheet to an upload of its own, and what NOMAD has there."""
+
+import json
+from http import HTTPStatus
+
+import httpx
+import pytest
+from nomad.utils import generate_entry_id
+from nomad_http_fake import (
+    SAND_COLLECTION_ID,
+    UPLOAD_ID,
+    FakeNomad,
+    fake_with_collection,
+    new_service,
+    open_client,
+)
+
+from sand.services.nomad_api import NomadAPIError, entry_ref
+from sand.services.sending import SENDING_FILE, SendingService
+from sand.services.voice_eln import EXPERIMENT_MAINFILE, EntryHandle
+
+
+def sending() -> SendingService:
+    return SendingService(new_service())
+
+
+DATA_UPLOAD_ID = 'up-data'
+LEFT_UPLOAD_ID = 'up-left'  # of an earlier send that did not finish
+SHEET_NAME = 'KIT_Synth_20250101_B1_0.xlsx'
+
+
+class _FakeNomadWithData:
+    """`FakeNomad` for the sheet's own upload, plus the data upload a
+    send creates."""
+
+    def __init__(
+        self,
+        fake: FakeNomad,
+        put_fails: bool | str = False,  # 'no answer': a transport error
+        link: str = 'works',
+        delete_fails: bool = False,
+    ):
+        self.fake = fake
+        self.put_fails = put_fails
+        # 'works'; 'fails': the collection's write is refused; 'lands':
+        # written, but NOMAD answers an error all the same; 'unknown':
+        # refused, and the collection can't be read after
+        self.link = link
+        self.link_failed = False
+        self.delete_fails = delete_fails
+        self.created_name: str | None = None
+        self.data_files: dict[str, bytes] = {}
+        self.data_params: dict[str, str] = {}
+        self.deleted: list[str] = []
+        self.gone: set[str] = set()  # data uploads deleted in NOMAD
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == 'POST' and path.endswith('/uploads'):
+            self.created_name = request.url.params.get('upload_name')
+            return httpx.Response(200, json={'upload_id': DATA_UPLOAD_ID})
+        for data_upload_id in (DATA_UPLOAD_ID, LEFT_UPLOAD_ID):
+            if f'/uploads/{data_upload_id}' in path:
+                return self._data_upload(request, data_upload_id)
+        return self._work_upload(request)
+
+    def _work_upload(self, request: httpx.Request) -> httpx.Response:
+        if self.link_failed and self.link == 'unknown' and '/raw/' in request.url.path:
+            return httpx.Response(502, json={'detail': 'gateway timeout'})
+        links = request.url.params.get('file_name') == EXPERIMENT_MAINFILE
+        if request.method == 'PUT' and links and self.link != 'works':
+            if self.link == 'lands':
+                self.fake(request)
+            self.link_failed = True
+            return httpx.Response(502, json={'detail': 'gateway timeout'})
+        return self.fake(request)
+
+    def _data_upload(self, request: httpx.Request, upload_id: str) -> httpx.Response:
+        if upload_id in self.gone:
+            return httpx.Response(404, json={'detail': 'upload not found'})
+        if request.method == 'DELETE':
+            if self.delete_fails:
+                return httpx.Response(400, json={'detail': 'still processing'})
+            self.deleted.append(upload_id)
+            return httpx.Response(200, json={})
+        if request.method == 'PUT':
+            if self.put_fails == 'no answer':
+                raise httpx.ReadTimeout('no answer', request=request)
+            if self.put_fails:
+                return httpx.Response(500, json={'detail': 'disk full'})
+            self.data_params = dict(request.url.params)
+            self.data_files[request.url.params['file_name']] = request.content
+            return httpx.Response(200, json={})
+        return httpx.Response(
+            200, json={'data': {'process_running': False, 'published': False}}
+        )
+
+
+@pytest.mark.asyncio
+async def test_send_puts_the_sheet_into_a_new_upload_and_links_it():
+    fake = _FakeNomadWithData(fake_with_collection('batch 7'))
+
+    async with open_client(fake) as client:
+        sent = await sending().send_sheet(
+            client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+        )
+
+    assert fake.created_name == 'KIT_Synth_20250101_B1_0'
+    assert fake.data_files == {SHEET_NAME: b'XLSX'}
+    # at the upload's top, processed: the parser is to read it
+    assert 'trigger_processing' not in fake.data_params
+    assert (sent.upload_id, sent.entry_id) == (
+        DATA_UPLOAD_ID,
+        generate_entry_id(DATA_UPLOAD_ID, SHEET_NAME),
+    )
+    data = fake.fake.archive(EXPERIMENT_MAINFILE)['data']
+    assert data['derived_entries'] == [entry_ref(DATA_UPLOAD_ID, sent.entry_id)]
+    assert data['name'] == 'batch 7'  # the rest left as it was
+
+
+@pytest.mark.asyncio
+async def test_a_failed_send_takes_the_new_upload_back():
+    fake = _FakeNomadWithData(fake_with_collection('batch 7'), put_fails=True)
+
+    async with open_client(fake) as client:
+        with pytest.raises(NomadAPIError):
+            await sending().send_sheet(
+                client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+            )
+
+    assert fake.deleted == [DATA_UPLOAD_ID]
+    assert 'derived_entries' not in fake.fake.archive(EXPERIMENT_MAINFILE)['data']
+
+
+@pytest.mark.asyncio
+async def test_where_a_sheet_was_sent():
+    fake = _FakeNomadWithData(fake_with_collection('batch 7'))
+
+    async with open_client(fake) as client:
+        sent_by = sending()
+        assert await sent_by.sent_sheet(client, UPLOAD_ID, SAND_COLLECTION_ID) is None
+        await sent_by.send_sheet(
+            client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+        )
+        sent = await sent_by.sent_sheet(client, UPLOAD_ID, SAND_COLLECTION_ID)
+
+    assert (sent.upload_id, sent.entry_id) == (
+        DATA_UPLOAD_ID,
+        generate_entry_id(DATA_UPLOAD_ID, SHEET_NAME),
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_failed_link_takes_the_new_upload_back():
+    # left there, a second send would put the same samples into NOMAD twice
+    fake = _FakeNomadWithData(fake_with_collection('batch 7'), link='fails')
+
+    async with open_client(fake) as client:
+        with pytest.raises(NomadAPIError) as info:
+            await sending().send_sheet(
+                client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+            )
+
+    assert fake.deleted == [DATA_UPLOAD_ID]
+    assert 'nothing was sent' in info.value.detail
+
+
+@pytest.mark.asyncio
+async def test_a_link_that_landed_despite_an_error_is_sent():
+    fake = _FakeNomadWithData(fake_with_collection('batch 7'), link='lands')
+
+    async with open_client(fake) as client:
+        sent = await sending().send_sheet(
+            client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+        )
+
+    assert sent.upload_id == DATA_UPLOAD_ID
+    assert fake.deleted == []
+
+
+@pytest.mark.asyncio
+async def test_an_upload_that_may_be_linked_stays():
+    # deleting it would leave this sheet linking to nothing
+    fake = _FakeNomadWithData(fake_with_collection('batch 7'), link='unknown')
+
+    async with open_client(fake) as client:
+        with pytest.raises(NomadAPIError) as info:
+            await sending().send_sheet(
+                client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+            )
+
+    assert fake.deleted == []
+    assert f'in upload {DATA_UPLOAD_ID}, maybe not linked' in info.value.detail
+
+
+@pytest.mark.asyncio
+async def test_an_upload_that_cannot_be_taken_back_is_named():
+    fake = _FakeNomadWithData(
+        fake_with_collection('batch 7'), put_fails=True, delete_fails=True
+    )
+
+    async with open_client(fake) as client:
+        with pytest.raises(NomadAPIError) as info:
+            await sending().send_sheet(
+                client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+            )
+
+    assert f'upload {DATA_UPLOAD_ID} may hold the sheet' in info.value.detail
+
+
+@pytest.mark.asyncio
+async def test_the_nomad_ids_nomad_has_already():
+    queries = []
+
+    def handler(request):
+        queries.append(json.loads(request.content))
+        # a sample of another upload, and an entry with other lab ids
+        lab_ids = ['KIT_S_0_2', 'KIT_']
+        return httpx.Response(
+            200, json={'data': [{'results': {'eln': {'lab_ids': lab_ids}}}]}
+        )
+
+    async with open_client(handler) as client:
+        used = await sending().lab_ids_in_use(client, ['KIT_S_0_1', 'KIT_S_0_2'])
+
+    assert used == ['KIT_S_0_2']
+    # as the parsers look samples up: others' published ones too
+    assert queries[0]['owner'] == 'all'
+    assert queries[0]['query'] == {
+        'results.eln.lab_ids:any': ['KIT_S_0_1', 'KIT_S_0_2']
+    }
+
+
+@pytest.mark.asyncio
+async def test_the_nomad_ids_are_looked_up_page_by_page():
+    pages = {
+        None: (
+            {
+                'data': [{'results': {'eln': {'lab_ids': ['KIT_S_0_1']}}}],
+                'pagination': {'next_page_after_value': 'p2'},
+            }
+        ),
+        'p2': {
+            'data': [{'results': {'eln': {'lab_ids': ['KIT_S_0_3']}}}],
+            'pagination': {},
+        },
+    }
+
+    def handler(request):
+        after = json.loads(request.content)['pagination'].get('page_after_value')
+        return httpx.Response(200, json=pages[after])
+
+    async with open_client(handler) as client:
+        used = await sending().lab_ids_in_use(
+            client, ['KIT_S_0_1', 'KIT_S_0_2', 'KIT_S_0_3']
+        )
+
+    assert used == ['KIT_S_0_1', 'KIT_S_0_3']
+
+
+@pytest.mark.asyncio
+async def test_a_sheet_sent_again_replaces_the_one_there():
+    fake = _FakeNomadWithData(fake_with_collection('batch 7'))
+    sent = EntryHandle(DATA_UPLOAD_ID, 'sheet-entry')
+
+    async with open_client(fake) as client:
+        await sending().resend_sheet(client, sent, SHEET_NAME, b'XLSX 2')
+
+    assert fake.data_files == {SHEET_NAME: b'XLSX 2'}
+    # processed: the parser reads it again
+    assert 'trigger_processing' not in fake.data_params
+
+
+@pytest.mark.asyncio
+async def test_whether_an_upload_is_published():
+    def handler(request):
+        return httpx.Response(200, json={'data': {'published': True}})
+
+    def gone(request):
+        return httpx.Response(404, json={'detail': 'not found'})
+
+    async with open_client(handler) as client:
+        assert await sending().upload_published(client, DATA_UPLOAD_ID)
+    async with open_client(gone) as client:
+        assert await sending().upload_published(client, DATA_UPLOAD_ID) is None
+
+
+def _left_by_a_send(fake: _FakeNomadWithData) -> None:
+    fake.fake.raw_files[SENDING_FILE] = json.dumps(
+        {SAND_COLLECTION_ID: LEFT_UPLOAD_ID}
+    ).encode()
+
+
+@pytest.mark.asyncio
+async def test_a_send_records_its_upload_before_the_sheet_goes():
+    fake = _FakeNomadWithData(fake_with_collection('batch 7'), put_fails=True)
+
+    async with open_client(fake) as client:
+        with pytest.raises(NomadAPIError):
+            await sending().send_sheet(
+                client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+            )
+
+    assert json.loads(fake.fake.raw_files[SENDING_FILE]) == {
+        SAND_COLLECTION_ID: DATA_UPLOAD_ID
+    }
+
+
+@pytest.mark.asyncio
+async def test_the_upload_an_earlier_send_left_goes_first():
+    # its link and the check of it both failed: the same samples twice else
+    fake = _FakeNomadWithData(fake_with_collection('batch 7'))
+    _left_by_a_send(fake)
+
+    async with open_client(fake) as client:
+        sent = await sending().send_sheet(
+            client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+        )
+
+    assert fake.deleted == [LEFT_UPLOAD_ID]
+    assert sent.upload_id == DATA_UPLOAD_ID
+    assert json.loads(fake.fake.raw_files[SENDING_FILE]) == {
+        SAND_COLLECTION_ID: DATA_UPLOAD_ID
+    }
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_sent_while_an_earlier_upload_stays():
+    fake = _FakeNomadWithData(fake_with_collection('batch 7'), delete_fails=True)
+    _left_by_a_send(fake)
+
+    async with open_client(fake) as client:
+        with pytest.raises(NomadAPIError) as info:
+            await sending().send_sheet(
+                client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+            )
+
+    assert info.value.status_code == HTTPStatus.CONFLICT
+    assert f'left upload {LEFT_UPLOAD_ID}' in info.value.detail
+    assert fake.created_name is None
+    assert fake.data_files == {}
+
+
+@pytest.mark.asyncio
+async def test_an_earlier_upload_deleted_in_nomad_is_no_obstacle():
+    fake = _FakeNomadWithData(fake_with_collection('batch 7'))
+    _left_by_a_send(fake)
+    fake.gone.add(LEFT_UPLOAD_ID)
+
+    async with open_client(fake) as client:
+        sent = await sending().send_sheet(
+            client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+        )
+
+    assert sent.upload_id == DATA_UPLOAD_ID
+    assert fake.deleted == []
+
+
+@pytest.mark.asyncio
+async def test_a_send_without_an_answer_is_a_nomad_error():
+    # not an httpx error: the endpoint answers 502, not 500
+    fake = _FakeNomadWithData(fake_with_collection('batch 7'), put_fails='no answer')
+
+    async with open_client(fake) as client:
+        with pytest.raises(NomadAPIError) as info:
+            await sending().send_sheet(
+                client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+            )
+
+    assert fake.deleted == [DATA_UPLOAD_ID]
+    assert 'nothing was sent' in info.value.detail
+
+
+def _batches_nomad(pages: list[list[dict]], counts: dict[str, int], queries: list):
+    """NOMAD with the batch sheets in pages, and samples per upload."""
+
+    def handler(request):
+        query = json.loads(request.content)
+        queries.append(query)
+        if 'aggregations' in query:
+            buckets = [{'value': u, 'count': n} for u, n in counts.items()]
+            return httpx.Response(
+                200, json={'aggregations': {'per_upload': {'terms': {'data': buckets}}}}
+            )
+        at = int(query['pagination'].get('page_after_value') or 0)
+        more = {'next_page_after_value': str(at + 1)} if at + 1 < len(pages) else {}
+        return httpx.Response(200, json={'data': pages[at], 'pagination': more})
+
+    return handler
+
+
+def _sheet(entry_id, upload_id, mainfile, status='SUCCESS', **more):
+    return {
+        'entry_id': entry_id,
+        'upload_id': upload_id,
+        'mainfile': mainfile,
+        'process_status': status,
+        **more,
+    }
+
+
+@pytest.mark.asyncio
+async def test_the_batches_are_the_sheets_the_lab_parser_read():
+    queries = []
+    pages = [
+        [
+            _sheet(
+                'e-a',
+                'up-a',
+                'KIT_S_20260914_B1_0.xlsx',
+                entry_create_time='2026-09-14T10:00:00',
+            ),
+            _sheet('e-b', 'up-b', 'sheets/B2_0.xlsx', published=True),
+        ],
+        # on a second page: read when NOMAD could not, and one being read
+        [
+            _sheet('e-c', 'up-c', 'C.xlsx', status='FAILURE'),
+            _sheet('e-d', 'up-d', 'D.xlsx', status='RUNNING'),
+        ],
+    ]
+    handler = _batches_nomad(pages, {'up-a': 43, 'up-b': 40}, queries)
+
+    async with open_client(handler) as client:
+        batches = await sending().list_batches(client)
+
+    assert [(b.name, b.published, b.samples, b.state) for b in batches] == [
+        ('KIT_S_20260914_B1_0', False, 43, 'read'),
+        ('B2_0', True, 40, 'read'),
+        ('C', False, 0, 'failed'),
+        ('D', False, 0, 'reading'),
+    ]
+    assert batches[0].created == '2026-09-14T10:00:00'
+    # the user's own, published ones too
+    assert queries[0]['owner'] == 'user'
+    assert queries[0]['query'] == {
+        'parser_name': 'nomad_perotf.parsers:perotf_experiment_parser'
+    }
+    assert queries[1]['pagination']['page_after_value'] == '1'
+    count = queries[2]
+    assert count['query'] == {
+        'section_defs.definition_qualified_name': (
+            'nomad_perotf.schema_packages.perotf_package.peroTF_Sample'
+        ),
+        'upload_id:any': ['up-a', 'up-b', 'up-c', 'up-d'],
+    }
+    assert count['aggregations']['per_upload']['terms'] == {
+        'quantity': 'upload_id',
+        'size': 4,
+    }
+
+
+@pytest.mark.asyncio
+async def test_two_sheets_in_an_upload_have_no_sample_count():
+    # whose the upload's samples are is not known
+    pages = [[_sheet('e-1', 'up', 'A.xlsx'), _sheet('e-2', 'up', 'B.xlsx')]]
+
+    async with open_client(_batches_nomad(pages, {'up': 43}, [])) as client:
+        batches = await sending().list_batches(client)
+
+    assert [b.samples for b in batches] == [None, None]
+
+
+@pytest.mark.asyncio
+async def test_no_batches_asks_nothing_more():
+    queries = []
+
+    def handler(request):
+        queries.append(request)
+        return httpx.Response(200, json={'data': [], 'pagination': {}})
+
+    async with open_client(handler) as client:
+        assert await sending().list_batches(client) == []
+
+    assert len(queries) == 1

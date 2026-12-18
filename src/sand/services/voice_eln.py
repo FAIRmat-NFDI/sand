@@ -3,7 +3,6 @@ import json
 import posixpath
 import time
 import uuid
-from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -12,8 +11,6 @@ import httpx
 from nomad.utils import generate_entry_id
 
 from sand.services.nomad_api import (
-    UNPROCESSED_DIR,
-    XLSX_CONTENT_TYPE,
     NomadAPIError,
     RawFileWriter,
     build_client,
@@ -25,7 +22,6 @@ from sand.services.nomad_api import (
     entry_ref,
     gui_entry_url,
     gui_upload_url,
-    upload_id_from_ref,
 )
 from sand.services.stop_command import without_stop
 
@@ -37,17 +33,8 @@ AUDIO_INPUT_M_DEF = 'nomad_voice_eln.schema_packages.schema_package.AudioInput'
 # voice-eln's source of a text version a person wrote; else a model's name
 USER_SOURCE = 'user'
 
-# The lab's batch sheets in NOMAD: the Excel files its parser reads into a
-# batch, its samples and their process steps
-BATCH_SHEET_PARSER = 'nomad_perotf.parsers:perotf_experiment_parser'
-BATCH_SAMPLE_M_DEF = 'nomad_perotf.schema_packages.perotf_package.peroTF_Sample'
-
 # Mainfile of the InputCollection entry in an experiment upload created by sand.
 EXPERIMENT_MAINFILE = 'experiment.archive.json'
-
-# collection entry id -> the data upload its last send made, written before
-# the sheet goes there: an upload a failed send left unlinked is found again
-SENDING_FILE = f'{UNPROCESSED_DIR}/sending.json'
 
 # Audio types the nomad-voice-eln parser matches (its mainfile_name_re);
 # a file with any other extension is stored but never becomes an audio entry.
@@ -105,25 +92,6 @@ class EntryHandle:
     entry_id: str
 
 
-def _batch_state(process_status: str | None) -> str:
-    if process_status == 'SUCCESS':
-        return 'read'
-    if process_status == 'FAILURE':
-        return 'failed'
-    return 'reading'
-
-
-def _sent_in(archive: dict) -> EntryHandle | None:
-    """The collection's link to its sent sheet (`derived_entries`)."""
-    data = archive.get('data')
-    refs = data.get('derived_entries') if isinstance(data, dict) else None
-    if not refs:
-        return None
-    return EntryHandle(
-        upload_id=upload_id_from_ref(refs[0]), entry_id=entry_id_from_ref(refs[0])
-    )
-
-
 @dataclass(frozen=True)
 class LiveTranscript:
     text: str
@@ -153,19 +121,6 @@ class InputCollectionSummary:
     entry_id: str
     name: str
     created: str | None = None  # entry_create_time, ISO 8601
-
-
-@dataclass
-class BatchSummary:
-    upload_id: str
-    entry_id: str
-    name: str  # the Excel's file name without '.xlsx'
-    created: str | None  # entry_create_time, ISO 8601: sent again, it stays
-    published: bool
-    # the parser's sample entries in the upload; None with more than one
-    # sheet there, whose samples can't be told apart
-    samples: int | None
-    state: str  # 'read', 'reading', or 'failed': NOMAD's parser could not
 
 
 @dataclass
@@ -276,90 +231,6 @@ class VoiceElnService:
             for entry in entries
         ]
 
-    async def list_batches(self, client: httpx.AsyncClient) -> list[BatchSummary]:
-        """The user's batch sheets in NOMAD, newest first, published ones
-        too: a new batch can start from one."""
-        entries: list[dict] = []
-        page_after_value = None
-        while True:
-            pagination = {
-                'page_size': 100,
-                'order_by': 'entry_create_time',
-                'order': 'desc',
-            }
-            if page_after_value:
-                pagination['page_after_value'] = page_after_value
-            response = await client.post(
-                '/entries/query',
-                json={
-                    'owner': 'user',
-                    'query': {'parser_name': BATCH_SHEET_PARSER},
-                    'required': {
-                        'include': [
-                            'entry_id',
-                            'upload_id',
-                            'mainfile',
-                            'entry_create_time',
-                            'published',
-                            'process_status',
-                        ]
-                    },
-                    'pagination': pagination,
-                },
-            )
-            check_response(response, step='list_batches')
-            body = response.json()
-            page = body.get('data', [])
-            entries.extend(page)
-            page_after_value = body.get('pagination', {}).get('next_page_after_value')
-            if not page_after_value or not page:
-                break
-        samples = await self._samples_per_upload(
-            client, sorted({e['upload_id'] for e in entries})
-        )
-        sheets = Counter(e['upload_id'] for e in entries)
-        return [
-            BatchSummary(
-                upload_id=e['upload_id'],
-                entry_id=e['entry_id'],
-                name=posixpath.splitext(posixpath.basename(e.get('mainfile', '')))[0],
-                created=e.get('entry_create_time'),
-                published=bool(e.get('published')),
-                samples=(
-                    samples.get(e['upload_id'], 0)
-                    if sheets[e['upload_id']] == 1
-                    else None
-                ),
-                state=_batch_state(e.get('process_status')),
-            )
-            for e in entries
-        ]
-
-    async def _samples_per_upload(
-        self, client: httpx.AsyncClient, upload_ids: list[str]
-    ) -> dict[str, int]:
-        if not upload_ids:
-            return {}
-        response = await client.post(
-            '/entries/query',
-            json={
-                'owner': 'user',
-                'query': {
-                    'section_defs.definition_qualified_name': BATCH_SAMPLE_M_DEF,
-                    'upload_id:any': upload_ids,
-                },
-                'pagination': {'page_size': 0},
-                'aggregations': {
-                    'per_upload': {
-                        'terms': {'quantity': 'upload_id', 'size': len(upload_ids)}
-                    }
-                },
-            },
-        )
-        check_response(response, step='samples_per_upload')
-        buckets = response.json()['aggregations']['per_upload']['terms']['data']
-        return {b['value']: b['count'] for b in buckets}
-
     async def delete_input_collection(
         self, client: httpx.AsyncClient, upload_id: str
     ) -> None:
@@ -408,7 +279,7 @@ class VoiceElnService:
         mainfile = await self.resolve_collection_mainfile(
             client, upload_id, collection_entry_id
         )
-        async with self._collection_lock(upload_id, mainfile):
+        async with self.collection_lock(upload_id, mainfile):
             await self.writer.edit_upload_name(client, upload_id, name)
             archive = await self.writer.read_archive(
                 client, upload_id, mainfile, wait=False
@@ -422,7 +293,7 @@ class VoiceElnService:
                 )
             data['name'] = name
             archive['data'] = data
-            await self._write_input(client, upload_id, mainfile, archive)
+            await self.write_and_wait(client, upload_id, mainfile, archive)
         # no `created`: the page keeps the list's, and a query after two
         # successful writes would only be one more thing to fail
         return InputCollectionSummary(
@@ -639,7 +510,7 @@ class VoiceElnService:
                 )
             _set_text(section, text, source=USER_SOURCE, by=by)
             archive['data'] = section
-            await self._write_input(client, upload_id, mainfile, archive)
+            await self.write_and_wait(client, upload_id, mainfile, archive)
             return kind
 
     async def revise_input_label(
@@ -677,7 +548,7 @@ class VoiceElnService:
             else:
                 section.pop('label', None)
             archive['data'] = section
-            await self._write_input(client, upload_id, mainfile, archive)
+            await self.write_and_wait(client, upload_id, mainfile, archive)
             return kind
 
     async def delete_input(
@@ -713,7 +584,7 @@ class VoiceElnService:
             collection_mainfile = await self.resolve_collection_mainfile(
                 client, upload_id, collection_entry_id
             )
-            async with self._collection_lock(upload_id, collection_mainfile):
+            async with self.collection_lock(upload_id, collection_mainfile):
                 collection = await self.writer.read_archive(
                     client, upload_id, collection_mainfile
                 )
@@ -738,18 +609,18 @@ class VoiceElnService:
     def _input_lock(self, entry_id: str) -> asyncio.Lock:
         return self._input_locks.setdefault(entry_id, asyncio.Lock())
 
-    def _collection_lock(self, upload_id: str, mainfile: str) -> asyncio.Lock:
+    def collection_lock(self, upload_id: str, mainfile: str) -> asyncio.Lock:
         """Taken after an input lock, never before one."""
         return self._collection_locks.setdefault((upload_id, mainfile), asyncio.Lock())
 
-    async def _write_input(
+    async def write_and_wait(
         self,
         client: httpx.AsyncClient,
         upload_id: str,
         mainfile: str,
         archive: dict,
     ) -> None:
-        """Write a revised input (or the collection) and wait for NOMAD to
+        """Write an input (or the collection) and wait for NOMAD to
         reprocess it, so a list read right after already sees the change."""
         await self.writer.write_archive(client, upload_id, mainfile, archive)
         await self.writer.wait_until_writable(
@@ -802,7 +673,7 @@ class VoiceElnService:
         mainfile: str,
     ) -> None:
         """Reference a new entry from the experiment's InputCollection."""
-        async with self._collection_lock(upload_id, mainfile):
+        async with self.collection_lock(upload_id, mainfile):
             archive = await self.writer.read_archive(client, upload_id, mainfile)
             data = archive.get('data')
             if not isinstance(data, dict):
@@ -820,214 +691,6 @@ class VoiceElnService:
             if ref not in refs:
                 refs.append(ref)
                 await self.writer.write_archive(client, upload_id, mainfile, archive)
-
-    async def send_sheet(
-        self,
-        client: httpx.AsyncClient,
-        upload_id: str,
-        collection_entry_id: str,
-        file_name: str,
-        sheet: bytes,
-    ) -> EntryHandle:
-        """Put the sheet into a new upload of its own, where NOMAD's parsers
-        read it into entries, and link the sheet's entry from the
-        collection (`derived_entries`). The work upload stays apart: it can
-        stay private when the data upload is published.
-
-        Only for a collection that links no upload (`sent_sheet`, waited):
-        the upload an earlier send left (`SENDING_FILE`) is deleted first."""
-        mainfile = await self.resolve_collection_mainfile(
-            client, upload_id, collection_entry_id
-        )
-        sending = await self.take_back_left(client, upload_id, collection_entry_id)
-        data_upload_id = await create_upload(
-            client, upload_name=posixpath.splitext(file_name)[0]
-        )
-        try:
-            await self.writer.write_json(
-                client,
-                upload_id,
-                SENDING_FILE,
-                {**sending, collection_entry_id: data_upload_id},
-            )
-            await self.writer.upload_raw_file(
-                client, data_upload_id, file_name, sheet, XLSX_CONTENT_TYPE
-            )
-        except (NomadAPIError, httpx.HTTPError) as exc:
-            # an upload without its sheet is of no use: take it back. A PUT
-            # can also land and time out, and the sheet then is in it
-            if await self._take_back(client, data_upload_id):
-                if isinstance(exc, NomadAPIError):
-                    raise
-                raise NomadAPIError(
-                    0, f'{exc}; nothing was sent, send again', step='send_sheet'
-                ) from exc
-            raise NomadAPIError(
-                getattr(exc, 'status_code', 0),
-                f'{exc}; upload {data_upload_id} may hold the sheet: delete it '
-                'before sending again',
-                step='send_sheet',
-            ) from exc
-        sent = EntryHandle(
-            upload_id=data_upload_id,
-            entry_id=generate_entry_id(data_upload_id, file_name),
-        )
-        try:
-            async with self._collection_lock(upload_id, mainfile):
-                archive = await self.writer.read_archive(client, upload_id, mainfile)
-                data = archive.get('data')
-                if not isinstance(data, dict):
-                    raise NomadAPIError(
-                        0,
-                        f'Experiment mainfile {mainfile} has no data section',
-                        step='read_collection',
-                    )
-                data['derived_entries'] = [entry_ref(sent.upload_id, sent.entry_id)]
-                await self._write_input(client, upload_id, mainfile, archive)
-        except (NomadAPIError, httpx.HTTPError) as exc:
-            await self._unsend(client, upload_id, mainfile, sent, exc)
-        return sent
-
-    async def upload_published(
-        self, client: httpx.AsyncClient, upload_id: str
-    ) -> bool | None:
-        """None if the upload is gone."""
-        response = await client.get(f'/uploads/{upload_id}')
-        if response.status_code == HTTPStatus.NOT_FOUND:
-            return None
-        check_response(response, step='upload_published')
-        return bool(response.json().get('data', {}).get('published'))
-
-    async def resend_sheet(
-        self, client: httpx.AsyncClient, sent: EntryHandle, file_name: str, sheet: bytes
-    ) -> None:
-        """Replace the sent sheet (`send_sheet`) in its upload; NOMAD's
-        parsers read it again."""
-        await self.writer.upload_raw_file(
-            client, sent.upload_id, file_name, sheet, XLSX_CONTENT_TYPE
-        )
-
-    async def take_back_left(
-        self, client: httpx.AsyncClient, upload_id: str, collection_entry_id: str
-    ) -> dict:
-        """Delete the upload an earlier send of this collection left
-        (`SENDING_FILE`); returns the record. Only for a collection that
-        links no upload."""
-        sending = await self.writer.read_json(client, upload_id, SENDING_FILE) or {}
-        left = sending.get(collection_entry_id)
-        if left and not await self._take_back(client, left):
-            raise NomadAPIError(
-                HTTPStatus.CONFLICT,
-                f'an earlier send left upload {left}, not linked to this sheet: '
-                'delete it before sending again',
-                step='send_sheet',
-            )
-        return sending
-
-    async def _unsend(
-        self,
-        client: httpx.AsyncClient,
-        upload_id: str,
-        mainfile: str,
-        sent: EntryHandle,
-        error: Exception,
-    ) -> None:
-        """After the link failed: fine if it landed all the same (a write
-        that timed out). Else the unlinked upload goes, or a second send
-        would put the same samples into NOMAD twice."""
-        status = getattr(error, 'status_code', 0)
-        try:
-            # waits until the upload is idle: a timed-out write lands first
-            archive = await self.writer.read_archive(client, upload_id, mainfile)
-        except (NomadAPIError, httpx.HTTPError):
-            # deleting a linked upload would leave a link to nothing
-            raise NomadAPIError(
-                status,
-                f'{error}; the sheet is in upload {sent.upload_id}, maybe not '
-                'linked to this sheet: open this sheet again to see. If it is '
-                'not, send again: that upload is deleted first',
-                step='link_sent_sheet',
-            ) from error
-        if _sent_in(archive) == sent:
-            return
-        if await self._take_back(client, sent.upload_id):
-            raise NomadAPIError(
-                status, f'{error}; nothing was sent, send again', step='link_sent_sheet'
-            ) from error
-        raise NomadAPIError(
-            status,
-            f'{error}; the sheet is in upload {sent.upload_id} but not linked '
-            'to this sheet: send again, that upload is deleted first',
-            step='link_sent_sheet',
-        ) from error
-
-    async def _take_back(self, client: httpx.AsyncClient, data_upload_id: str) -> bool:
-        """Delete a data upload; False if it stays."""
-        try:
-            # NOMAD refuses to delete while it parses the sheet
-            await self.writer.wait_until_writable(
-                client,
-                data_upload_id,
-                time.monotonic() + self.writer.write_timeout_s,
-                'the sent sheet',
-            )
-            await delete_upload(client, data_upload_id)
-        except NomadAPIError as exc:
-            return exc.status_code == HTTPStatus.NOT_FOUND  # gone already
-        except httpx.HTTPError:
-            return False
-        return True
-
-    async def lab_ids_in_use(
-        self, client: httpx.AsyncClient, lab_ids: list[str]
-    ) -> list[str]:
-        """Those of `lab_ids` an entry has already. Searched as NOMAD's
-        parsers look a sample up by its Nomad ID (owner 'all': published
-        ones under embargo too), where a second sample of that ID leaves
-        its measurements without a sample."""
-        wanted = set(lab_ids)
-        used: set[str] = set()
-        page_after_value = None
-        while wanted:
-            pagination: dict = {'page_size': 100}
-            if page_after_value:
-                pagination['page_after_value'] = page_after_value
-            response = await client.post(
-                '/entries/query',
-                json={
-                    'owner': 'all',
-                    'query': {'results.eln.lab_ids:any': sorted(wanted)},
-                    'required': {'include': ['results.eln.lab_ids']},
-                    'pagination': pagination,
-                },
-            )
-            check_response(response, step='lab_ids_in_use')
-            body = response.json()
-            page = body.get('data', [])
-            for entry in page:
-                eln = (entry.get('results') or {}).get('eln') or {}
-                used |= wanted & set(eln.get('lab_ids') or [])
-            page_after_value = body.get('pagination', {}).get('next_page_after_value')
-            if not page_after_value or not page or used == wanted:
-                break
-        return [i for i in lab_ids if i in used]
-
-    async def sent_sheet(
-        self,
-        client: httpx.AsyncClient,
-        upload_id: str,
-        collection_entry_id: str,
-        *,
-        wait: bool = False,
-    ) -> EntryHandle | None:
-        """Where the sheet was sent (`send_sheet`), None if not yet.
-        `wait`: once the upload is idle, so a link written by a send that
-        timed out has landed."""
-        mainfile = await self.resolve_collection_mainfile(
-            client, upload_id, collection_entry_id
-        )
-        archive = await self.writer.read_archive(client, upload_id, mainfile, wait=wait)
-        return _sent_in(archive)
 
     async def input_collection_name(
         self, client: httpx.AsyncClient, upload_id: str, collection_entry_id: str
