@@ -79,6 +79,24 @@ def test_the_services_of_an_experiment_know_only_what_they_build_on():
     assert inputs not in imported(sending)
 
 
+def test_a_check_knows_the_sheet_and_other_checks_only():
+    """Not `ground`, which runs the checks, nor what uses their result
+    (preview, apply, ...)."""
+    below = tuple(
+        f'sand.sheet_edit.{name}'
+        for name in ('catalog', 'checks', 'edits', 'numbers', 'render')
+    )
+    checks = [m for m in FILES if inside(m, 'sand.sheet_edit.checks')]
+    assert len(checks) > 1
+    wrong = {
+        (m, name)
+        for m in checks
+        for name in imported(m)
+        if inside(name, 'sand') and not inside(name, *below)
+    }
+    assert wrong == set()
+
+
 def test_the_endpoint_topics_do_not_import_each_other():
     together = 'sand.apis.routers.input_collections'
     topics = [m for m in FILES if inside(m, 'sand.apis.routers') and m != together]

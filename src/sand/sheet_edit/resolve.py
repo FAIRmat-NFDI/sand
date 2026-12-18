@@ -22,6 +22,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from sand.sheet_edit.catalog import Catalog
+from sand.sheet_edit.checks.base import Refusal, same_value
+from sand.sheet_edit.checks.rows import resolve_rows
+from sand.sheet_edit.checks.typed import as_written, typed_value
+from sand.sheet_edit.checks.value_words import in_words
 from sand.sheet_edit.coverage import quote_words
 from sand.sheet_edit.edits import (
     Ambiguous,
@@ -36,14 +40,6 @@ from sand.sheet_edit.edits import (
     Where,
     proposed_edits_model,
     proposed_edits_schema,
-)
-from sand.sheet_edit.ground import (
-    Refusal,
-    as_written,
-    in_words,
-    resolve_rows,
-    same_value,
-    typed_value,
 )
 from sand.sheet_edit.numbers import value
 from sand.sheet_edit.render import table

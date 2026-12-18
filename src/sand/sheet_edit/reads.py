@@ -23,18 +23,17 @@ import re
 from dataclasses import dataclass
 
 from sand.sheet_edit.catalog import Catalog, ColumnInfo
-from sand.sheet_edit.coverage import coverage, sheet_values
-from sand.sheet_edit.edits import ProposedEdits, Where
-from sand.sheet_edit.ground import (
-    Refusal,
+from sand.sheet_edit.checks.base import Refusal, same_value
+from sand.sheet_edit.checks.rows import resolve_rows
+from sand.sheet_edit.checks.typed import typed_value
+from sand.sheet_edit.checks.value_words import (
     in_words,
-    resolve_rows,
-    same_value,
-    typed_value,
     value_numbers,
     value_problems,
     word_pattern,
 )
+from sand.sheet_edit.coverage import coverage, sheet_values
+from sand.sheet_edit.edits import ProposedEdits, Where
 from sand.sheet_edit.numbers import value
 from sand.sheet_edit.workbook import sha256
 
