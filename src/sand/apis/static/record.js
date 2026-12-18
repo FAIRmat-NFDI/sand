@@ -14,7 +14,6 @@ import {
   storeLiveChosen,
 } from "./live-transcript.js";
 import { clearEntryLink, clearError, confirmDialog, showError } from "./ui.js";
-import { withoutStop } from "./voice/commands.js";
 
 const recordBtn = document.getElementById("record-btn");
 const discardBtn = document.getElementById("discard-btn");
@@ -176,9 +175,7 @@ export async function startRecording(stillWanted = () => true) {
     const item = {
       blob,
       experiment,
-      // "hey sand stop" is a command, not a part of the note; without
-      // voice it is what the user said
-      transcript: !storeLive ? "" : recorder.stoppedByVoice ? withoutStop(liveTranscript) : liveTranscript,
+      transcript: storeLive ? liveTranscript : "",
       label,
       time: new Date(),
     };
@@ -213,13 +210,10 @@ export async function startRecording(stillWanted = () => true) {
 
 // Returns a promise of what became of the recording: "saved", "unsent"
 // (kept for a retry), "discarded" or "empty". null when none was running.
-// byVoice: stopped by the spoken command, which is then cut from the
-// transcript.
-export function stopRecording(byVoice = false) {
+export function stopRecording() {
   let outcome = null;
   if (mediaRecorder && mediaRecorder.state === "recording") {
     outcome = mediaRecorder.outcome;
-    mediaRecorder.stoppedByVoice = byVoice;
     mediaRecorder.stop();
   } else {
     stopLiveTranscript();

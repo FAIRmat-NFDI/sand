@@ -343,7 +343,12 @@ async def test_new_notes_and_live_transcripts_say_whose_they_are(voice):
             params=params,
             json={'text': 'anneal', 'label': ''},
         )
-        for transcript in (' spun coat ', ' '):
+        for transcript in (
+            ' spun coat ',
+            'spun coat. Hey Sand, stop recording.',
+            ' ',
+            'Hey Sand, stop recording.',
+        ):
             sent = await client.post(
                 f'/api/input-collections/{UPLOAD}/audio',
                 params=params,
@@ -356,5 +361,7 @@ async def test_new_notes_and_live_transcripts_say_whose_they_are(voice):
     assert voice.notes == [('anneal', USER, '')]
     assert [r.live for r in voice.recordings] == [
         LiveTranscript(text='spun coat', model='deepgram/nova-3', by=USER),
+        LiveTranscript(text='spun coat.', model='deepgram/nova-3', by=USER),
         None,  # nothing heard: NOMAD transcribes it
+        None,
     ]

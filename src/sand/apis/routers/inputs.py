@@ -30,6 +30,7 @@ from sand.rules.decisions import ready_keys, still_matching, with_confirmations
 from sand.rules.final_sheet import busy, not_ready
 from sand.rules.job_status import Status, is_of, reports
 from sand.services.nomad_api import NomadAPIError
+from sand.services.stop_command import without_stop
 from sand.services.voice_eln import (
     AUDIO_EXTENSIONS,
     AudioUpload,
@@ -86,9 +87,10 @@ async def add_audio(  # noqa: PLR0913
     try:
         async with voice.build_client(token) as client:
             live = None
-            if transcript and transcript.strip():
+            heard = without_stop((transcript or '').strip())
+            if heard:
                 live = LiveTranscript(
-                    text=transcript.strip(),
+                    text=heard,
                     model=f'deepgram/{request.app.state.deepgram_model}',
                     by=(await who_am_i(client))['user_id'],
                 )

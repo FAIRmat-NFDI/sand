@@ -257,7 +257,7 @@ async function start() {
 }
 
 async function stop() {
-  const saving = stopRecording(true);
+  const saving = stopRecording();
   render();
   await beep("stop");
   const outcome = await saving;

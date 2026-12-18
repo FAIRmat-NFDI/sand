@@ -581,6 +581,35 @@ async def test_collect_inputs_tells_whether_a_text_is_to_come(
     assert not found['note'].transcribing
 
 
+@pytest.mark.parametrize(
+    ('said', 'source', 'text'),
+    [
+        ('Spun coat. Hey Sand, stop recording.', 'whisper-large-v3', 'Spun coat.'),
+        ('Hey Sand, stop recording.', 'whisper-large-v3', None),
+        # the words a person wrote stay as they are
+        ('say hey sand stop recording', 'user', 'say hey sand stop recording'),
+    ],
+)
+@pytest.mark.asyncio
+async def test_collect_inputs_leaves_out_the_spoken_stop_command(said, source, text):
+    fake = _fake_with_inputs(
+        audio={
+            'text': said,
+            'text_versions': [{'text': said, 'source': source}],
+            'transcription_status': 'COMPLETED',
+        },
+        note={'text': 'say hey sand stop recording'},
+    )
+
+    async with _client(fake) as client:
+        inputs = await _service().collect_inputs(client, UPLOAD_ID, SAND_COLLECTION_ID)
+
+    texts = {i.kind: i.text for i in inputs}
+    assert texts == {'audio': text, 'note': 'say hey sand stop recording'}
+    # NOMAD keeps what was heard
+    assert fake.archive('a1.archive.json')['data']['text'] == said
+
+
 @pytest.mark.asyncio
 async def test_a_recording_with_its_live_transcript_is_stored_as_transcribed():
     fake = _FakeNomad()
