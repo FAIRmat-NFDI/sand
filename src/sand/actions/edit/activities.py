@@ -3,7 +3,6 @@ upload and leaves nothing in memory, so Temporal can retry or replay any
 of them. The sheet is never patched: each activity rebuilds the state
 from the original and the cached proposals (see apply.py)."""
 
-import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -29,7 +28,6 @@ from sand.rules.job_status import (
     still_ours,
     with_report,
 )
-from sand.services.nomad_api import XLSX_CONTENT_TYPE
 from sand.sheet_edit.apply import (
     Step,
     apply_all,
@@ -41,26 +39,14 @@ from sand.sheet_edit.catalog import Catalog
 from sand.sheet_edit.changelog import Confirmation
 from sand.sheet_edit.edits import ProposedEdits
 from sand.sheet_edit.session import (
-    CACHE_FILE,
-    CHANGELOG_FILE,
-    CONFIRMATIONS_FILE,
-    FINAL_FILE,
-    ORIGINAL_FILE,
-    REJECTIONS_FILE,
-    STATUS_FILE,
     LlmCache,
     cache_key,
-    is_job_cache_file,
-    job_cache_file,
     llm_cache_json,
     load_confirmations,
     load_llm_cache,
-    read_confirmations,
-    read_rejections,
 )
 from sand.sheet_edit.workbook import sha256
-
-JSON_TYPE = 'application/json'
+from sand.sheet_store import NotStored, SheetStore
 
 
 @activity.defn
@@ -73,34 +59,27 @@ async def collect_edit_inputs(data: EditInput) -> dict:
         inputs = await input_service.collect_inputs(
             client, data.upload_id, collection_entry_id=data.collection_entry_id
         )
-        original = await voice.writer.read_raw_file(
-            client, data.upload_id, ORIGINAL_FILE
-        )
-        confirmations = await voice.writer.read_raw_file(
-            client, data.upload_id, CONFIRMATIONS_FILE
-        )
-        rejections = await voice.writer.read_raw_file(
-            client, data.upload_id, REJECTIONS_FILE
-        )
-    if original is None:
-        raise ApplicationError(
-            'no sheet was uploaded for editing in this collection', non_retryable=True
-        )
-    await _drop_leftover_caches(data)
-    pending = [i for i in inputs if i.text is None]
-    if pending:
-        raise ApplicationError(
-            f'{len(pending)} input(s) not transcribed or processed yet; '
-            'try again in a moment',
-            non_retryable=True,
-        )
-    try:
-        confirmed = read_confirmations(confirmations)
-        load_confirmations(confirmed)  # malformed entries stop the job here
-        # a rejected edit is left out of the sheet the later inputs read
-        rejected = sorted(read_rejections(rejections))
-    except ValueError as why:
-        raise ApplicationError(str(why), non_retryable=True) from why
+        store = SheetStore(voice.writer, client, data.upload_id)
+        if await store.original() is None:
+            raise ApplicationError(
+                'no sheet was uploaded for editing in this collection',
+                non_retryable=True,
+            )
+        await _drop_leftover_caches(data)
+        pending = [i for i in inputs if i.text is None]
+        if pending:
+            raise ApplicationError(
+                f'{len(pending)} input(s) not transcribed or processed yet; '
+                'try again in a moment',
+                non_retryable=True,
+            )
+        try:
+            confirmed = await store.confirmations()
+            load_confirmations(confirmed)  # malformed entries stop the job here
+            # a rejected edit is left out of the sheet the later inputs read
+            rejected = sorted(await store.rejections())
+        except ValueError as why:
+            raise ApplicationError(str(why), non_retryable=True) from why
     return {
         'texts': [i.text for i in inputs],
         'input_entry_ids': [i.entry_id for i in inputs],
@@ -223,34 +202,25 @@ async def _write_input(files: '_Files', data: ApplyInput, report: Report) -> Non
     this report: one request, one NOMAD run (#202)."""
     from sand.sheet_edit.resolve import CACHE_VERSION
 
-    outputs = []
+    own = None
     if data.answers:
         # one writer per file, so another job on the upload cannot lose them
         own = llm_cache_json(
             files.cache.of_job(data.job_id), data.llm_model_name, CACHE_VERSION
         )
-        outputs.append((job_cache_file(data.job_id), _json(own), JSON_TYPE))
     status = with_report(data.status, report, datetime.now(timezone.utc))
-    outputs.append((STATUS_FILE, _json(status), JSON_TYPE))
     voice = common.voice_service()
     async with voice.build_client(common.user_token(data.user_id)) as client:
-        await voice.writer.upload_raw_files(
-            client,
-            data.upload_id,
-            [
-                (name.rpartition('/')[2], content, ctype)
-                for name, content, ctype in outputs
-            ],
-            directory=STATUS_FILE.rpartition('/')[0],
-        )
-        # the PUT only queues NOMAD's file update: read back (the reads
-        # wait until it is done); a raise retries with the same answers
-        for name, content, _ in outputs:
-            stored = await voice.writer.read_json(client, data.upload_id, name)
-            if stored != json.loads(content):
-                raise ApplicationError(
-                    f'input {data.number}: NOMAD did not store {name}'
-                )
+        store = SheetStore(voice.writer, client, data.upload_id)
+        try:
+            # read back; a raise retries with the same answers
+            await store.write(
+                job_cache=(data.job_id, own) if own is not None else None,
+                status=status,
+                check=True,
+            )
+        except NotStored as why:
+            raise ApplicationError(f'input {data.number}: {why}') from why
 
 
 @activity.defn
@@ -299,60 +269,47 @@ async def _store(
         # Sample column is in it, a step's catalog is of the sheet before
         'written': written_now(log, build(final)),
     }
-    outputs = [
-        (FINAL_FILE, final, XLSX_CONTENT_TYPE),
-        (CHANGELOG_FILE, to_json(log).encode(), JSON_TYPE),
-    ]
     status = completed(job, done, datetime.now(timezone.utc))
-    outputs.append((STATUS_FILE, _json(status), JSON_TYPE))
     voice = common.voice_service()
     async with voice.build_client(common.user_token(data.user_id)) as client:
-        writer = voice.writer
+        store = SheetStore(voice.writer, client, data.upload_id)
         # a retry after "completed" landed: a newer job may own the sheet
         # and the status now, and must not be overwritten
-        if not still_ours(
-            await writer.read_json(client, data.upload_id, STATUS_FILE), job
-        ):
+        if not still_ours(await store.status(), job):
             return done
-        shared = await writer.read_json(client, data.upload_id, CACHE_FILE)
-        outputs.append(
-            (CACHE_FILE, _json(_published(shared, files, data, steps)), JSON_TYPE)
-        )
-        await writer.upload_raw_files(
-            client,
-            data.upload_id,
-            [
-                (name.rpartition('/')[2], content, ctype)
-                for name, content, ctype in outputs
-            ],
-            directory=FINAL_FILE.rpartition('/')[0],
+        shared = await store.shared_cache()
+        await store.write(
+            final=final,
+            changelog=to_json(log),
+            status=status,
+            shared_cache=_published(shared, files, data, steps),
         )
         # the PUT only queues NOMAD's file update: read back (the reads
         # wait until it is done) before the job reports success
-        await _check_stored(writer, client, data, final, job)
+        await _check_stored(store, data, final, job)
         # only a job that asked the model has a file of its own; a
         # leftover is harmless, a failure here must not retry the above
         if files.cache.of_job(data.job_id).answers:
             try:
-                await writer.delete_raw_file(
-                    client, data.upload_id, job_cache_file(data.job_id)
-                )
+                await store.delete_job_cache(data.job_id)
             except Exception:
                 activity.logger.warning(
-                    'could not delete %s', job_cache_file(data.job_id), exc_info=True
+                    'could not delete the cache file of job %s',
+                    data.job_id,
+                    exc_info=True,
                 )
     return done
 
 
 async def _check_stored(
-    writer, client, data: JobInput, final: bytes, job: JobFields
+    store: SheetStore, data: JobInput, final: bytes, job: JobFields
 ) -> None:
     """Raises (Temporal retries) unless the final sheet and the completed
     status are this job's. A newer job's status
     there means this one's was stored and the lock taken over; the job's
     own reservation still there means it was not."""
-    stored = await writer.read_raw_file(client, data.upload_id, FINAL_FILE)
-    current = await writer.read_json(client, data.upload_id, STATUS_FILE)
+    stored = await store.final()
+    current = await store.status()
     if not still_ours(current, job):
         return
     if (current or {}).get('job_id') != data.job_id or current.get(
@@ -363,23 +320,18 @@ async def _check_stored(
         raise ApplicationError('NOMAD did not store the final sheet')
 
 
-def _json(payload: dict) -> bytes:
-    # as write_json writes it
-    return json.dumps(payload, ensure_ascii=False).encode()
-
-
 @activity.defn
 async def write_edit_status(data: WriteStatusInput) -> None:
     voice = common.voice_service()
     async with voice.build_client(common.user_token(data.user_id)) as client:
+        store = SheetStore(voice.writer, client, data.upload_id)
         if data.status.get('phase') == 'failed' and not still_ours(
-            await voice.writer.read_json(client, data.upload_id, STATUS_FILE),
-            data.status,
+            await store.status(), data.status
         ):
             # this job's end was stored and a newer job took over: its
             # status is not this failure's to replace
             return
-        await voice.writer.write_json(client, data.upload_id, STATUS_FILE, data.status)
+        await store.write_status(data.status)
 
 
 # --- the upload's files ----------------------------------------------------
@@ -401,24 +353,20 @@ async def _drop_leftover_caches(data: EditInput, job_id: str | None = None) -> N
     file goes only once the workflows of its answers have ended.
     Best-effort: a file left behind costs nothing but space. `job_id`:
     the running job's (its workflow id) when not given."""
-    directory = CACHE_FILE.rpartition('/')[0]
     voice = common.voice_service()
     try:
-        own = job_cache_file(job_id or activity.info().workflow_id).rpartition('/')[2]
+        own = job_id or activity.info().workflow_id
         async with voice.build_client(common.user_token(data.user_id)) as client:
-            names = await voice.writer.list_raw_dir(client, data.upload_id, directory)
-            for name in names:
-                if not is_job_cache_file(name) or name == own:
-                    continue
-                path = f'{directory}/{name}'
-                cached = await voice.writer.read_json(client, data.upload_id, path)
+            store = SheetStore(voice.writer, client, data.upload_id)
+            for path in await store.other_job_caches(own):
+                cached = await store.cache_at(path)
                 jobs = {
                     entry.get('job')
                     for entry in ((cached or {}).get('proposals') or {}).values()
                     if isinstance(entry, dict)
                 }
                 if all([await _workflow_ended(j) for j in jobs if j]):
-                    await voice.writer.delete_raw_file(client, data.upload_id, path)
+                    await store.delete_cache(path)
     except Exception:
         activity.logger.warning('could not drop leftover cache files', exc_info=True)
 
@@ -447,13 +395,10 @@ async def _read_files(data: JobInput) -> _Files:
 
     voice = common.voice_service()
     async with voice.build_client(common.user_token(data.user_id)) as client:
-        original = await voice.writer.read_raw_file(
-            client, data.upload_id, ORIGINAL_FILE
-        )
-        shared = await voice.writer.read_json(client, data.upload_id, CACHE_FILE)
-        own = await voice.writer.read_json(
-            client, data.upload_id, job_cache_file(data.job_id)
-        )
+        store = SheetStore(voice.writer, client, data.upload_id)
+        original = await store.original()
+        shared = await store.shared_cache()
+        own = await store.job_cache(data.job_id)
     if original is None:
         raise ApplicationError(
             'the sheet to edit is gone from the collection', non_retryable=True

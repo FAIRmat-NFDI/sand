@@ -94,6 +94,13 @@ class FakeWriter:
             self.writes_allowed -= 1
         self.files.pop(name, None)
 
+    async def list_raw_dir(self, client, upload_id, directory):
+        return [
+            name.rpartition('/')[2]
+            for name in self.files
+            if name.rpartition('/')[0] == directory
+        ]
+
     async def write_json(self, client, upload_id, name, payload):
         await self.upload_raw_file(
             client, upload_id, name, json.dumps(payload).encode(), 'application/json'

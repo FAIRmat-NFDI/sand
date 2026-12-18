@@ -50,6 +50,7 @@ FORBIDDEN = {
         *('fastapi', 'httpx', 'nomad', 'temporalio'),
     ),
     'sand.services': ('sand.apis', 'sand.actions', 'sand.rules', 'sand.sheet_edit'),
+    'sand.sheet_store': ('sand.apis', 'sand.actions', 'sand.rules'),
     'sand.actions': ('sand.apis',),
     'sand.apis.shared': ('sand.apis.routers', 'sand.actions'),
 }
