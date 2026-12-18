@@ -22,7 +22,7 @@ from sand.actions.edit.models import (
     WriteStatusInput,
 )
 from sand.rules.job_status import interpreting, starting
-from sand.services.voice_eln import CollectedInput
+from sand.services.inputs import CollectedInput
 from sand.sheet_edit import changelog
 from sand.sheet_edit.catalog import build
 from sand.sheet_edit.edits import proposed_edits_schema
@@ -132,6 +132,7 @@ def upload(synthetic_xlsx, monkeypatch):
         [collected('e1', SAID), collected('e2', 'clear solvent 2 of sample 1')],
     )
     monkeypatch.setattr(common, 'voice_service', lambda: voice)
+    monkeypatch.setattr(common, 'inputs_service', lambda: voice)
     monkeypatch.setattr(common, 'user_token', lambda user_id: 'token')
     monkeypatch.setattr(common, 'llm_model_name', lambda: MODEL)
     return voice

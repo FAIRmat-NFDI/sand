@@ -68,8 +68,9 @@ async def collect_edit_inputs(data: EditInput) -> dict:
     """The collection's inputs in order, the confirmations so far and the
     model to ask. Input problems are the user's to fix: non-retryable."""
     voice = common.voice_service()
+    input_service = common.inputs_service()
     async with voice.build_client(common.user_token(data.user_id)) as client:
-        inputs = await voice.collect_inputs(
+        inputs = await input_service.collect_inputs(
             client, data.upload_id, collection_entry_id=data.collection_entry_id
         )
         original = await voice.writer.read_raw_file(

@@ -14,6 +14,7 @@ from sand.apis.routers.input_collections import router as input_collections_rout
 from sand.apis.routers.live_transcript import router as live_transcript_router
 from sand.feedback import sand_version
 from sand.keyterms import KEYTERMS
+from sand.services.inputs import InputsService
 from sand.services.sending import SendingService
 from sand.services.voice_eln import VoiceElnService
 
@@ -51,6 +52,7 @@ app = FastAPI(
 app.state.voice_eln = VoiceElnService(
     base_url=sand_api_entry_point.nomad_base_url,
 )
+app.state.inputs = InputsService(app.state.voice_eln)
 app.state.sending = SendingService(app.state.voice_eln)
 app.state.deepgram_api_key = sand_api_entry_point.deepgram_api_key or os.environ.get(
     'DEEPGRAM_API_KEY', ''

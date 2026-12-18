@@ -4,6 +4,7 @@ import json
 
 from fastapi import HTTPException, Request, UploadFile
 
+from sand.services.inputs import InputsService
 from sand.services.nomad_api import NomadAPIError, NomadAuthError, check_response
 from sand.services.sending import SendingService
 from sand.services.voice_eln import VoiceElnService
@@ -17,6 +18,10 @@ CLIENT_ERROR_STATUSES = (400, 404, 409)
 
 def voice_service(request: Request) -> VoiceElnService:
     return request.app.state.voice_eln
+
+
+def inputs_service(request: Request) -> InputsService:
+    return request.app.state.inputs
 
 
 def sending_service(request: Request) -> SendingService:

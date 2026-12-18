@@ -6,6 +6,7 @@ from sand.apis.deps import get_bearer_token
 from sand.apis.shared.http import (
     entry_response,
     http_error,
+    inputs_service,
     read_upload,
     voice_service,
     who_am_i,
@@ -29,15 +30,16 @@ from sand.models.input_collections import (
 from sand.rules.decisions import ready_keys, still_matching, with_confirmations
 from sand.rules.final_sheet import busy, not_ready
 from sand.rules.job_status import Status, is_of, reports
-from sand.services.nomad_api import NomadAPIError
-from sand.services.stop_command import without_stop
-from sand.services.voice_eln import (
+from sand.services.inputs import (
     AUDIO_EXTENSIONS,
     AudioUpload,
+    InputsService,
     LiveTranscript,
-    VoiceElnService,
     normalize_audio_filename,
 )
+from sand.services.nomad_api import NomadAPIError
+from sand.services.stop_command import without_stop
+from sand.services.voice_eln import VoiceElnService
 from sand.sheet_edit.session import (
     CONFIRMATIONS_FILE,
     FINAL_FILE,
@@ -72,6 +74,7 @@ async def add_audio(  # noqa: PLR0913
     display-only and whisper transcribes the audio (issue #47).
     """
     voice = voice_service(request)
+    input_service = inputs_service(request)
     token = get_bearer_token(request)
 
     filename = normalize_audio_filename(file.filename or 'audio.m4a')
@@ -94,7 +97,7 @@ async def add_audio(  # noqa: PLR0913
                     model=f'deepgram/{request.app.state.deepgram_model}',
                     by=(await who_am_i(client))['user_id'],
                 )
-            result = await voice.add_audio(
+            result = await input_service.add_audio(
                 client,
                 upload_id,
                 AudioUpload(audio=audio, filename=filename, label=label, live=live),
@@ -123,6 +126,7 @@ async def add_note(
     can hold more than one).
     """
     voice = voice_service(request)
+    input_service = inputs_service(request)
     token = get_bearer_token(request)
 
     if not body.text.strip():
@@ -130,7 +134,7 @@ async def add_note(
 
     try:
         async with voice.build_client(token) as client:
-            result = await voice.add_written_note(
+            result = await input_service.add_written_note(
                 client,
                 upload_id,
                 body.text,
@@ -154,11 +158,12 @@ async def list_inputs(
 ) -> InputListResponse:
     """All of the experiment's inputs, in order."""
     voice = voice_service(request)
+    input_service = inputs_service(request)
     token = get_bearer_token(request)
 
     try:
         async with voice.build_client(token) as client:
-            inputs = await voice.collect_inputs(
+            inputs = await input_service.collect_inputs(
                 client, upload_id, collection_entry_id=collection_entry_id
             )
             status = await voice.writer.read_json(client, upload_id, STATUS_FILE)
@@ -216,6 +221,7 @@ async def revise_input(
     a recording is transcribed: the machine's text would replace it. Only
     entries referenced by the collection are revisable."""
     voice = voice_service(request)
+    input_service = inputs_service(request)
     token = get_bearer_token(request)
     text = body.text.strip()
     if not text:
@@ -227,7 +233,7 @@ async def revise_input(
         async with upload_lock(upload_id), voice.build_client(token) as client:
             await _unlocked(client, voice, upload_id, entry_id)
             item = await _input_of(
-                client, voice, upload_id, collection_entry_id, entry_id
+                client, input_service, upload_id, collection_entry_id, entry_id
             )
             if item is not None and item.transcribing:
                 raise HTTPException(
@@ -240,7 +246,7 @@ async def revise_input(
             # for an input the revision is refused on
             if item is not None:
                 await _drop_decisions(client, voice, upload_id, entry_id)
-            kind = await voice.revise_input(
+            kind = await input_service.revise_input(
                 client,
                 upload_id,
                 entry_id,
@@ -267,11 +273,12 @@ async def revise_input_label(
 ) -> ReviseInputResponse:
     """Set the free-text label of one input; empty clears it."""
     voice = voice_service(request)
+    input_service = inputs_service(request)
     token = get_bearer_token(request)
 
     try:
         async with voice.build_client(token) as client:
-            kind = await voice.revise_input_label(
+            kind = await input_service.revise_input_label(
                 client,
                 upload_id,
                 entry_id,
@@ -294,17 +301,18 @@ async def delete_input(
     """Delete one input: its entry, a recording's audio, and the
     collection's reference to it."""
     voice = voice_service(request)
+    input_service = inputs_service(request)
     token = get_bearer_token(request)
 
     try:
         async with upload_lock(upload_id), voice.build_client(token) as client:
             await _unlocked(client, voice, upload_id, entry_id)
             item = await _input_of(
-                client, voice, upload_id, collection_entry_id, entry_id
+                client, input_service, upload_id, collection_entry_id, entry_id
             )
             if item is not None:
                 await _drop_decisions(client, voice, upload_id, entry_id)
-            await voice.delete_input(
+            await input_service.delete_input(
                 client,
                 upload_id,
                 entry_id,
@@ -367,14 +375,14 @@ def _applied_inputs(
 
 async def _input_of(
     client,
-    voice: VoiceElnService,
+    input_service: InputsService,
     upload_id: str,
     collection_entry_id: str,
     entry_id: str,
 ):
     """The collection's input of this entry id; None when it is not one
     (the revise or delete that follows refuses it)."""
-    inputs = await voice.collect_inputs(
+    inputs = await input_service.collect_inputs(
         client, upload_id, collection_entry_id=collection_entry_id
     )
     return next((i for i in inputs if i.entry_id == entry_id), None)

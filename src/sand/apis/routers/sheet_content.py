@@ -6,7 +6,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from sand.apis.deps import get_bearer_token
-from sand.apis.shared.http import http_error, voice_service
+from sand.apis.shared.http import http_error, inputs_service, voice_service
 from sand.apis.shared.sheet_files import final_sheet
 from sand.rules.job_status import is_of, job_running
 from sand.services.nomad_api import XLSX_CONTENT_TYPE, NomadAPIError
@@ -141,11 +141,14 @@ async def download_final_sheet(
 ) -> Response:
     """The sheet as an xlsx download under the sheet's name (`final_sheet`)."""
     voice = voice_service(request)
+    input_service = inputs_service(request)
     token = get_bearer_token(request)
 
     try:
         async with voice.build_client(token) as client:
-            sheet = await final_sheet(client, voice, upload_id, collection_entry_id)
+            sheet = await final_sheet(
+                client, voice, input_service, upload_id, collection_entry_id
+            )
             name = await voice.input_collection_name(
                 client, upload_id, collection_entry_id
             )

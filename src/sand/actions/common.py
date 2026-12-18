@@ -29,6 +29,12 @@ def voice_service():
     return VoiceElnService(base_url=entry_point.nomad_base_url)
 
 
+def inputs_service():
+    from sand.services.inputs import InputsService
+
+    return InputsService(voice_service())
+
+
 def user_token(user_id: str) -> str:
     from nomad.auth.tokens import generate_simple_token
 

@@ -7,7 +7,7 @@ from http import HTTPStatus
 import pytest
 from nomad_fakes import COLLECTION, UPLOAD, USER, FakeVoice, api, note
 
-from sand.services.voice_eln import CollectedInput, LiveTranscript
+from sand.services.inputs import CollectedInput, LiveTranscript
 from sand.sheet_edit.session import CONFIRMATIONS_FILE, STATUS_FILE
 
 pytestmark = pytest.mark.asyncio
