@@ -35,9 +35,11 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from sand.sheet_edit.catalog import Catalog, build
+from sand.sheet_edit.checks.base import column_name
+from sand.sheet_edit.checks.old_value import read_old
 from sand.sheet_edit.coverage import coverage
 from sand.sheet_edit.edits import ProposedEdits
-from sand.sheet_edit.ground import Grounded, Refused, column_name, ground, read_old
+from sand.sheet_edit.ground import Grounded, Refused, ground
 from sand.sheet_edit.preview import edit_summary, preview
 from sand.sheet_edit.reads import Reads, holds, reads_of
 from sand.sheet_edit.resolve import known_step

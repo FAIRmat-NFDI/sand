@@ -1,7 +1,8 @@
 from sand.sheet_edit.apply import apply_all, interpret_instruction
 from sand.sheet_edit.catalog import build
+from sand.sheet_edit.checks.old_value import read_old
 from sand.sheet_edit.edits import Anchor, Edit, NotFound, ProposedEdits, Range, Samples
-from sand.sheet_edit.ground import Refused, read_old
+from sand.sheet_edit.ground import Refused
 from sand.sheet_edit.write import verify
 
 CLEAN_SOLVENT_2, CLEAN_TIME_2, VARIATION, SPEED = 'C013', 'C014', 'C007', 'C025'

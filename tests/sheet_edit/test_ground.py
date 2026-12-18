@@ -4,17 +4,11 @@ import pytest
 from synthetic_sheet import edited, letter, with_formula_results
 
 from sand.sheet_edit.catalog import build
+from sand.sheet_edit.checks.base import Refusal, same_value
+from sand.sheet_edit.checks.rows import resolve_rows, sample_by_label
+from sand.sheet_edit.checks.sample_words import said_samples
 from sand.sheet_edit.edits import Anchor, Edit, Range, Samples, Where
-from sand.sheet_edit.ground import (
-    Grounded,
-    Refusal,
-    Refused,
-    ground,
-    resolve_rows,
-    said_samples,
-    same_value,
-    sample_by_label,
-)
+from sand.sheet_edit.ground import Grounded, Refused, ground
 
 INFO = 'Experiment Info'
 SPEED, VARIATION, DEPOSITION, SUBSTRATE, NOTES = 'C025', 'C007', 'C056', 'C055', 'C029'
