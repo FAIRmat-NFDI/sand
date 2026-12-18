@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Request
 
 from sand.apis.deps import get_bearer_token
-from sand.apis.shared.http import http_error, voice_service, who_am_i
+from sand.apis.shared.http import http_error, inputs_service, voice_service, who_am_i
 from sand.apis.shared.job_guard import not_while_running, upload_lock
 from sand.apis.shared.sheet_files import stored_status
 from sand.models.input_collections import JobResponse
@@ -52,6 +52,7 @@ async def start_edit_async(
     """Start the edit job: every input interpreted against the uploaded
     sheet, the confirmed edits written. Poll /edit-status for progress."""
     voice = voice_service(request)
+    input_service = inputs_service(request)
     token = get_bearer_token(request)
 
     async with upload_lock(upload_id):
@@ -67,7 +68,7 @@ async def start_edit_async(
                         status_code=404,
                         detail='no sheet was uploaded here',
                     )
-                inputs = await voice.collect_inputs(
+                inputs = await input_service.collect_inputs(
                     client, upload_id, collection_entry_id=collection_entry_id
                 )
                 # with every update deleted, a job still writes the

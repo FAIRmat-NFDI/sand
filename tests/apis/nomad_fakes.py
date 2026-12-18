@@ -9,8 +9,9 @@ import httpx
 from fastapi import FastAPI
 
 from sand.apis.routers.input_collections import router
+from sand.services.inputs import CollectedInput
 from sand.services.nomad_api import NomadAPIError
-from sand.services.voice_eln import CollectedInput, EntryHandle, InputCollectionSummary
+from sand.services.voice_eln import EntryHandle, InputCollectionSummary
 
 UPLOAD = 'upload-1'
 COLLECTION = 'collection-1'
@@ -242,7 +243,9 @@ def api(voice: FakeVoice, token: str | None = TOKEN) -> httpx.AsyncClient:
     app = FastAPI()
     app.include_router(router, prefix='/api')
     app.state.voice_eln = voice
-    app.state.sending = voice  # the one fake plays both services
+    # the one fake plays all three services
+    app.state.inputs = voice
+    app.state.sending = voice
     headers = {} if token is None else {'Authorization': f'Bearer {token}'}
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url='http://sand', headers=headers

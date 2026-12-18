@@ -7,7 +7,13 @@ from fastapi import APIRouter, HTTPException, Request
 
 from sand import feedback
 from sand.apis.deps import get_bearer_token
-from sand.apis.shared.http import http_error, user_name, voice_service, who_am_i
+from sand.apis.shared.http import (
+    http_error,
+    inputs_service,
+    user_name,
+    voice_service,
+    who_am_i,
+)
 from sand.apis.shared.job_guard import not_while_running, upload_lock
 from sand.apis.shared.sheet_files import (
     LOCKED,
@@ -33,6 +39,7 @@ from sand.rules.decisions import (
     undecided_keys,
 )
 from sand.rules.job_status import ShownReport, Status, reports
+from sand.services.inputs import InputsService
 from sand.services.nomad_api import NomadAPIError
 from sand.services.voice_eln import VoiceElnService
 from sand.sheet_edit.session import (
@@ -50,6 +57,7 @@ router = APIRouter()
 async def _decidable(  # noqa: PLR0913
     client,
     voice: VoiceElnService,
+    input_service: InputsService,
     upload_id: str,
     collection_entry_id: str,
     *,
@@ -76,7 +84,7 @@ async def _decidable(  # noqa: PLR0913
         )
     # a decision is on the words the report read, and on the sheet the
     # inputs above leave: not on a report the next run reads anew
-    inputs = await voice.collect_inputs(
+    inputs = await input_service.collect_inputs(
         client, upload_id, collection_entry_id=collection_entry_id
     )
     texts = {i.entry_id: i.text for i in inputs}
@@ -117,6 +125,7 @@ async def confirm_edits(
     the sheet (its answers are cached, so the run costs no model calls).
     An already confirmed key keeps its first record."""
     voice = voice_service(request)
+    input_service = inputs_service(request)
     token = get_bearer_token(request)
 
     if not body.keys:
@@ -126,6 +135,7 @@ async def confirm_edits(
             status, by_key = await _decidable(
                 client,
                 voice,
+                input_service,
                 upload_id,
                 collection_entry_id,
                 keys=body.keys,

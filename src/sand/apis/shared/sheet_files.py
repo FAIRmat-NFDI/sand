@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from sand.rules.decisions import with_confirmations
 from sand.rules.final_sheet import busy, not_ready
 from sand.rules.job_status import Status, is_of, stopped_as_failed
+from sand.services.inputs import InputsService
 from sand.services.voice_eln import VoiceElnService
 from sand.sheet_edit.session import (
     CHECKPOINT_FILE,
@@ -140,7 +141,11 @@ async def stored_checkpoint(
 
 
 async def final_sheet(
-    client, voice: VoiceElnService, upload_id: str, collection_entry_id: str
+    client,
+    voice: VoiceElnService,
+    input_service: InputsService,
+    upload_id: str,
+    collection_entry_id: str,
 ) -> bytes:
     """The sheet the last completed job left (the original plus the
     confirmed edits), once every edit is decided; or the uploaded one
@@ -169,7 +174,7 @@ async def final_sheet(
         confirmed = await stored_confirmations(client, voice, upload_id)
         rejected = await stored_rejections(client, voice, upload_id)
         status = with_confirmations(status, confirmed, rejected)
-    inputs = await voice.collect_inputs(
+    inputs = await input_service.collect_inputs(
         client, upload_id, collection_entry_id=collection_entry_id
     )
     texts = {i.entry_id: i.text for i in inputs}

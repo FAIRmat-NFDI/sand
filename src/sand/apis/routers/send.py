@@ -5,7 +5,12 @@ import asyncio
 from fastapi import APIRouter, HTTPException, Request
 
 from sand.apis.deps import get_bearer_token
-from sand.apis.shared.http import http_error, sending_service, voice_service
+from sand.apis.shared.http import (
+    http_error,
+    inputs_service,
+    sending_service,
+    voice_service,
+)
 from sand.apis.shared.job_guard import upload_lock
 from sand.apis.shared.sheet_files import final_sheet, write_checked
 from sand.models.input_collections import SentSheetModel
@@ -56,6 +61,7 @@ async def send_sheet(
     another's, in the sheet or in NOMAD: NOMAD's parsers find samples by
     it. Sent again, it replaces the sheet there (`_sent_before`)."""
     voice = voice_service(request)
+    input_service = inputs_service(request)
     sending = sending_service(request)
     token = get_bearer_token(request)
 
@@ -65,7 +71,9 @@ async def send_sheet(
             sent = await sending.sent_sheet(
                 client, upload_id, collection_entry_id, wait=True
             )
-            sheet = await final_sheet(client, voice, upload_id, collection_entry_id)
+            sheet = await final_sheet(
+                client, voice, input_service, upload_id, collection_entry_id
+            )
             built = await asyncio.to_thread(catalog.build, sheet)
             why = not_sendable(built)
             if why is not None:
