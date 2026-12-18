@@ -15,7 +15,6 @@ from sand.apis.shared.http import (
     sending_service,
     voice_service,
 )
-from sand.apis.shared.sheet_files import JSON_TYPE, json_bytes
 from sand.models.input_collections import (
     BatchListResponse,
     BatchModel,
@@ -25,10 +24,10 @@ from sand.models.input_collections import (
     OriginModel,
     RenameRequest,
 )
-from sand.services.nomad_api import XLSX_CONTENT_TYPE, NomadAPIError, entry_mainfile
+from sand.services.nomad_api import NomadAPIError, entry_mainfile
 from sand.services.voice_eln import EntryHandle, VoiceElnService
-from sand.sheet_edit.session import COPIED_FROM_FILE, ORIGINAL_FILE
 from sand.sheet_edit.workbook import ingest_problems
+from sand.sheet_store import SheetStore
 
 router = APIRouter()
 
@@ -156,13 +155,7 @@ async def create_sheet_input_collection(
 
     try:
         async with voice.build_client(token) as client:
-            result = await _new_sheet(
-                client,
-                voice,
-                name,
-                file_name,
-                [(ORIGINAL_FILE, xlsx, XLSX_CONTENT_TYPE)],
-            )
+            result = await _new_sheet(client, voice, name, file_name, xlsx)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
@@ -209,14 +202,7 @@ async def create_sheet_from_batch(
                 'name': batch,
             }
             result = await _new_sheet(
-                client,
-                voice,
-                name,
-                file_name,
-                [
-                    (ORIGINAL_FILE, xlsx, XLSX_CONTENT_TYPE),
-                    (COPIED_FROM_FILE, json_bytes(origin), JSON_TYPE),
-                ],
+                client, voice, name, file_name, xlsx, copied_from=origin
             )
     except NomadAPIError as exc:
         raise http_error(exc) from exc
@@ -224,30 +210,22 @@ async def create_sheet_from_batch(
     return _new_sheet_model(voice, name, result)
 
 
-async def _new_sheet(
+async def _new_sheet(  # noqa: PLR0913
     client,
     voice: VoiceElnService,
     name: str,
     file_name: str,
-    files: list[tuple[str, bytes, str]],
+    xlsx: bytes,
+    *,
+    copied_from: dict | None = None,
 ) -> EntryHandle:
-    """A collection with its sheet_edit/ files (the original, unchanged,
-    among them), in one write; all of it or nothing."""
-    directory = ORIGINAL_FILE.rpartition('/')[0]
-    if any(path.rpartition('/')[0] != directory for path, _, _ in files):
-        raise ValueError(f'_new_sheet writes files of {directory}/ only')
+    """A collection with its original sheet, unchanged, and where that was
+    copied from, in one write; all of it or nothing."""
     # the file's name is the original's download name later
     result = await voice.create_input_collection(client, name, description=file_name)
     try:
-        await voice.writer.upload_raw_files(
-            client,
-            result.upload_id,
-            [
-                (path.rpartition('/')[2], content, ctype)
-                for path, content, ctype in files
-            ],
-            directory=directory,
-        )
+        store = SheetStore(voice.writer, client, result.upload_id)
+        await store.write(original=xlsx, copied_from=copied_from)
     except NomadAPIError as exc:
         # without its sheet the collection's edit job can only fail: take
         # it back
@@ -283,9 +261,8 @@ async def sheet_origin(upload_id: str, request: Request) -> OriginModel | None:
 
     try:
         async with voice.build_client(token) as client:
-            origin = await voice.writer.read_json(
-                client, upload_id, COPIED_FROM_FILE, wait=False
-            )
+            store = SheetStore(voice.writer, client, upload_id)
+            origin = await store.copied_from(wait=False)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 

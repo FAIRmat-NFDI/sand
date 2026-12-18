@@ -12,7 +12,7 @@ from sand.models.input_collections import JobResponse
 from sand.rules.job_status import Status, failed, is_of, reports, starting
 from sand.services.nomad_api import NomadAPIError
 from sand.services.voice_eln import VoiceElnService
-from sand.sheet_edit.session import ORIGINAL_FILE, STATUS_FILE
+from sand.sheet_store import SheetStore
 
 router = APIRouter()
 
@@ -38,7 +38,7 @@ async def _release_reservation(
     opens the guard while that job runs."""
     try:
         async with voice.build_client(token) as client:
-            await voice.writer.write_json(client, upload_id, STATUS_FILE, status)
+            await SheetStore(voice.writer, client, upload_id).write_status(status)
     except NomadAPIError:
         pass
 
@@ -58,11 +58,10 @@ async def start_edit_async(
     async with upload_lock(upload_id):
         try:
             async with voice.build_client(token) as client:
-                status = await voice.writer.read_json(client, upload_id, STATUS_FILE)
+                store = SheetStore(voice.writer, client, upload_id)
+                status = await store.status()
                 not_while_running(status, 'wait for it to finish')
-                original = await voice.writer.read_raw_file(
-                    client, upload_id, ORIGINAL_FILE
-                )
+                original = await store.original()
                 if original is None:
                     raise HTTPException(
                         status_code=404,
@@ -90,7 +89,7 @@ async def start_edit_async(
                 # replace them; nothing is decided on them while it starts
                 now = datetime.now(timezone.utc)
                 reserved = starting(collection_entry_id, last, now)
-                await voice.writer.write_json(client, upload_id, STATUS_FILE, reserved)
+                await store.write_status(reserved)
         except NomadAPIError as exc:
             raise http_error(exc) from exc
 
@@ -119,7 +118,8 @@ async def _read_edit_status(
 ) -> Status:
     try:
         async with voice.build_client(token) as client:
-            return await stored_status(client, voice, upload_id, collection_entry_id)
+            store = SheetStore(voice.writer, client, upload_id)
+            return await stored_status(store, collection_entry_id)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 

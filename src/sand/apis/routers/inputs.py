@@ -39,15 +39,11 @@ from sand.services.inputs import (
 )
 from sand.services.nomad_api import NomadAPIError
 from sand.services.stop_command import without_stop
-from sand.services.voice_eln import VoiceElnService
 from sand.sheet_edit.session import (
-    CONFIRMATIONS_FILE,
-    FINAL_FILE,
-    REJECTIONS_FILE,
-    STATUS_FILE,
     Confirmation,
     confirmations_json,
 )
+from sand.sheet_store import SheetStore
 
 router = APIRouter()
 
@@ -163,24 +159,23 @@ async def list_inputs(
 
     try:
         async with voice.build_client(token) as client:
+            store = SheetStore(voice.writer, client, upload_id)
             inputs = await input_service.collect_inputs(
                 client, upload_id, collection_entry_id=collection_entry_id
             )
-            status = await voice.writer.read_json(client, upload_id, STATUS_FILE)
-            confirmed = await stored_confirmations(client, voice, upload_id)
+            status = await store.status()
+            confirmed = await stored_confirmations(store)
             ours = status if is_of(status, collection_entry_id) else None
             # first: the block brings the reports up to date, in place
             applied = _applied_inputs(ours, confirmed)
             block = await _sheet_block(
-                client,
-                voice,
-                upload_id,
+                store,
                 collection_entry_id,
                 status=status,
                 confirmed=confirmed,
                 texts={i.entry_id: i.text for i in inputs},
             )
-            locked = await stored_checkpoint(client, voice, upload_id)
+            locked = await stored_checkpoint(store)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
@@ -231,7 +226,8 @@ async def revise_input(
 
     try:
         async with upload_lock(upload_id), voice.build_client(token) as client:
-            await _unlocked(client, voice, upload_id, entry_id)
+            store = SheetStore(voice.writer, client, upload_id)
+            await _unlocked(store, entry_id)
             item = await _input_of(
                 client, input_service, upload_id, collection_entry_id, entry_id
             )
@@ -245,7 +241,7 @@ async def revise_input(
             # count as confirmed again if its words were changed back; not
             # for an input the revision is refused on
             if item is not None:
-                await _drop_decisions(client, voice, upload_id, entry_id)
+                await _drop_decisions(store, entry_id)
             kind = await input_service.revise_input(
                 client,
                 upload_id,
@@ -306,12 +302,13 @@ async def delete_input(
 
     try:
         async with upload_lock(upload_id), voice.build_client(token) as client:
-            await _unlocked(client, voice, upload_id, entry_id)
+            store = SheetStore(voice.writer, client, upload_id)
+            await _unlocked(store, entry_id)
             item = await _input_of(
                 client, input_service, upload_id, collection_entry_id, entry_id
             )
             if item is not None:
-                await _drop_decisions(client, voice, upload_id, entry_id)
+                await _drop_decisions(store, entry_id)
             await input_service.delete_input(
                 client,
                 upload_id,
@@ -324,17 +321,13 @@ async def delete_input(
     return Response(status_code=204)
 
 
-async def _unlocked(
-    client, voice: VoiceElnService, upload_id: str, entry_id: str
-) -> None:
-    if entry_id in await stored_checkpoint(client, voice, upload_id, strict=True):
+async def _unlocked(store: SheetStore, entry_id: str) -> None:
+    if entry_id in await stored_checkpoint(store, strict=True):
         raise HTTPException(status_code=409, detail=LOCKED)
 
 
-async def _sheet_block(  # noqa: PLR0913
-    client,
-    voice: VoiceElnService,
-    upload_id: str,
+async def _sheet_block(
+    store: SheetStore,
     collection_entry_id: str,
     *,
     status: Status | None,
@@ -347,10 +340,10 @@ async def _sheet_block(  # noqa: PLR0913
     if why is not None or status is None:
         return why or not_ready(None, texts, final_stored=False)
     if status.get('phase') == 'completed':
-        rejected = await stored_rejections(client, voice, upload_id)
+        rejected = await stored_rejections(store)
         status = with_confirmations(status, confirmed, rejected)
         return not_ready(status, texts, final_stored=True)
-    final = await voice.writer.read_raw_file(client, upload_id, FINAL_FILE)
+    final = await store.final()
     return not_ready(status, texts, final_stored=final is not None)
 
 
@@ -388,21 +381,17 @@ async def _input_of(
     return next((i for i in inputs if i.entry_id == entry_id), None)
 
 
-async def _drop_decisions(
-    client, voice: VoiceElnService, upload_id: str, entry_id: str
-) -> None:
+async def _drop_decisions(store: SheetStore, entry_id: str) -> None:
     """Remove the confirmations and rejections of an input that was
     revised or deleted: they were bound to its old words, and words
     changed back must not count as decided again. The next job reads it
     (and every later input, whose sheet before changed) anew. Both files
     are read before either is written: a damaged one changes nothing."""
-    confirmed = await stored_confirmations(client, voice, upload_id, strict=True)
-    rejected = await stored_rejections(client, voice, upload_id, strict=True)
+    confirmed = await stored_confirmations(store, strict=True)
+    rejected = await stored_rejections(store, strict=True)
     kept = {key: c for key, c in confirmed.items() if c.input != entry_id}
     if len(kept) < len(confirmed):
-        await voice.writer.write_json(
-            client, upload_id, CONFIRMATIONS_FILE, confirmations_json(kept)
-        )
+        await store.write_confirmations(confirmations_json(kept))
     still = {key: r for key, r in rejected.items() if r['input'] != entry_id}
     if len(still) < len(rejected):
-        await voice.writer.write_json(client, upload_id, REJECTIONS_FILE, still)
+        await store.write_rejections(still)

@@ -1,6 +1,6 @@
 """The edit job's status: the one place that says what is in it, builds
 it and asks it questions. The API reserves it, the job writes it, the
-page polls it (`session.STATUS_FILE`). No HTTP and no NOMAD here, and no
+page polls it (`SheetStore.status`). No HTTP and no NOMAD here, and no
 clock where the workflow calls: Temporal replays it, so `now` is passed.
 
 The page reads the same names: a field renamed here is renamed in

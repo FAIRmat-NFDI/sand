@@ -12,14 +12,14 @@ from sand.apis.shared.http import (
     voice_service,
 )
 from sand.apis.shared.job_guard import upload_lock
-from sand.apis.shared.sheet_files import final_sheet, write_checked
+from sand.apis.shared.sheet_files import final_sheet
 from sand.models.input_collections import SentSheetModel
 from sand.rules.sending import is_are, nomad_ids, not_same_batch, not_sendable, some_of
 from sand.services.nomad_api import NomadAPIError
 from sand.services.voice_eln import EntryHandle, VoiceElnService
 from sand.sheet_edit import catalog
-from sand.sheet_edit.session import SENT_FILE
 from sand.sheet_edit.workbook import sha256
+from sand.sheet_store import NotStored, SheetStore
 
 router = APIRouter()
 
@@ -67,12 +67,13 @@ async def send_sheet(
 
     try:
         async with upload_lock(upload_id), voice.build_client(token) as client:
+            store = SheetStore(voice.writer, client, upload_id)
             # waited for: the link of a send that timed out lands first
             sent = await sending.sent_sheet(
                 client, upload_id, collection_entry_id, wait=True
             )
             sheet = await final_sheet(
-                client, voice, input_service, upload_id, collection_entry_id
+                client, store, input_service, upload_id, collection_entry_id
             )
             built = await asyncio.to_thread(catalog.build, sheet)
             why = not_sendable(built)
@@ -82,7 +83,7 @@ async def send_sheet(
             published = (
                 await sending.upload_published(client, sent.upload_id) if sent else None
             )
-            records = await voice.writer.read_json(client, upload_id, SENT_FILE) or {}
+            records = await store.sent() or {}
             if published is None:
                 # never sent, or its upload deleted in NOMAD: a new one
                 sent = None
@@ -128,7 +129,12 @@ async def send_sheet(
                 'before': sha256(before) if before else None,
                 'sent': sha256(sheet),
             }
-            await write_checked(client, voice, upload_id, [(SENT_FILE, records)])
+            try:
+                await store.write(sent=records, check=True)
+            except NotStored as why:
+                raise HTTPException(
+                    status_code=502, detail=f'{why}; try again'
+                ) from why
             if sent is None:
                 sent = await sending.send_sheet(
                     client, upload_id, collection_entry_id, file_name, sheet
@@ -157,7 +163,7 @@ async def _sent_before(
 ) -> tuple[str, bytes]:
     """The sent sheet's file name and the sheet NOMAD holds, when sand may
     overwrite it: the one sand sent last, or the one before it when that
-    send failed (`record`, the collection's in `SENT_FILE`). Not one
+    send failed (`record`, the collection's in `SheetStore.sent`). Not one
     changed in NOMAD since, nor an older one put back there: the samples
     added after it have entries."""
     url = voice.upload_url(sent.upload_id)

@@ -11,13 +11,8 @@ from sand.apis.shared.sheet_files import final_sheet
 from sand.rules.job_status import is_of, job_running
 from sand.services.nomad_api import XLSX_CONTENT_TYPE, NomadAPIError
 from sand.sheet_edit import catalog, changelog, view
-from sand.sheet_edit.session import (
-    CHANGELOG_FILE,
-    FINAL_FILE,
-    ORIGINAL_FILE,
-    STATUS_FILE,
-)
 from sand.sheet_edit.workbook import sha256
+from sand.sheet_store import SheetStore
 
 router = APIRouter()
 
@@ -39,24 +34,17 @@ async def sheet_view(
 
     try:
         async with voice.build_client(token) as client:
-            original = await voice.writer.read_raw_file(
-                client, upload_id, ORIGINAL_FILE, wait=False
-            )
+            store = SheetStore(voice.writer, client, upload_id)
+            original = await store.original(wait=False)
             if original is None:
                 raise HTTPException(
                     status_code=404, detail='this sheet was not uploaded here'
                 )
-            final = await voice.writer.read_raw_file(
-                client, upload_id, FINAL_FILE, wait=False
-            )
+            final = await store.final(wait=False)
             raw_log = status = None
             if final is not None:
-                raw_log = await voice.writer.read_raw_file(
-                    client, upload_id, CHANGELOG_FILE, wait=False
-                )
-                status = await voice.writer.read_json(
-                    client, upload_id, STATUS_FILE, wait=False
-                )
+                raw_log = await store.changelog(wait=False)
+                status = await store.status(wait=False)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
@@ -107,9 +95,8 @@ async def download_original_sheet(
 
     try:
         async with voice.build_client(token) as client:
-            sheet = await voice.writer.read_raw_file(
-                client, upload_id, ORIGINAL_FILE, wait=False
-            )
+            store = SheetStore(voice.writer, client, upload_id)
+            sheet = await store.original(wait=False)
             if sheet is None:
                 raise HTTPException(
                     status_code=404,
@@ -146,8 +133,9 @@ async def download_final_sheet(
 
     try:
         async with voice.build_client(token) as client:
+            store = SheetStore(voice.writer, client, upload_id)
             sheet = await final_sheet(
-                client, voice, input_service, upload_id, collection_entry_id
+                client, store, input_service, upload_id, collection_entry_id
             )
             name = await voice.input_collection_name(
                 client, upload_id, collection_entry_id

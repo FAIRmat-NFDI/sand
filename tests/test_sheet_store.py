@@ -8,6 +8,7 @@ from nomad_fakes import UPLOAD, FakeWriter
 from sand.sheet_edit.session import (
     CACHE_FILE,
     CHANGELOG_FILE,
+    CHECKPOINT_FILE,
     CONFIRMATIONS_FILE,
     FINAL_FILE,
     ORIGINAL_FILE,
@@ -130,3 +131,62 @@ async def test_the_cache_files_of_other_jobs():
     await files.delete_cache(other)
     await files.delete_job_cache('job-1')
     assert set(writer.files) == {CACHE_FILE, STATUS_FILE}
+
+
+async def test_what_only_shows_reads_without_waiting():
+    writer = FakeWriter(files={ORIGINAL_FILE: b'ORIGINAL'})
+    files = store(writer)
+
+    await files.original()
+    await files.original(wait=False)
+    await files.status(wait=False)
+    await files.changelog(wait=False)
+
+    assert writer.reads == [
+        (ORIGINAL_FILE, True),
+        (ORIGINAL_FILE, False),
+        (STATUS_FILE, False),
+        (CHANGELOG_FILE, False),
+    ]
+
+
+async def test_a_new_sheet_and_where_it_was_copied_from():
+    writer = FakeWriter(writes_allowed=1)
+    files = store(writer)
+    origin = {'upload_id': 'up-b', 'entry_id': 'e-b', 'name': 'batch'}
+
+    await files.write(original=b'ORIGINAL', copied_from=origin)
+
+    assert await files.original() == b'ORIGINAL'
+    assert await files.copied_from() == origin
+
+
+async def test_the_decisions_are_written_and_taken_back():
+    writer = FakeWriter()
+    files = store(writer)
+
+    await files.write(
+        confirmations={'k1': {'by': 'user'}},
+        checkpoint={'inputs': ['n1']},
+        sent={'c1': {'file_name': 'batch.xlsx'}},
+        check=True,
+    )
+    await files.write_rejections({})
+    assert await files.confirmations() == {'k1': {'by': 'user'}}
+    assert await files.checkpoint() == {'n1'}
+    assert await files.sent() == {'c1': {'file_name': 'batch.xlsx'}}
+
+    await files.delete_confirmations_and_checkpoint()
+    assert await files.confirmations() == {}
+    assert await files.checkpoint() == set()
+    assert await files.rejections() == {}
+    # nothing there: no request, each one is a NOMAD run
+    writer.writes_allowed = 0
+    await files.delete_confirmations_and_checkpoint()
+
+
+async def test_a_damaged_checkpoint_is_not_read_as_none():
+    files = store(FakeWriter(files={CHECKPOINT_FILE: b'[1]'}))
+
+    with pytest.raises(ValueError, match='no list of inputs'):
+        await files.checkpoint()

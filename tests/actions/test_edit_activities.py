@@ -72,7 +72,7 @@ class FakeWriter:
     async def read_raw_file(self, client, upload_id, name, *, wait=True):
         return self.files.get(name)
 
-    async def read_json(self, client, upload_id, name):
+    async def read_json(self, client, upload_id, name, *, wait=True):
         raw = self.files.get(name)
         return None if raw is None else json.loads(raw)
 

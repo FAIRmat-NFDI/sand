@@ -21,7 +21,6 @@ from sand.apis.shared.sheet_files import (
     stored_confirmations,
     stored_rejections,
     stored_status,
-    write_checked,
 )
 from sand.models.input_collections import (
     ConfirmEditsRequest,
@@ -41,22 +40,18 @@ from sand.rules.decisions import (
 from sand.rules.job_status import ShownReport, Status, reports
 from sand.services.inputs import InputsService
 from sand.services.nomad_api import NomadAPIError
-from sand.services.voice_eln import VoiceElnService
 from sand.sheet_edit.session import (
-    CHECKPOINT_FILE,
-    CONFIRMATIONS_FILE,
-    REJECTIONS_FILE,
-    STATUS_FILE,
     Confirmation,
     confirmations_json,
 )
+from sand.sheet_store import NotStored, SheetStore
 
 router = APIRouter()
 
 
 async def _decidable(  # noqa: PLR0913
     client,
-    voice: VoiceElnService,
+    store: SheetStore,
     input_service: InputsService,
     upload_id: str,
     collection_entry_id: str,
@@ -67,7 +62,7 @@ async def _decidable(  # noqa: PLR0913
     """The last job's status and, by key, the report each key is a ready
     edit of: a key to confirm must be one, of an input whose words are
     the ones the report read, once every input is read."""
-    status = await stored_status(client, voice, upload_id, collection_entry_id)
+    status = await stored_status(store, collection_entry_id)
     not_while_running(status, f'{verb} when it has finished')
     if status.get('phase') != 'completed':
         # a failed job's or start's reports are shown, not decided on
@@ -132,9 +127,10 @@ async def confirm_edits(
         raise HTTPException(status_code=400, detail='no keys to confirm')
     try:
         async with upload_lock(upload_id), voice.build_client(token) as client:
+            store = SheetStore(voice.writer, client, upload_id)
             status, by_key = await _decidable(
                 client,
-                voice,
+                store,
                 input_service,
                 upload_id,
                 collection_entry_id,
@@ -149,11 +145,9 @@ async def confirm_edits(
                     status_code=409,
                     detail='the edits changed since they were shown; look at them again',
                 )
-            confirmed = await stored_confirmations(
-                client, voice, upload_id, strict=True
-            )
+            confirmed = await stored_confirmations(store, strict=True)
             # a damaged file stops it: what is rejected is not known
-            rejected = await stored_rejections(client, voice, upload_id, strict=True)
+            rejected = await stored_rejections(store, strict=True)
             by = user_name(await who_am_i(client))
             now = datetime.now(timezone.utc)
             for key in body.keys:
@@ -168,25 +162,21 @@ async def confirm_edits(
             }
             confirmed = still_matching(confirmed, ready)
             await _write_with_checkpoint(
-                client,
-                voice,
-                upload_id,
+                store,
                 status=status,
                 confirmed=confirmed,
                 by=by,
                 now=now,
             )
-            await _drop_lost_rejections(client, voice, upload_id, rejected, ready)
+            await _drop_lost_rejections(store, rejected, ready)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
     return ConfirmEditsResponse(confirmed=sorted(confirmed))
 
 
-async def _write_with_checkpoint(  # noqa: PLR0913
-    client,
-    voice: VoiceElnService,
-    upload_id: str,
+async def _write_with_checkpoint(
+    store: SheetStore,
     *,
     status: Status,
     confirmed: dict[str, Confirmation],
@@ -196,35 +186,32 @@ async def _write_with_checkpoint(  # noqa: PLR0913
     """Confirm all: the confirmations and the inputs it covered (every
     reported one, skipped ones too: #208), locked from now on; one
     request, so neither is stored without the other."""
-    covered = await stored_checkpoint(client, voice, upload_id, strict=True)
+    covered = await stored_checkpoint(store, strict=True)
     covered |= {
         report['entry_id'] for report in reports(status) if report.get('entry_id')
     }
     checkpoint = {'inputs': sorted(covered), 'by': by, 'at': now.isoformat()}
-    await write_checked(
-        client,
-        voice,
-        upload_id,
-        [
-            (CONFIRMATIONS_FILE, confirmations_json(confirmed)),
-            (CHECKPOINT_FILE, checkpoint),
-        ],
-    )
+    try:
+        await store.write(
+            confirmations=confirmations_json(confirmed),
+            checkpoint=checkpoint,
+            check=True,
+        )
+    except NotStored as why:
+        raise HTTPException(status_code=502, detail=f'{why}; try again') from why
 
 
-async def _drop_lost_rejections(
-    client, voice: VoiceElnService, upload_id: str, rejected: dict, ready: dict
-) -> None:
+async def _drop_lost_rejections(store: SheetStore, rejected: dict, ready: dict) -> None:
     """After a confirm: the rejections of the inputs decided that match
     none of their edits, as the confirmations are."""
     kept = still_matching(rejected, ready)
     if len(kept) < len(rejected):
-        await voice.writer.write_json(client, upload_id, REJECTIONS_FILE, kept)
+        await store.write_rejections(kept)
 
 
-async def _idle(client, voice: VoiceElnService, upload_id: str) -> None:
+async def _idle(store: SheetStore) -> None:
     """Decisions are taken back between runs: a running job reads them."""
-    status = await voice.writer.read_json(client, upload_id, STATUS_FILE)
+    status = await store.status()
     not_while_running(status, 'wait for it')
 
 
@@ -254,10 +241,11 @@ async def decide_round(
         )
     try:
         async with upload_lock(upload_id), voice.build_client(token) as client:
-            await _idle(client, voice, upload_id)
-            locked = await stored_checkpoint(client, voice, upload_id, strict=True)
-            rejected = await stored_rejections(client, voice, upload_id, strict=True)
-            status = await stored_status(client, voice, upload_id, collection_entry_id)
+            store = SheetStore(voice.writer, client, upload_id)
+            await _idle(store)
+            locked = await stored_checkpoint(store, strict=True)
+            rejected = await stored_rejections(store, strict=True)
+            status = await stored_status(store, collection_entry_id)
             by_key = report_by_key(status)
             not_ready = sorted(set(keys) - set(by_key))
             if not_ready:
@@ -265,9 +253,7 @@ async def decide_round(
                     status_code=422,
                     detail=f'not a ready edit of the last run: {", ".join(not_ready)}',
                 )
-            confirmed = await stored_confirmations(
-                client, voice, upload_id, strict=True
-            )
+            confirmed = await stored_confirmations(store, strict=True)
             written = sorted(set(keys) & set(confirmed))
             if written:
                 raise HTTPException(
@@ -300,7 +286,7 @@ async def decide_round(
                     },
                 )
             rejected = rejections_still_matching(rejected, status)
-            await voice.writer.write_json(client, upload_id, REJECTIONS_FILE, rejected)
+            await store.write_rejections(rejected)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
@@ -324,22 +310,15 @@ async def reset_decisions(
 
     try:
         async with upload_lock(upload_id), voice.build_client(token) as client:
-            await _idle(client, voice, upload_id)
+            store = SheetStore(voice.writer, client, upload_id)
+            await _idle(store)
             # damaged files are refused, not wiped: they need a look. All
             # are read before any is changed: one damaged changes nothing
-            await stored_confirmations(client, voice, upload_id, strict=True)
-            rejected = await stored_rejections(client, voice, upload_id, strict=True)
-            await stored_checkpoint(client, voice, upload_id, strict=True)
-            # a file only when it is there (an empty one too): each
-            # request is a NOMAD run. The checkpoint goes last: a reset
-            # that fails on the way leaves the inputs locked
+            await stored_confirmations(store, strict=True)
+            rejected = await stored_rejections(store, strict=True)
+            await stored_checkpoint(store, strict=True)
             if rejected:
-                await voice.writer.write_json(client, upload_id, REJECTIONS_FILE, {})
-            for file in (CONFIRMATIONS_FILE, CHECKPOINT_FILE):
-                if (
-                    await voice.writer.read_raw_file(client, upload_id, file)
-                    is not None
-                ):
-                    await voice.writer.delete_raw_file(client, upload_id, file)
+                await store.write_rejections({})
+            await store.delete_confirmations_and_checkpoint()
     except NomadAPIError as exc:
         raise http_error(exc) from exc
