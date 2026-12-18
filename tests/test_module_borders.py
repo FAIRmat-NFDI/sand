@@ -68,6 +68,10 @@ def test_a_package_imports_nothing_above_it(package):
     assert wrong == set()
 
 
+def test_the_experiments_service_does_not_know_of_sending():
+    assert 'sand.services.sending' not in imported('sand.services.voice_eln')
+
+
 def test_the_endpoint_topics_do_not_import_each_other():
     together = 'sand.apis.routers.input_collections'
     topics = [m for m in FILES if inside(m, 'sand.apis.routers') and m != together]

@@ -5,7 +5,7 @@ import asyncio
 from fastapi import APIRouter, HTTPException, Request
 
 from sand.apis.deps import get_bearer_token
-from sand.apis.shared.http import http_error, voice_service
+from sand.apis.shared.http import http_error, sending_service, voice_service
 from sand.apis.shared.job_guard import upload_lock
 from sand.apis.shared.sheet_files import final_sheet, write_checked
 from sand.models.input_collections import SentSheetModel
@@ -27,11 +27,12 @@ async def sent_sheet(
 ) -> SentSheetModel | None:
     """Where the sheet was sent to NOMAD; null if not yet."""
     voice = voice_service(request)
+    sending = sending_service(request)
     token = get_bearer_token(request)
 
     try:
         async with voice.build_client(token) as client:
-            sent = await voice.sent_sheet(client, upload_id, collection_entry_id)
+            sent = await sending.sent_sheet(client, upload_id, collection_entry_id)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
@@ -55,12 +56,13 @@ async def send_sheet(
     another's, in the sheet or in NOMAD: NOMAD's parsers find samples by
     it. Sent again, it replaces the sheet there (`_sent_before`)."""
     voice = voice_service(request)
+    sending = sending_service(request)
     token = get_bearer_token(request)
 
     try:
         async with upload_lock(upload_id), voice.build_client(token) as client:
             # waited for: the link of a send that timed out lands first
-            sent = await voice.sent_sheet(
+            sent = await sending.sent_sheet(
                 client, upload_id, collection_entry_id, wait=True
             )
             sheet = await final_sheet(client, voice, upload_id, collection_entry_id)
@@ -70,7 +72,7 @@ async def send_sheet(
                 raise HTTPException(status_code=422, detail=why)
             lab_ids = nomad_ids(built)
             published = (
-                await voice.upload_published(client, sent.upload_id) if sent else None
+                await sending.upload_published(client, sent.upload_id) if sent else None
             )
             records = await voice.writer.read_json(client, upload_id, SENT_FILE) or {}
             if published is None:
@@ -82,7 +84,7 @@ async def send_sheet(
                     lab_ids,
                 )
                 # first: its samples would count as in NOMAD already
-                await voice.take_back_left(client, upload_id, collection_entry_id)
+                await sending.take_back_left(client, upload_id, collection_entry_id)
             else:
                 if published:
                     raise HTTPException(
@@ -99,7 +101,7 @@ async def send_sheet(
                     raise HTTPException(status_code=409, detail=why)
                 old_ids = {s.nomad_id for s in old.samples}
                 new_ids = [i for i in lab_ids if i not in old_ids]
-            used = await voice.lab_ids_in_use(client, new_ids)
+            used = await sending.lab_ids_in_use(client, new_ids)
             if used:
                 raise HTTPException(
                     status_code=409,
@@ -120,7 +122,7 @@ async def send_sheet(
             }
             await write_checked(client, voice, upload_id, [(SENT_FILE, records)])
             if sent is None:
-                sent = await voice.send_sheet(
+                sent = await sending.send_sheet(
                     client, upload_id, collection_entry_id, file_name, sheet
                 )
             else:
@@ -135,7 +137,7 @@ async def send_sheet(
                         detail='the sheet in NOMAD was changed there just now, '
                         f'so it stays as it is: {voice.upload_url(sent.upload_id)}',
                     )
-                await voice.resend_sheet(client, sent, file_name, sheet)
+                await sending.resend_sheet(client, sent, file_name, sheet)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 

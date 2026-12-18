@@ -242,6 +242,7 @@ def api(voice: FakeVoice, token: str | None = TOKEN) -> httpx.AsyncClient:
     app = FastAPI()
     app.include_router(router, prefix='/api')
     app.state.voice_eln = voice
+    app.state.sending = voice  # the one fake plays both services
     headers = {} if token is None else {'Authorization': f'Bearer {token}'}
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url='http://sand', headers=headers

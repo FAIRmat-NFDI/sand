@@ -5,6 +5,7 @@ import json
 from fastapi import HTTPException, Request, UploadFile
 
 from sand.services.nomad_api import NomadAPIError, NomadAuthError, check_response
+from sand.services.sending import SendingService
 from sand.services.voice_eln import VoiceElnService
 
 # Keep in sync with MAX_UPLOAD_SIZE in apis/static/record.js.
@@ -16,6 +17,10 @@ CLIENT_ERROR_STATUSES = (400, 404, 409)
 
 def voice_service(request: Request) -> VoiceElnService:
     return request.app.state.voice_eln
+
+
+def sending_service(request: Request) -> SendingService:
+    return request.app.state.sending
 
 
 def http_error(exc: NomadAPIError) -> HTTPException:
