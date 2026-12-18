@@ -165,6 +165,10 @@ class UnitMismatch(Exception):
     """A range said with two units ('2 min to 30 s')."""
 
 
+# a conversion factor this near 1 is 1
+FLOAT_NOISE = 1e-9
+
+
 def same_unit(said: str, header: str) -> bool:
     """Whether `said` is the header's unit, in any spelling: 'revolutions
     per minute' is rpm, 'mmol/L' is mM. Never converts a value."""
@@ -177,7 +181,7 @@ def same_unit(said: str, header: str) -> bool:
         factor = _registry().Quantity(1, a).to(b).magnitude
     except Exception:  # another dimension, or an offset unit (°C, K)
         return False
-    return abs(factor - 1) < 1e-9  # noqa: PLR2004
+    return abs(factor - 1) < FLOAT_NOISE
 
 
 def convert(amount: Decimal, said: str, header: str) -> Decimal | None:
