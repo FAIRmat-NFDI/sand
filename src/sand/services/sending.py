@@ -11,6 +11,7 @@ from http import HTTPStatus
 import httpx
 from nomad.utils import generate_entry_id
 
+from sand.services.input_collections import EntryHandle, InputCollectionsService
 from sand.services.nomad_api import (
     UNPROCESSED_DIR,
     XLSX_CONTENT_TYPE,
@@ -22,7 +23,6 @@ from sand.services.nomad_api import (
     entry_ref,
     upload_id_from_ref,
 )
-from sand.services.voice_eln import EntryHandle, VoiceElnService
 
 # The lab's batch sheets in NOMAD: the Excel files its parser reads into a
 # batch, its samples and their process steps
@@ -67,11 +67,11 @@ def _sent_in(archive: dict) -> EntryHandle | None:
 
 
 class SendingService:
-    def __init__(self, voice: VoiceElnService) -> None:
+    def __init__(self, collections: InputCollectionsService) -> None:
         # the sheet's own upload: its files, and its collection, which
         # links the sent sheet
-        self._voice = voice
-        self._writer = voice.writer
+        self._collections = collections
+        self._writer = collections.writer
 
     async def list_batches(self, client: httpx.AsyncClient) -> list[BatchSummary]:
         """The user's batch sheets in NOMAD, newest first, published ones
@@ -172,7 +172,7 @@ class SendingService:
 
         Only for a collection that links no upload (`sent_sheet`, waited):
         the upload an earlier send left (`SENDING_FILE`) is deleted first."""
-        mainfile = await self._voice.resolve_collection_mainfile(
+        mainfile = await self._collections.resolve_collection_mainfile(
             client, upload_id, collection_entry_id
         )
         sending = await self.take_back_left(client, upload_id, collection_entry_id)
@@ -209,7 +209,7 @@ class SendingService:
             entry_id=generate_entry_id(data_upload_id, file_name),
         )
         try:
-            async with self._voice.collection_lock(upload_id, mainfile):
+            async with self._collections.collection_lock(upload_id, mainfile):
                 archive = await self._writer.read_archive(client, upload_id, mainfile)
                 data = archive.get('data')
                 if not isinstance(data, dict):
@@ -219,7 +219,9 @@ class SendingService:
                         step='read_collection',
                     )
                 data['derived_entries'] = [entry_ref(sent.upload_id, sent.entry_id)]
-                await self._voice.write_and_wait(client, upload_id, mainfile, archive)
+                await self._collections.write_and_wait(
+                    client, upload_id, mainfile, archive
+                )
         except (NomadAPIError, httpx.HTTPError) as exc:
             await self._unsend(client, upload_id, mainfile, sent, exc)
         return sent
@@ -359,7 +361,7 @@ class SendingService:
         """Where the sheet was sent (`send_sheet`), None if not yet.
         `wait`: once the upload is idle, so a link written by a send that
         timed out has landed."""
-        mainfile = await self._voice.resolve_collection_mainfile(
+        mainfile = await self._collections.resolve_collection_mainfile(
             client, upload_id, collection_entry_id
         )
         archive = await self._writer.read_archive(

@@ -1,4 +1,4 @@
-"""A fake NOMAD for the endpoint tests: the voice service over an
+"""A fake NOMAD for the endpoint tests: the three services over an
 in-memory raw-file store, and the app around the router."""
 
 import contextlib
@@ -9,9 +9,9 @@ import httpx
 from fastapi import FastAPI
 
 from sand.apis.routers.input_collections import router
+from sand.services.input_collections import EntryHandle, InputCollectionSummary
 from sand.services.inputs import CollectedInput
 from sand.services.nomad_api import NomadAPIError
-from sand.services.voice_eln import EntryHandle, InputCollectionSummary
 
 UPLOAD = 'upload-1'
 COLLECTION = 'collection-1'
@@ -25,7 +25,7 @@ def nomad_down(step: str) -> NomadAPIError:
 
 
 def nomad(me: dict):
-    """What the endpoints ask NOMAD directly, beside the voice service."""
+    """What the endpoints ask NOMAD directly, beside the services."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == '/users/me'
@@ -108,7 +108,7 @@ class FakeWriter:
 
 
 @dataclass
-class FakeVoice:
+class FakeServices:
     writer: FakeWriter = field(default_factory=FakeWriter)
     inputs: list[CollectedInput] = field(default_factory=list)
     name: str = 'batch 7'
@@ -246,13 +246,13 @@ def note(entry_id: str, text: str | None) -> CollectedInput:
     )
 
 
-def api(voice: FakeVoice, token: str | None = TOKEN) -> httpx.AsyncClient:
+def api(services: FakeServices, token: str | None = TOKEN) -> httpx.AsyncClient:
     app = FastAPI()
     app.include_router(router, prefix='/api')
-    app.state.voice_eln = voice
+    app.state.collections = services
     # the one fake plays all three services
-    app.state.inputs = voice
-    app.state.sending = voice
+    app.state.inputs = services
+    app.state.sending = services
     headers = {} if token is None else {'Authorization': f'Bearer {token}'}
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url='http://sand', headers=headers

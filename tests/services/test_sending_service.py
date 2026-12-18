@@ -15,9 +15,9 @@ from nomad_http_fake import (
     open_client,
 )
 
+from sand.services.input_collections import EXPERIMENT_MAINFILE, EntryHandle
 from sand.services.nomad_api import NomadAPIError, entry_ref
 from sand.services.sending import SENDING_FILE, SendingService
-from sand.services.voice_eln import EXPERIMENT_MAINFILE, EntryHandle
 
 
 def sending() -> SendingService:

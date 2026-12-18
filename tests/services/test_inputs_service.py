@@ -18,6 +18,7 @@ from nomad_http_fake import (
 )
 
 from sand.services import inputs
+from sand.services.input_collections import EXPERIMENT_MAINFILE
 from sand.services.inputs import (
     AUDIO_INPUT_M_DEF,
     WRITTEN_NOTE_M_DEF,
@@ -30,7 +31,6 @@ from sand.services.nomad_api import (
     NomadAPIError,
     entry_ref,
 )
-from sand.services.voice_eln import EXPERIMENT_MAINFILE
 
 
 @pytest.mark.asyncio

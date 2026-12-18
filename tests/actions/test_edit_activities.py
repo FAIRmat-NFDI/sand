@@ -107,7 +107,7 @@ class FakeWriter:
 
 
 @dataclass
-class FakeVoice:
+class FakeServices:
     writer: FakeWriter
     inputs: list[CollectedInput]
 
@@ -127,15 +127,15 @@ def collected(entry_id: str, text: str | None) -> CollectedInput:
 @pytest.fixture
 def upload(synthetic_xlsx, monkeypatch):
     """A collection with the synthetic sheet and two inputs."""
-    voice = FakeVoice(
+    collections = FakeServices(
         FakeWriter({ORIGINAL_FILE: synthetic_xlsx}),
         [collected('e1', SAID), collected('e2', 'clear solvent 2 of sample 1')],
     )
-    monkeypatch.setattr(common, 'voice_service', lambda: voice)
-    monkeypatch.setattr(common, 'inputs_service', lambda: voice)
+    monkeypatch.setattr(common, 'collections_service', lambda: collections)
+    monkeypatch.setattr(common, 'inputs_service', lambda: collections)
     monkeypatch.setattr(common, 'user_token', lambda user_id: 'token')
     monkeypatch.setattr(common, 'llm_model_name', lambda: MODEL)
-    return voice
+    return collections
 
 
 def job(upload, job_id='job-1') -> StoreInput:

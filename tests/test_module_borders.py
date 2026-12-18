@@ -74,7 +74,7 @@ def test_the_services_of_an_experiment_know_only_what_they_build_on():
     """Inputs and sending build on the experiments service; neither it
     nor the two know of the others."""
     experiments, inputs, sending = (
-        f'sand.services.{name}' for name in ('voice_eln', 'inputs', 'sending')
+        f'sand.services.{name}' for name in ('input_collections', 'inputs', 'sending')
     )
     assert not imported(experiments) & {inputs, sending}
     assert sending not in imported(inputs)

@@ -5,13 +5,18 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Request
 
 from sand.apis.deps import get_bearer_token
-from sand.apis.shared.http import http_error, inputs_service, voice_service, who_am_i
+from sand.apis.shared.http import (
+    collections_service,
+    http_error,
+    inputs_service,
+    who_am_i,
+)
 from sand.apis.shared.job_guard import not_while_running, upload_lock
 from sand.apis.shared.sheet_files import stored_status
 from sand.models.input_collections import JobResponse
 from sand.rules.job_status import Status, failed, is_of, reports, starting
+from sand.services.input_collections import InputCollectionsService
 from sand.services.nomad_api import NomadAPIError
-from sand.services.voice_eln import VoiceElnService
 from sand.sheet_store import SheetStore
 
 router = APIRouter()
@@ -30,15 +35,15 @@ async def _start_action(action_id: str, data) -> str:
 
 
 async def _release_reservation(
-    voice: VoiceElnService, token: str, upload_id: str, status: Status
+    collections: InputCollectionsService, token: str, upload_id: str, status: Status
 ) -> None:
     """A start that failed must not block retries until the staleness
     timeout; a NOMAD error here is secondary to the one being reported.
     Accepted: a start that raised after Temporal did create the workflow
     opens the guard while that job runs."""
     try:
-        async with voice.build_client(token) as client:
-            await SheetStore(voice.writer, client, upload_id).write_status(status)
+        async with collections.build_client(token) as client:
+            await SheetStore(collections.writer, client, upload_id).write_status(status)
     except NomadAPIError:
         pass
 
@@ -51,14 +56,14 @@ async def start_edit_async(
 ) -> JobResponse:
     """Start the edit job: every input interpreted against the uploaded
     sheet, the confirmed edits written. Poll /edit-status for progress."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     input_service = inputs_service(request)
     token = get_bearer_token(request)
 
     async with upload_lock(upload_id):
         try:
-            async with voice.build_client(token) as client:
-                store = SheetStore(voice.writer, client, upload_id)
+            async with collections.build_client(token) as client:
+                store = SheetStore(collections.writer, client, upload_id)
                 status = await store.status()
                 not_while_running(status, 'wait for it to finish')
                 original = await store.original()
@@ -108,17 +113,20 @@ async def start_edit_async(
             error = f'could not start the edit job: {exc}'
             now = datetime.now(timezone.utc)
             released = failed(starting(collection_entry_id, last, now), error)
-            await _release_reservation(voice, token, upload_id, released)
+            await _release_reservation(collections, token, upload_id, released)
             raise HTTPException(status_code=502, detail=error) from exc
     return JobResponse(job_id=job_id)
 
 
 async def _read_edit_status(
-    voice: VoiceElnService, token: str, upload_id: str, collection_entry_id: str
+    collections: InputCollectionsService,
+    token: str,
+    upload_id: str,
+    collection_entry_id: str,
 ) -> Status:
     try:
-        async with voice.build_client(token) as client:
-            store = SheetStore(voice.writer, client, upload_id)
+        async with collections.build_client(token) as client:
+            store = SheetStore(collections.writer, client, upload_id)
             return await stored_status(store, collection_entry_id)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
@@ -132,7 +140,7 @@ async def edit_status(
 ) -> dict:
     """The edit job's progress: the status file the workflow writes."""
     return await _read_edit_status(
-        voice_service(request),
+        collections_service(request),
         get_bearer_token(request),
         upload_id,
         collection_entry_id,

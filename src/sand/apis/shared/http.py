@@ -4,10 +4,10 @@ import json
 
 from fastapi import HTTPException, Request, UploadFile
 
+from sand.services.input_collections import InputCollectionsService
 from sand.services.inputs import InputsService
 from sand.services.nomad_api import NomadAPIError, NomadAuthError, check_response
 from sand.services.sending import SendingService
-from sand.services.voice_eln import VoiceElnService
 
 # Keep in sync with MAX_UPLOAD_SIZE in apis/static/record.js.
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
@@ -16,8 +16,8 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 CLIENT_ERROR_STATUSES = (400, 404, 409)
 
 
-def voice_service(request: Request) -> VoiceElnService:
-    return request.app.state.voice_eln
+def collections_service(request: Request) -> InputCollectionsService:
+    return request.app.state.collections
 
 
 def inputs_service(request: Request) -> InputsService:
@@ -61,11 +61,13 @@ async def read_upload(file: UploadFile) -> bytes:
     return bytes(buf)
 
 
-def entry_response(voice: VoiceElnService, upload_id: str, entry_id: str) -> dict:
+def entry_response(
+    collections: InputCollectionsService, upload_id: str, entry_id: str
+) -> dict:
     return {
         'upload_id': upload_id,
         'entry_id': entry_id,
-        'entry_url': voice.entry_url(upload_id, entry_id),
+        'entry_url': collections.entry_url(upload_id, entry_id),
     }
 
 

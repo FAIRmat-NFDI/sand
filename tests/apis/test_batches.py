@@ -3,7 +3,7 @@
 from http import HTTPStatus
 
 import pytest
-from nomad_fakes import FakeVoice, api, nomad_down
+from nomad_fakes import FakeServices, api, nomad_down
 
 from sand.services.sending import BatchSummary
 
@@ -11,8 +11,8 @@ pytestmark = pytest.mark.asyncio
 
 
 async def test_the_batches_in_nomad_are_listed():
-    voice = FakeVoice()
-    voice.batches = [
+    services = FakeServices()
+    services.batches = [
         BatchSummary(
             'up-a',
             'e-a',
@@ -25,7 +25,7 @@ async def test_the_batches_in_nomad_are_listed():
         BatchSummary('up-b', 'e-b', 'KIT_S_20260802_B2_0', None, True, None, 'failed'),
     ]
 
-    async with api(voice) as client:
+    async with api(services) as client:
         response = await client.get('/api/batches')
 
     assert response.status_code == HTTPStatus.OK, response.text
@@ -54,14 +54,14 @@ async def test_the_batches_in_nomad_are_listed():
 
 
 async def test_nomad_down_is_said():
-    voice = FakeVoice()
+    services = FakeServices()
 
     async def down(client):
         raise nomad_down('list_batches')
 
-    voice.list_batches = down
+    services.list_batches = down
 
-    async with api(voice) as client:
+    async with api(services) as client:
         response = await client.get('/api/batches')
 
     assert response.status_code == HTTPStatus.BAD_GATEWAY

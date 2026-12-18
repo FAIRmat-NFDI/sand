@@ -6,17 +6,17 @@ from fastapi import APIRouter, HTTPException, Request
 
 from sand.apis.deps import get_bearer_token
 from sand.apis.shared.http import (
+    collections_service,
     http_error,
     inputs_service,
     sending_service,
-    voice_service,
 )
 from sand.apis.shared.job_guard import upload_lock
 from sand.apis.shared.sheet_files import final_sheet
 from sand.models.input_collections import SentSheetModel
 from sand.rules.sending import is_are, nomad_ids, not_same_batch, not_sendable, some_of
+from sand.services.input_collections import EntryHandle, InputCollectionsService
 from sand.services.nomad_api import NomadAPIError
-from sand.services.voice_eln import EntryHandle, VoiceElnService
 from sand.sheet_edit import catalog
 from sand.sheet_edit.workbook import sha256
 from sand.sheet_store import NotStored, SheetStore
@@ -31,17 +31,17 @@ async def sent_sheet(
     collection_entry_id: str,
 ) -> SentSheetModel | None:
     """Where the sheet was sent to NOMAD; null if not yet."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     sending = sending_service(request)
     token = get_bearer_token(request)
 
     try:
-        async with voice.build_client(token) as client:
+        async with collections.build_client(token) as client:
             sent = await sending.sent_sheet(client, upload_id, collection_entry_id)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
-    return _sent_model(voice, sent) if sent else None
+    return _sent_model(collections, sent) if sent else None
 
 
 @router.post(
@@ -60,14 +60,14 @@ async def send_sheet(
     recordings, notes and changelog. Refused while a sample's Nomad ID is
     another's, in the sheet or in NOMAD: NOMAD's parsers find samples by
     it. Sent again, it replaces the sheet there (`_sent_before`)."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     input_service = inputs_service(request)
     sending = sending_service(request)
     token = get_bearer_token(request)
 
     try:
-        async with upload_lock(upload_id), voice.build_client(token) as client:
-            store = SheetStore(voice.writer, client, upload_id)
+        async with upload_lock(upload_id), collections.build_client(token) as client:
+            store = SheetStore(collections.writer, client, upload_id)
             # waited for: the link of a send that timed out lands first
             sent = await sending.sent_sheet(
                 client, upload_id, collection_entry_id, wait=True
@@ -99,10 +99,10 @@ async def send_sheet(
                     raise HTTPException(
                         status_code=409,
                         detail='the batch in NOMAD is published and cannot '
-                        f'change: {voice.upload_url(sent.upload_id)}',
+                        f'change: {collections.upload_url(sent.upload_id)}',
                     )
                 file_name, before = await _sent_before(
-                    client, voice, records.get(collection_entry_id), sent
+                    client, collections, records.get(collection_entry_id), sent
                 )
                 old = await asyncio.to_thread(catalog.build, before)
                 why = not_same_batch(before, old, sheet, built)
@@ -142,31 +142,31 @@ async def send_sheet(
             else:
                 # NOMAD has no conditional write: looked at once more, right
                 # before, so a change there is lost only within this request
-                there = await voice.writer.read_raw_file(
+                there = await collections.writer.read_raw_file(
                     client, sent.upload_id, file_name
                 )
                 if there != before:
                     raise HTTPException(
                         status_code=409,
                         detail='the sheet in NOMAD was changed there just now, '
-                        f'so it stays as it is: {voice.upload_url(sent.upload_id)}',
+                        f'so it stays as it is: {collections.upload_url(sent.upload_id)}',
                     )
                 await sending.resend_sheet(client, sent, file_name, sheet)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
-    return _sent_model(voice, sent)
+    return _sent_model(collections, sent)
 
 
 async def _sent_before(
-    client, voice: VoiceElnService, record: dict | None, sent: EntryHandle
+    client, collections: InputCollectionsService, record: dict | None, sent: EntryHandle
 ) -> tuple[str, bytes]:
     """The sent sheet's file name and the sheet NOMAD holds, when sand may
     overwrite it: the one sand sent last, or the one before it when that
     send failed (`record`, the collection's in `SheetStore.sent`). Not one
     changed in NOMAD since, nor an older one put back there: the samples
     added after it have entries."""
-    url = voice.upload_url(sent.upload_id)
+    url = collections.upload_url(sent.upload_id)
     if not isinstance(record, dict) or not record.get('file_name'):
         raise HTTPException(
             status_code=409,
@@ -174,7 +174,7 @@ async def _sent_before(
             f'stays as it is: {url}',
         )
     # waited for: a send or an edit there still on its way lands first
-    there = await voice.writer.read_raw_file(
+    there = await collections.writer.read_raw_file(
         client, sent.upload_id, record['file_name']
     )
     if there is None:
@@ -193,9 +193,11 @@ async def _sent_before(
     return record['file_name'], there
 
 
-def _sent_model(voice: VoiceElnService, sent: EntryHandle) -> SentSheetModel:
+def _sent_model(
+    collections: InputCollectionsService, sent: EntryHandle
+) -> SentSheetModel:
     return SentSheetModel(
         upload_id=sent.upload_id,
         entry_id=sent.entry_id,
-        upload_url=voice.upload_url(sent.upload_id),
+        upload_url=collections.upload_url(sent.upload_id),
     )

@@ -37,9 +37,9 @@ async def _token_is_valid(app, token: str) -> bool:
     """One NOMAD auth call to not open the transcript to public"""
     if not token:
         return False
-    voice = app.state.voice_eln
+    collections = app.state.collections
     try:
-        async with voice.build_client(token) as client:
+        async with collections.build_client(token) as client:
             response = await client.get('/users/me')
     except Exception:
         return False

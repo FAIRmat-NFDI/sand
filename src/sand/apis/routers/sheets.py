@@ -8,12 +8,12 @@ from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 
 from sand.apis.deps import get_bearer_token
 from sand.apis.shared.http import (
+    collections_service,
     entry_response,
     http_error,
     nomad_detail,
     read_upload,
     sending_service,
-    voice_service,
 )
 from sand.models.input_collections import (
     BatchListResponse,
@@ -24,8 +24,8 @@ from sand.models.input_collections import (
     OriginModel,
     RenameRequest,
 )
+from sand.services.input_collections import EntryHandle, InputCollectionsService
 from sand.services.nomad_api import NomadAPIError, entry_mainfile
-from sand.services.voice_eln import EntryHandle, VoiceElnService
 from sand.sheet_edit.workbook import ingest_problems
 from sand.sheet_store import SheetStore
 
@@ -35,12 +35,12 @@ router = APIRouter()
 @router.get('/batches', response_model=BatchListResponse)
 async def list_batches(request: Request) -> BatchListResponse:
     """The user's batch sheets in NOMAD (`SendingService.list_batches`)."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     sending = sending_service(request)
     token = get_bearer_token(request)
 
     try:
-        async with voice.build_client(token) as client:
+        async with collections.build_client(token) as client:
             batches = await sending.list_batches(client)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
@@ -55,7 +55,7 @@ async def list_batches(request: Request) -> BatchListResponse:
                 published=b.published,
                 samples=b.samples,
                 state=b.state,
-                upload_url=voice.upload_url(b.upload_id),
+                upload_url=collections.upload_url(b.upload_id),
             )
             for b in batches
         ]
@@ -65,12 +65,12 @@ async def list_batches(request: Request) -> BatchListResponse:
 @router.get('/input-collections', response_model=InputCollectionListResponse)
 async def list_input_collections(request: Request) -> InputCollectionListResponse:
     """The user's unpublished experiments (InputCollection entries)."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     token = get_bearer_token(request)
 
     try:
-        async with voice.build_client(token) as client:
-            input_collections = await voice.list_input_collections(client)
+        async with collections.build_client(token) as client:
+            input_collections = await collections.list_input_collections(client)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
@@ -79,7 +79,7 @@ async def list_input_collections(request: Request) -> InputCollectionListRespons
             InputCollectionSummaryModel(
                 name=e.name,
                 created=e.created,
-                **entry_response(voice, e.upload_id, e.entry_id),
+                **entry_response(collections, e.upload_id, e.entry_id),
             )
             for e in input_collections
         ]
@@ -102,7 +102,7 @@ async def rename_input_collection(
     """Rename a sheet: the collection's name, which the list shows,
     and the upload's name in NOMAD. Blank is refused. The answer has no
     `created`: the page keeps the list's."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     token = get_bearer_token(request)
 
     name = ' '.join(body.name.split())
@@ -110,8 +110,8 @@ async def rename_input_collection(
         raise HTTPException(status_code=400, detail='Give the sheet a name')
 
     try:
-        async with voice.build_client(token) as client:
-            renamed = await voice.rename_input_collection(
+        async with collections.build_client(token) as client:
+            renamed = await collections.rename_input_collection(
                 client, upload_id, collection_entry_id, name
             )
     except NomadAPIError as exc:
@@ -120,7 +120,7 @@ async def rename_input_collection(
     return InputCollectionSummaryModel(
         name=renamed.name,
         created=renamed.created,
-        **entry_response(voice, upload_id, collection_entry_id),
+        **entry_response(collections, upload_id, collection_entry_id),
     )
 
 
@@ -142,7 +142,7 @@ async def create_sheet_input_collection(
     created; the problems are the user's to fix and come back verbatim
     under `detail.problems`. The name defaults to the file's.
     """
-    voice = voice_service(request)
+    collections = collections_service(request)
     token = get_bearer_token(request)
 
     xlsx = await read_upload(file)
@@ -154,12 +154,12 @@ async def create_sheet_input_collection(
     name = name.strip() or PurePath(file_name).stem or 'sheet'
 
     try:
-        async with voice.build_client(token) as client:
-            result = await _new_sheet(client, voice, name, file_name, xlsx)
+        async with collections.build_client(token) as client:
+            result = await _new_sheet(client, collections, name, file_name, xlsx)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
-    return _new_sheet_model(voice, name, result)
+    return _new_sheet_model(collections, name, result)
 
 
 @router.post(
@@ -173,17 +173,17 @@ async def create_sheet_from_batch(
     """A new sheet whose original is a copy of a batch sheet in NOMAD
     (`list_batches`), published or not; the batch stays as it is. Checked
     and refused as an uploaded sheet is."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     token = get_bearer_token(request)
 
     try:
-        async with voice.build_client(token) as client:
+        async with collections.build_client(token) as client:
             # any entry the user can see: a colleague's published batch too
             mainfile = await entry_mainfile(
                 client, body.upload_id, body.entry_id, step='batch_sheet'
             )
             # a published upload is read-only: wait=False reads it as it is
-            xlsx = await voice.writer.read_raw_file(
+            xlsx = await collections.writer.read_raw_file(
                 client, body.upload_id, mainfile, wait=False
             )
             if xlsx is None:
@@ -202,17 +202,17 @@ async def create_sheet_from_batch(
                 'name': batch,
             }
             result = await _new_sheet(
-                client, voice, name, file_name, xlsx, copied_from=origin
+                client, collections, name, file_name, xlsx, copied_from=origin
             )
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
-    return _new_sheet_model(voice, name, result)
+    return _new_sheet_model(collections, name, result)
 
 
 async def _new_sheet(  # noqa: PLR0913
     client,
-    voice: VoiceElnService,
+    collections: InputCollectionsService,
     name: str,
     file_name: str,
     xlsx: bytes,
@@ -222,15 +222,17 @@ async def _new_sheet(  # noqa: PLR0913
     """A collection with its original sheet, unchanged, and where that was
     copied from, in one write; all of it or nothing."""
     # the file's name is the original's download name later
-    result = await voice.create_input_collection(client, name, description=file_name)
+    result = await collections.create_input_collection(
+        client, name, description=file_name
+    )
     try:
-        store = SheetStore(voice.writer, client, result.upload_id)
+        store = SheetStore(collections.writer, client, result.upload_id)
         await store.write(original=xlsx, copied_from=copied_from)
     except NomadAPIError as exc:
         # without its sheet the collection's edit job can only fail: take
         # it back
         try:
-            await voice.delete_input_collection(client, result.upload_id)
+            await collections.delete_input_collection(client, result.upload_id)
         except NomadAPIError:
             raise HTTPException(
                 status_code=502,
@@ -242,13 +244,13 @@ async def _new_sheet(  # noqa: PLR0913
 
 
 def _new_sheet_model(
-    voice: VoiceElnService, name: str, result: EntryHandle
+    collections: InputCollectionsService, name: str, result: EntryHandle
 ) -> InputCollectionSummaryModel:
     return InputCollectionSummaryModel(
         name=name,
         # NOMAD stamps the entry a moment later; the list shows this one
         created=datetime.now(timezone.utc).isoformat(),
-        **entry_response(voice, result.upload_id, result.entry_id),
+        **entry_response(collections, result.upload_id, result.entry_id),
     )
 
 
@@ -256,12 +258,12 @@ def _new_sheet_model(
 async def sheet_origin(upload_id: str, request: Request) -> OriginModel | None:
     """The batch sheet in NOMAD this sheet was copied from, None if it was
     uploaded from a file."""
-    voice = voice_service(request)
+    collections = collections_service(request)
     token = get_bearer_token(request)
 
     try:
-        async with voice.build_client(token) as client:
-            store = SheetStore(voice.writer, client, upload_id)
+        async with collections.build_client(token) as client:
+            store = SheetStore(collections.writer, client, upload_id)
             origin = await store.copied_from(wait=False)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
@@ -273,5 +275,5 @@ async def sheet_origin(upload_id: str, request: Request) -> OriginModel | None:
         upload_id=origin['upload_id'],
         entry_id=origin['entry_id'],
         name=origin['name'],
-        upload_url=voice.upload_url(origin['upload_id']),
+        upload_url=collections.upload_url(origin['upload_id']),
     )

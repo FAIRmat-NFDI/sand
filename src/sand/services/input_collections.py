@@ -40,8 +40,8 @@ class InputCollectionSummary:
     created: str | None = None  # entry_create_time, ISO 8601
 
 
-class VoiceElnService:
-    """The experiments: one is a NOMAD upload holding an InputCollection
+class InputCollectionsService:
+    """The input collections: one is a NOMAD upload holding an InputCollection
     entry (EXPERIMENT_MAINFILE), which links its recordings and notes
     (`services/inputs.py`) and the sheet once sent (`services/sending.py`).
     Those work on the upload through this service."""
