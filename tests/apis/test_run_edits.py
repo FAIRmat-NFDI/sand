@@ -281,7 +281,7 @@ async def test_a_release_that_fails_still_reports_the_start_error(voice, starter
 
 
 async def test_nomad_error_while_checking(voice, starter):
-    async def refuse(client, upload_id, name):
+    async def refuse(client, upload_id, name, *, wait=True):
         raise NomadAPIError(404, 'Upload upload-1 does not exist', step='upload_status')
 
     voice.writer.read_json = refuse

@@ -6,6 +6,7 @@ the ones above it:
 and nowhere in sand do modules import each other in a circle."""
 
 import ast
+import re
 from graphlib import TopologicalSorter
 from pathlib import Path
 
@@ -94,6 +95,22 @@ def test_a_check_knows_the_sheet_and_other_checks_only():
         for m in checks
         for name in imported(m)
         if inside(name, 'sand') and not inside(name, *below)
+    }
+    assert wrong == set()
+
+
+def test_only_the_keeper_names_the_files_of_a_sheet():
+    """Everything else asks `sheet_store`; `sheet_edit.session` says where
+    they are and what they hold."""
+    session = FILES['sand.sheet_edit.session'].read_text(encoding='utf-8')
+    names = re.findall(r'^([A-Z_]+_FILE) = ', session, re.MULTILINE)
+    assert 'STATUS_FILE' in names
+    named = re.compile(rf'\b({"|".join(names)})\b')
+    allowed = ('sand.sheet_store', 'sand.sheet_edit.session')
+    wrong = {
+        module
+        for module, path in FILES.items()
+        if module not in allowed and named.search(path.read_text(encoding='utf-8'))
     }
     assert wrong == set()
 

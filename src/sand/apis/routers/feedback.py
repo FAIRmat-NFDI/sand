@@ -16,7 +16,7 @@ from sand.apis.shared.http import (
 from sand.models.input_collections import FeedbackRequest, FeedbackResponse
 from sand.rules.job_status import is_of
 from sand.services.nomad_api import NomadAPIError
-from sand.sheet_edit.session import CONFIRMATIONS_FILE, STATUS_FILE
+from sand.sheet_store import SheetStore
 
 router = APIRouter()
 
@@ -42,6 +42,7 @@ async def send_feedback(
     at = datetime.now(timezone.utc)
     try:
         async with voice.build_client(token) as client:
+            store = SheetStore(voice.writer, client, upload_id)
             me = await who_am_i(client)
             name = inputs = status = confirmed = context_error = None
             try:
@@ -51,14 +52,13 @@ async def send_feedback(
                 inputs = await input_service.collect_inputs(
                     client, upload_id, collection_entry_id
                 )
-                status = await voice.writer.read_json(
-                    client, upload_id, STATUS_FILE, wait=False
-                )
+                status = await store.status(wait=False)
                 if not is_of(status, collection_entry_id):
                     status = None
-                confirmed = await voice.writer.read_json(
-                    client, upload_id, CONFIRMATIONS_FILE, wait=False
-                )
+                try:
+                    confirmed = await store.confirmations(wait=False)
+                except ValueError:
+                    confirmed = None  # damaged: the report is made all the same
             except NomadAPIError as exc:
                 context_error = str(exc)
             edit = None
@@ -91,7 +91,7 @@ async def send_feedback(
                 edit=edit,
             )
             file = feedback.report_file(at)
-            await voice.writer.write_json(client, upload_id, file, report)
+            await store.write_feedback(file, report)
     except NomadAPIError as exc:
         raise http_error(exc) from exc
     return FeedbackResponse(file=file)
