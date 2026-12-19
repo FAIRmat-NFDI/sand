@@ -61,6 +61,7 @@ async def test_an_unedited_sheet_is_sent_as_the_batch(services, sheet):
         'upload_id': 'data-upload',
         'entry_id': 'sheet-entry',
         'upload_url': 'http://nomad/data-upload',
+        'name': 'KIT_Synth_20250101_B1_0',
     }
 
 

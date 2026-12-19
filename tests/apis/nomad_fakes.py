@@ -132,6 +132,7 @@ class FakeServices:
     asked_ids: list[str] = field(default_factory=list)
     left_ids: set[str] = field(default_factory=set)  # those of an upload a send left
     sent_waits: list[bool] = field(default_factory=list)  # each sent_sheet's `wait`
+    sent_list: dict = field(default_factory=dict)  # entry id -> SentBatch
 
     def build_client(self, token):
         assert token == TOKEN
@@ -169,6 +170,9 @@ class FakeServices:
         self.sent_waits.append(wait)
         assert (upload_id, collection_entry_id) == (UPLOAD, COLLECTION)
         return self.sent
+
+    async def sent_sheets(self, client):
+        return self.sent_list
 
     async def list_batches(self, client):
         return self.batches

@@ -67,23 +67,20 @@ export function metaLines(info) {
   return { main, substrate };
 }
 
-// "uploaded 2 Nov", with the year when it is not this one; "" without a time
-export function uploadedText(created, now = new Date()) {
+// "2 Nov", with the year when it is not this one; "" without a time
+export function dayText(created, now = new Date()) {
   if (!created) return "";
   const when = new Date(created);
   if (Number.isNaN(when.getTime())) return "";
-  let text = "uploaded " + when.getDate() + " " + MONTHS[when.getMonth()];
+  let text = when.getDate() + " " + MONTHS[when.getMonth()];
   if (when.getFullYear() !== now.getFullYear()) text += " " + when.getFullYear();
   return text;
 }
 
-// the sheet's name as proposed from the uploaded file's: "Batch 7.xlsx" -> "Batch 7"
-export function nameFromFile(fileName) {
-  return String(fileName || "").replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "").trim();
-}
-
-export function isSheetFile(fileName) {
-  return /\.xlsx$/i.test(String(fileName || ""));
+// a draft, after its name: "made 2 Nov"
+export function madeText(created, now = new Date()) {
+  const day = dayText(created, now);
+  return day ? "made " + day : "";
 }
 
 // What the rename field's text means against the sheet's current name:
@@ -112,8 +109,8 @@ export function batchText(batch, now = new Date()) {
   else if (batch.samples !== null) {
     parts.push(batch.samples === 1 ? "1 sample" : batch.samples + " samples");
   }
-  const added = uploadedText(batch.created, now).replace(/^uploaded /, "first added ");
-  if (added) parts.push(added);
+  const added = dayText(batch.created, now);
+  if (added) parts.push("first added " + added);
   parts.push(batch.published ? "published" : "not published");
   return parts.join(", ");
 }

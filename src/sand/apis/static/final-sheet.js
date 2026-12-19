@@ -4,7 +4,7 @@
 
 import { errorDetail, experimentUrl } from "./api.js";
 import { downloadFilename, sendBlock, sheetAnswerOld, sheetBlock } from "./edit-logic.js";
-import { requireExperiment } from "./experiments.js";
+import { markSent, requireExperiment } from "./experiments.js";
 import { onSheetAnswer, reloadInputs, setInputsReadOnly } from "./inputs.js";
 import { holdRecordings, recordingBusy } from "./record.js";
 import { onRoundChange, roundSize } from "./round.js";
@@ -148,7 +148,9 @@ async function loadSent(experiment) {
       return;
     }
     if (!body && sentHere.get(id)?.seq <= asked) sentHere.delete(id);
-    showSent(sentHere.get(id)?.sent || body);
+    const sent = sentHere.get(id)?.sent || body;
+    markSent(id, sent);
+    showSent(sent);
     sentFor = id;
   } catch (err) {
     if (sendShown(experiment)) showError("Network error: " + err.message);
@@ -168,8 +170,8 @@ async function sendSheet() {
   const ok = await confirmDialog(
     "Send this sheet to NOMAD as a new batch? It goes into a new upload, where NOMAD "
       + "reads it into the batch's entries. The recordings and notes stay here. "
-      + "After that this sheet can't be changed: for a changed batch, start a new "
-      + "sheet from it, with new Nomad IDs for its samples.",
+      + "After that this draft can't be changed: for a changed batch, start a new "
+      + "draft from it, with new Nomad IDs for its samples.",
     "Send");
   // by entry id: a rename replaces the sheet's object
   if (!ok || !sendShown(experiment)) return;
@@ -191,7 +193,10 @@ async function sendSheet() {
   try {
     const res = await fetch(experimentUrl(experiment, "send"), { method: "POST" });
     const body = res.ok ? await res.json() : await errorDetail(res);
-    if (res.ok) sentHere.set(id, { sent: body, seq: ++sendsEnded });
+    if (res.ok) {
+      sentHere.set(id, { sent: body, seq: ++sendsEnded });
+      markSent(id, body);
+    }
     if (!sendShown(experiment)) return;
     if (!res.ok) {
       showError("Sending failed: " + body);

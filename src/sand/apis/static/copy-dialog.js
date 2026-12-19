@@ -1,4 +1,4 @@
-// "New batch from it": the name of the new sheet, and the check of NOMAD
+// "New draft from it": the name of the draft, and the check of NOMAD
 // against the batch's Excel while the user decides. Copy never waits for
 // the check; what was shown is kept with the copy.
 
@@ -22,7 +22,7 @@ let running = null; // the open dialog's check, aborted when it closes
 // Resolves {name, check} on Copy, null on Cancel or Escape.
 export function askCopy(batch, name) {
   const check = ++checks;
-  title.textContent = "New batch from " + batch.name;
+  title.textContent = "New draft from " + batch.name;
   nameInput.value = name;
   nameInput.placeholder = batch.name + " (copy)";
   show(null);

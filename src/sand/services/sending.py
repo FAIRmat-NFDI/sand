@@ -11,7 +11,11 @@ from http import HTTPStatus
 import httpx
 from nomad.utils import generate_entry_id
 
-from sand.services.input_collections import EntryHandle, InputCollectionsService
+from sand.services.input_collections import (
+    INPUT_COLLECTION_M_DEF,
+    EntryHandle,
+    InputCollectionsService,
+)
 from sand.services.nomad_api import (
     UNPROCESSED_DIR,
     XLSX_CONTENT_TYPE,
@@ -29,6 +33,8 @@ from sand.services.nomad_api import (
 BATCH_SHEET_PARSER = 'nomad_perotf.parsers:perotf_experiment_parser'
 BATCH_SAMPLE_M_DEF = 'nomad_perotf.schema_packages.perotf_package.peroTF_Sample'
 
+UPLOADS_PER_REQUEST = 50  # ids in one query string: servers cap its length
+
 # collection entry id -> the data upload its last send made, written before
 # the sheet goes there: an upload a failed send left unlinked is found again
 SENDING_FILE = f'{UNPROCESSED_DIR}/sending.json'
@@ -45,6 +51,15 @@ class BatchSummary:
     # sheet there, whose samples can't be told apart
     samples: int | None
     state: str  # 'read', 'reading', or 'failed': NOMAD's parser could not
+
+
+@dataclass
+class SentBatch:
+    """Where a sheet was sent: the batch's upload and its sheet entry."""
+
+    upload_id: str
+    entry_id: str
+    name: str  # the upload's, the batch's name
 
 
 def _batch_state(process_status: str | None) -> str:
@@ -296,6 +311,61 @@ class SendingService:
         except httpx.HTTPError:
             return False
         return True
+
+    async def sent_sheets(self, client: httpx.AsyncClient) -> dict[str, SentBatch]:
+        """Collection entry id -> where that sheet was sent, for each of the
+        user's sheets sent; in a few requests, not one per sheet. As
+        `sent_sheet`: an upload deleted since does not count. Read from the
+        processed archives: a link still being processed is missed here,
+        `sent_sheet` (the raw file) finds it."""
+        links: dict[str, EntryHandle] = {}
+        page_after_value = None
+        while True:
+            pagination: dict = {'page_size': 100}
+            if page_after_value:
+                pagination['page_after_value'] = page_after_value
+            response = await client.post(
+                '/entries/archive/query',
+                json={
+                    'owner': 'user',
+                    'query': {
+                        'section_defs.definition_qualified_name': (
+                            INPUT_COLLECTION_M_DEF
+                        ),
+                        'published': False,
+                    },
+                    'required': {'data': {'derived_entries': '*'}},
+                    'pagination': pagination,
+                },
+            )
+            check_response(response, step='sent_sheets')
+            body = response.json()
+            page = body.get('data', [])
+            for item in page:
+                sent = _sent_in(item.get('archive') or {})
+                if sent is not None:
+                    links[item['entry_id']] = sent
+            page_after_value = body.get('pagination', {}).get('next_page_after_value')
+            if not page_after_value or not page:
+                break
+        if not links:
+            return {}
+        upload_ids = sorted({sent.upload_id for sent in links.values()})
+        names: dict[str, str] = {}
+        for start in range(0, len(upload_ids), UPLOADS_PER_REQUEST):
+            chunk = upload_ids[start : start + UPLOADS_PER_REQUEST]
+            response = await client.get(
+                '/uploads',
+                params=[('upload_id', i) for i in chunk] + [('page_size', len(chunk))],
+            )
+            check_response(response, step='sent_sheets')
+            for upload in response.json().get('data', []):
+                names[upload['upload_id']] = upload.get('upload_name') or ''
+        return {
+            entry_id: SentBatch(sent.upload_id, sent.entry_id, names[sent.upload_id])
+            for entry_id, sent in links.items()
+            if sent.upload_id in names
+        }
 
     async def lab_ids_in_use(
         self, client: httpx.AsyncClient, lab_ids: list[str]

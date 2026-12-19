@@ -459,3 +459,72 @@ async def test_no_batches_asks_nothing_more():
         assert await sending().list_batches(client) == []
 
     assert len(queries) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_sheets_sent_are_listed_with_their_batch():
+    asked = {}
+
+    def handler(request):
+        if request.url.path.endswith('/entries/archive/query'):
+            asked['query'] = json.loads(request.content)
+            ref = entry_ref(DATA_UPLOAD_ID, 'sheet-entry')
+            gone = entry_ref('up-deleted', 'sheet-entry')
+            return httpx.Response(
+                200,
+                json={
+                    'data': [
+                        {
+                            'entry_id': 'sent',
+                            'archive': {'data': {'derived_entries': [ref]}},
+                        },
+                        {'entry_id': 'draft', 'archive': {'data': {}}},
+                        {
+                            'entry_id': 'gone',
+                            'archive': {'data': {'derived_entries': [gone]}},
+                        },
+                    ],
+                    'pagination': {},
+                },
+            )
+        asked['uploads'] = request.url.params.get_list('upload_id')
+        return httpx.Response(
+            200,
+            json={'data': [{'upload_id': DATA_UPLOAD_ID, 'upload_name': 'KIT_S_0'}]},
+        )
+
+    async with open_client(handler) as client:
+        sent = await sending().sent_sheets(client)
+
+    # one request each, not one per sheet; a deleted upload is not sent
+    assert asked['query']['required'] == {'data': {'derived_entries': '*'}}
+    assert asked['uploads'] == [DATA_UPLOAD_ID, 'up-deleted']
+    assert {k: (v.upload_id, v.name) for k, v in sent.items()} == {
+        'sent': (DATA_UPLOAD_ID, 'KIT_S_0')
+    }
+
+
+@pytest.mark.asyncio
+async def test_many_sent_uploads_are_looked_up_in_parts():
+    asked = []
+    links = [f'up-{i:03}' for i in range(120)]
+
+    def handler(request):
+        if request.url.path.endswith('/entries/archive/query'):
+            data = [
+                {
+                    'entry_id': f'c-{u}',
+                    'archive': {'data': {'derived_entries': [entry_ref(u, 's')]}},
+                }
+                for u in links
+            ]
+            return httpx.Response(200, json={'data': data, 'pagination': {}})
+        ids = request.url.params.get_list('upload_id')
+        asked.append(len(ids))
+        return httpx.Response(200, json={'data': [{'upload_id': i} for i in ids]})
+
+    async with open_client(handler) as client:
+        sent = await sending().sent_sheets(client)
+
+    assert asked == [50, 50, 20]
+    assert len(sent) == len(links)
