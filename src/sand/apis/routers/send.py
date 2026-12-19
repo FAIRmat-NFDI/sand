@@ -10,12 +10,12 @@ from sand.apis.shared.http import (
     http_error,
     inputs_service,
     sending_service,
+    sent_model,
 )
 from sand.apis.shared.job_guard import refuse_sent, upload_lock
 from sand.apis.shared.sheet_files import final_sheet
 from sand.models.input_collections import SentSheetModel
 from sand.rules.sending import is_are, nomad_ids, not_sendable, some_of
-from sand.services.input_collections import EntryHandle, InputCollectionsService
 from sand.services.nomad_api import NomadAPIError
 from sand.sheet_edit import catalog
 from sand.sheet_store import SheetStore
@@ -40,7 +40,7 @@ async def sent_sheet(
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
-    return _sent_model(collections, sent, sent.name) if sent else None
+    return sent_model(collections, sent)
 
 
 @router.post(
@@ -82,7 +82,7 @@ async def send_sheet(
             if used:
                 raise HTTPException(
                     status_code=409,
-                    detail=f"{len(used)} of the sheet's Nomad IDs {is_are(used)} "
+                    detail=f"{len(used)} of the draft's Nomad IDs {is_are(used)} "
                     f'in NOMAD already ({some_of(used)}): change the date or '
                     'the batch name, so the samples get new IDs',
                 )
@@ -93,15 +93,4 @@ async def send_sheet(
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
-    return _sent_model(collections, sent, batch)
-
-
-def _sent_model(
-    collections: InputCollectionsService, sent: EntryHandle, name: str = ''
-) -> SentSheetModel:
-    return SentSheetModel(
-        upload_id=sent.upload_id,
-        entry_id=sent.entry_id,
-        upload_url=collections.upload_url(sent.upload_id),
-        name=name,
-    )
+    return sent_model(collections, sent)

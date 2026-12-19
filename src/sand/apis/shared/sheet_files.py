@@ -21,7 +21,7 @@ async def stored_status(store: SheetStore, collection_entry_id: str) -> Status:
     """The collection's status with the decisions made since the job ran."""
     status = await store.status()
     if not is_of(status, collection_entry_id):
-        raise HTTPException(status_code=404, detail='no edit job for this sheet yet')
+        raise HTTPException(status_code=404, detail='no edit job for this draft yet')
     status = stopped_as_failed(status)
     confirmed = await stored_confirmations(store)
     rejected = await stored_rejections(store)
@@ -81,12 +81,12 @@ async def final_sheet(
     completed = status is not None and status.get('phase') == 'completed'
     if completed:
         if final is None:
-            raise HTTPException(status_code=404, detail='no final sheet stored')
+            raise HTTPException(status_code=404, detail='no edited Excel stored')
         if sha256(final) != status.get('final'):
             # a file touched by hand
             raise HTTPException(
                 status_code=409,
-                detail='the stored sheet is not the one the last job '
+                detail='the stored Excel is not the one the last job '
                 'recorded; run the job again',
             )
         confirmed = await stored_confirmations(store)
@@ -103,5 +103,5 @@ async def final_sheet(
         return final
     sheet = await store.original()
     if sheet is None:
-        raise HTTPException(status_code=404, detail='no sheet was uploaded here')
+        raise HTTPException(status_code=404, detail='this draft has no Excel')
     return sheet

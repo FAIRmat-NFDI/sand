@@ -14,7 +14,7 @@ def reserved(collection=OURS):
 def test_no_sheet_while_a_job_runs_or_anothers_wrote_it():
     assert busy(None, OURS) is None
     assert 'being read' in busy(reserved(), OURS)
-    assert "another sheet's job" in busy(reserved('collection-2'), OURS)
+    assert "another draft's job" in busy(reserved('collection-2'), OURS)
     assert busy(failed(reserved(), 'provider down'), OURS) is None
 
 

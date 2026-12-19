@@ -173,8 +173,8 @@ async def test_an_edited_sheet_that_cannot_be_vouched_for(
     assert (body['source'], body['sha256']) == ('uploaded', sha256(synthetic_xlsx))
     assert body['changed'] == []
     assert body['warnings'][-1] == (
-        'the edited sheet stored with this upload does not match its '
-        'changelog; this is the uploaded sheet'
+        "the draft's edited Excel does not match its changelog; "
+        'this is the Excel as copied'
     )
 
 
@@ -190,7 +190,7 @@ async def test_an_edited_sheet_of_another_original_is_not_shown(
     body = (await get_view(services)).json()
 
     assert (body['source'], body['sha256']) == ('uploaded', sha256(other))
-    assert body['warnings'][-1].startswith('the edited sheet stored')
+    assert body['warnings'][-1].startswith("the draft's edited Excel")
 
 
 async def test_a_job_mid_write_is_said_so(services, synthetic_xlsx):
@@ -204,7 +204,7 @@ async def test_a_job_mid_write_is_said_so(services, synthetic_xlsx):
 
     assert body['source'] == 'uploaded'
     assert body['warnings'][-1] == (
-        'an edit job is writing the sheet; this is the uploaded sheet'
+        'an edit job is writing the draft; this is the Excel as copied'
     )
 
 
@@ -218,8 +218,8 @@ async def test_another_collections_edits_are_not_this_sheets(services, synthetic
     assert (body['source'], body['changed']) == ('uploaded', [])
     assert speed_param(body)['values'][0]['value'] == '3000'
     assert body['warnings'][-1] == (
-        "another sheet's job wrote this upload's edited sheet; "
-        'this is the uploaded sheet'
+        "another draft's job wrote this draft's edited Excel; "
+        'this is the Excel as copied'
     )
 
 

@@ -227,7 +227,7 @@ async def test_an_upload_that_cannot_be_taken_back_is_named():
                 client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
             )
 
-    assert f'upload {DATA_UPLOAD_ID} may hold the sheet' in info.value.detail
+    assert f'upload {DATA_UPLOAD_ID} may hold the Excel' in info.value.detail
 
 
 @pytest.mark.asyncio

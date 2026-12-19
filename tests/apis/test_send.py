@@ -176,7 +176,7 @@ async def test_nothing_is_sent_with_a_nomad_id_in_nomad_already(services, sheet)
 
     assert response.status_code == HTTPStatus.CONFLICT
     detail = response.json()['detail']
-    assert "1 of the sheet's Nomad IDs is in NOMAD already" in detail
+    assert "1 of the draft's Nomad IDs is in NOMAD already" in detail
     assert 'KIT_Synth_20250101_B1_0_2' in detail
     assert services.sends == []
 
@@ -219,7 +219,7 @@ async def test_a_long_list_of_taken_ids_is_counted(services, synthetic_xlsx):
     response = await send(services)
 
     detail = response.json()['detail']
-    assert "5 of the sheet's Nomad IDs are in NOMAD already" in detail
+    assert "5 of the draft's Nomad IDs are in NOMAD already" in detail
     assert 'KIT_Synth_20250101_B1_0_3 and 2 more' in detail
 
 

@@ -371,9 +371,9 @@ async def download(services):
     else:
         # what only reading the file tells
         assert response.json()['detail'] in (
-            'no final sheet stored',
-            'no sheet was uploaded here',
-            'the stored sheet is not the one the last job recorded; run the job again',
+            'no edited Excel stored',
+            'this draft has no Excel',
+            'the stored Excel is not the one the last job recorded; run the job again',
         )
     return response
 
@@ -549,7 +549,7 @@ async def test_another_collections_job_is_refused(services, synthetic_xlsx):
     response = await download(services)
 
     assert response.status_code == HTTPStatus.CONFLICT
-    assert "another sheet's job" in response.json()['detail']
+    assert "another draft's job" in response.json()['detail']
 
 
 async def test_no_download_before_the_first_reading(services, synthetic_xlsx):
@@ -568,7 +568,7 @@ async def test_no_sheet_uploaded(services):
     response = await download(services)
 
     assert response.status_code == HTTPStatus.NOT_FOUND
-    assert 'no sheet was uploaded' in response.json()['detail']
+    assert 'this draft has no Excel' in response.json()['detail']
 
 
 # --- original sheet ---------------------------------------------------------------
@@ -619,7 +619,7 @@ async def test_no_original_without_a_sheet(services):
     response = await get(services, 'original-sheet')
 
     assert response.status_code == HTTPStatus.NOT_FOUND
-    assert 'no sheet was uploaded' in response.json()['detail']
+    assert 'this draft has no Excel' in response.json()['detail']
 
 
 async def test_no_download_while_a_recording_is_transcribed(services, synthetic_xlsx):

@@ -4,10 +4,11 @@ import json
 
 from fastapi import HTTPException, Request, UploadFile
 
+from sand.models.input_collections import SentSheetModel
 from sand.services.input_collections import InputCollectionsService
 from sand.services.inputs import InputsService
 from sand.services.nomad_api import NomadAPIError, NomadAuthError, check_response
-from sand.services.sending import SendingService
+from sand.services.sending import SendingService, SentBatch
 
 # Keep in sync with MAX_UPLOAD_SIZE in apis/static/record.js.
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
@@ -80,3 +81,16 @@ async def who_am_i(client) -> dict:
 def user_name(me: dict) -> str:
     """Who a decision or report is by."""
     return me.get('username') or me.get('name') or me['user_id']
+
+
+def sent_model(
+    collections: InputCollectionsService, sent: SentBatch | None
+) -> SentSheetModel | None:
+    if sent is None:
+        return None
+    return SentSheetModel(
+        upload_id=sent.upload_id,
+        entry_id=sent.entry_id,
+        upload_url=collections.upload_url(sent.upload_id),
+        name=sent.name,
+    )

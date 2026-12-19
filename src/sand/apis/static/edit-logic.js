@@ -377,6 +377,17 @@ export function sendQuestion(batch) {
     + " from it, with new Nomad IDs for its samples.";
 }
 
+// The batch the Send dialog names, from the sheet view shown (`shown`:
+// {batch, sha256, source}), only if that view is of the Excel Send
+// sends: the last completed job's final, or the copied Excel before any
+// job. Otherwise null: an edit may have changed the Nomad IDs since.
+export function batchToSend(shown, status) {
+  if (!shown) return null;
+  const final = status?.phase === "completed" ? status.final : null;
+  if (final) return shown.sha256 === final ? shown.batch : null;
+  return !status && shown.source === "uploaded" ? shown.batch : null;
+}
+
 // The sent draft's link and note; `sent.name` is the batch's, "" if not known.
 export function sentTexts(sent) {
   const batch = sent.name ? "batch " + sent.name : "a batch";

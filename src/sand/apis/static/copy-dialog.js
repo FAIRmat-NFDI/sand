@@ -24,7 +24,7 @@ export function askCopy(batch, name) {
   const check = ++checks;
   title.textContent = "New draft from " + batch.name;
   nameInput.value = name;
-  nameInput.placeholder = batch.name + " (copy)";
+  nameInput.placeholder = batch.name + " (draft)"; // the server's default
   show(null);
   showHelp(false);
   dialog.showModal();

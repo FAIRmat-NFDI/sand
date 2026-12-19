@@ -119,7 +119,7 @@ test("a batch in NOMAD is told by its samples, what varies and state", () => {
   assert.equal(batchText({ ...read, samples: null }), "not published");
   assert.equal(batchText({ ...read, state: "reading", samples: 0 }),
     "being read by NOMAD · not published");
-  assert.equal(batchText({ ...read, state: "failed" }), "NOMAD could not read this sheet");
+  assert.equal(batchText({ ...read, state: "failed" }), "NOMAD could not read this Excel");
 });
 
 test("a batch is told apart by its project, its batch column and its stack", () => {

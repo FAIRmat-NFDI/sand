@@ -4,7 +4,7 @@
 
 import { errorDetail, experimentUrl } from "./api.js";
 import {
-  downloadFilename, sendBlock, sendQuestion, sentTexts, sheetAnswerOld, sheetBlock,
+  batchToSend, downloadFilename, sendBlock, sendQuestion, sentTexts, sheetAnswerOld, sheetBlock,
 } from "./edit-logic.js";
 import { markSent, nextBatch, requireExperiment } from "./experiments.js";
 import { onSheetAnswer, reloadInputs, setInputsReadOnly } from "./inputs.js";
@@ -174,7 +174,8 @@ async function sendSheet() {
     showError(waitForRecording);
     return;
   }
-  const ok = await confirmDialog(sendQuestion(nextBatch(experiment)), "Send");
+  const batch = batchToSend(nextBatch(experiment), jobNow().status);
+  const ok = await confirmDialog(sendQuestion(batch), "Send");
   // by entry id: a rename replaces the sheet's object
   if (!ok || !sendShown(experiment)) return;
   const id = experiment.entry_id;

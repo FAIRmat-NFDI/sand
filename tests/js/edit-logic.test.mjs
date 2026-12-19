@@ -4,7 +4,7 @@ import { test } from "node:test";
 import {
   confirmAllLabel, describeEditPhase, downloadFilename, editSummary, inputApplied, inputState,
   changedEntries, checkedKeys, confirmQuestion, decisionCount, lostUnticks, recomputeLabel, inputsToRead, outdatedEntries, pendingKeys, previewNotes, problemLines, problemShort, readKey,
-  failedReadKey, recomputeDue, reportsByEntry, resetNote, roundSnapshot, rewriteWarning, sendBlock, sendQuestion, sentTexts, settled, sheetAnswerOld, sheetBlock, withRound,
+  failedReadKey, recomputeDue, reportsByEntry, resetNote, roundSnapshot, rewriteWarning, batchToSend, sendBlock, sendQuestion, sentTexts, settled, sheetAnswerOld, sheetBlock, withRound,
   freshReports, unchangedAbove, unwrittenKey, writtenCount, writtenEdits,
 } from "../../src/sand/apis/static/edit-logic.js";
 
@@ -557,4 +557,18 @@ test("a sent draft names its batch, or says a batch", () => {
   const unnamed = sentTexts({ name: "", upload_url: "u" });
   assert.equal(unnamed.link, "Sent: open the batch in NOMAD");
   assert.match(unnamed.note, /as a batch and/);
+});
+
+test("the Send dialog names a batch only from the Excel Send sends", () => {
+  const edited = { batch: "KIT_B_0", sha256: "f1", source: "edited" };
+  const copied = { batch: "KIT_A_0", sha256: "o1", source: "uploaded" };
+  const done = { phase: "completed", final: "f1" };
+  assert.equal(batchToSend(edited, done), "KIT_B_0");
+  // the header still shows the view from before the job
+  assert.equal(batchToSend(copied, done), null);
+  assert.equal(batchToSend({ ...edited, sha256: "f0" }, done), null);
+  // before any job: the copied Excel is the one sent
+  assert.equal(batchToSend(copied, null), "KIT_A_0");
+  assert.equal(batchToSend(copied, { phase: "failed" }), null);
+  assert.equal(batchToSend(null, done), null);
 });

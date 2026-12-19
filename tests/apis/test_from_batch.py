@@ -258,7 +258,7 @@ async def test_a_sheet_the_parser_cannot_read_is_not_checked(
     assert response.status_code == HTTPStatus.OK
     assert response.json() == {
         'checked': False,
-        'reason': "the lab's parser could not read this sheet",
+        'reason': "the lab's parser could not read this Excel",
         'differences': [],
     }
 

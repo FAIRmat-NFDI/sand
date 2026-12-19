@@ -9,7 +9,7 @@ def not_sendable(built: catalog.Catalog) -> str | None:
     batch = catalog.batch_id(built)
     if not batch or '/' in batch:
         return (
-            "the sheet's first Nomad ID names no batch "
+            "the draft's first Nomad ID names no batch "
             f'({batch!r}); NOMAD names the batch after it'
         )
     lab_ids = nomad_ids(built)

@@ -35,10 +35,10 @@ function places(n) {
 // `check` null: still checking
 export function checkHeading(check) {
   if (!check) return "Checking NOMAD against this Excel...";
-  if (!check.checked) return "Not checked: " + check.reason + ". The copy uses the Excel's values.";
+  if (!check.checked) return "Not checked: " + check.reason + ". The draft uses the Excel's values.";
   const n = check.differences.length;
   if (!n) return "NOMAD matches this Excel.";
-  return "NOMAD differs from this Excel in " + places(n) + ". The copy uses the Excel's values.";
+  return "NOMAD differs from this Excel in " + places(n) + ". The draft uses the Excel's values.";
 }
 
 // What is kept with the copy: the check on screen, or that there was none

@@ -16,6 +16,7 @@ from sand.apis.shared.http import (
     http_error,
     nomad_detail,
     sending_service,
+    sent_model,
 )
 from sand.models.input_collections import (
     BatchCheckModel,
@@ -27,12 +28,10 @@ from sand.models.input_collections import (
     InputCollectionSummaryModel,
     OriginModel,
     RenameRequest,
-    SentSheetModel,
 )
 from sand.services.batch_check import differences, expected_files, nomad_files
 from sand.services.input_collections import EntryHandle, InputCollectionsService
 from sand.services.nomad_api import NomadAPIError, entry_mainfile
-from sand.services.sending import SentBatch
 from sand.sheet_edit import catalog, view
 from sand.sheet_edit.workbook import ingest_problems
 from sand.sheet_store import SheetStore
@@ -98,7 +97,7 @@ async def list_input_collections(request: Request) -> InputCollectionListRespons
             InputCollectionSummaryModel(
                 name=e.name,
                 created=e.created,
-                sent=_sent_model(collections, sent.get(e.entry_id)),
+                sent=sent_model(collections, sent.get(e.entry_id)),
                 **entry_response(collections, e.upload_id, e.entry_id),
             )
             for e in input_collections
@@ -238,7 +237,7 @@ async def check_batch(
     except Exception:
         logger.exception('the batch parser failed on %s in %s', entry_id, upload_id)
         return BatchCheckModel(
-            checked=False, reason="the lab's parser could not read this sheet"
+            checked=False, reason="the lab's parser could not read this Excel"
         )
 
     return BatchCheckModel(
@@ -295,19 +294,6 @@ async def _new_sheet(  # noqa: PLR0913
             ) from exc
         raise
     return result
-
-
-def _sent_model(
-    collections: InputCollectionsService, sent: SentBatch | None
-) -> SentSheetModel | None:
-    if sent is None:
-        return None
-    return SentSheetModel(
-        upload_id=sent.upload_id,
-        entry_id=sent.entry_id,
-        upload_url=collections.upload_url(sent.upload_id),
-        name=sent.name,
-    )
 
 
 def _new_sheet_model(
