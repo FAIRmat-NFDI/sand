@@ -1,0 +1,59 @@
+// What the check of NOMAD against a batch's Excel found, as text: shown
+// before a copy, and with the copy's "Copied from" line.
+
+const SHOWN = 60; // characters of a value; a whole section is long
+
+export function valueText(value) {
+  if (value === null || value === undefined) return "not set";
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  const text = JSON.stringify(value);
+  return text.length > SHOWN ? text.slice(0, SHOWN - 1) + "…" : text;
+}
+
+export function differenceLine(d) {
+  const where = d.field ? d.entry + " · " + d.field : d.entry;
+  switch (d.kind) {
+    case "differs":
+      return where + ": Excel " + valueText(d.excel) + ", NOMAD " + valueText(d.nomad);
+    case "only_in_nomad":
+      return where + ": only in NOMAD, " + valueText(d.nomad);
+    case "entry_only_in_nomad":
+      return where + ": in NOMAD, not made from this Excel";
+    case "entry_missing":
+      return where + ": made from this Excel, not in NOMAD";
+    case "entry_unreadable":
+      return where + ": its file in NOMAD can't be read";
+    default:
+      return where + ": differs";
+  }
+}
+
+function places(n) {
+  return n === 1 ? "1 place" : n + " places";
+}
+
+// `check` null: still checking
+export function checkHeading(check) {
+  if (!check) return "Checking NOMAD against this Excel...";
+  if (!check.checked) return "Not checked: " + check.reason + ". The copy uses the Excel's values.";
+  const n = check.differences.length;
+  if (!n) return "NOMAD matches this Excel.";
+  return "NOMAD differs from this Excel in " + places(n) + ". The copy uses the Excel's values.";
+}
+
+// What is kept with the copy: the check on screen, or that there was none
+// yet. `failed`: the check could not be asked, and why.
+export function checkToKeep(shown) {
+  return shown || { checked: false, reason: "copied before the check finished", differences: [] };
+}
+
+export function failedCheck(reason, status) {
+  return { checked: false, reason: reason || "NOMAD answered " + status, differences: [] };
+}
+
+export function originCheckText(check) {
+  if (!check) return "";
+  if (!check.checked) return "not checked against NOMAD: " + check.reason;
+  const n = check.differences.length;
+  return n ? "NOMAD differed in " + places(n) : "NOMAD matched";
+}

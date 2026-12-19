@@ -45,6 +45,10 @@
             </div>
             <a id="sheet-link" target="_blank" rel="noopener noreferrer" hidden>View in NOMAD</a>
             <a class="sheet-origin" id="sheet-origin" target="_blank" rel="noopener noreferrer" title="The batch in NOMAD this sheet was copied from; it stays as it is" hidden></a>
+            <details class="sheet-origin-check" id="sheet-origin-check" hidden>
+              <summary id="sheet-origin-check-text"></summary>
+              <ul id="sheet-origin-check-list"></ul>
+            </details>
           </div>
           <div class="sheet-actions">
             <div class="sheet-switch">
@@ -312,6 +316,28 @@
       <div class="controls">
         <button class="btn btn-outlined" id="edit-wrong-cancel" type="button">Cancel</button>
         <button class="btn btn-primary" id="edit-wrong-send" type="submit">Send</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="confirm-dialog feedback-dialog copy-dialog" id="copy-dialog" aria-labelledby="copy-title">
+    <form id="copy-form">
+      <h2 class="feedback-title" id="copy-title"></h2>
+      <label class="feedback-label" for="copy-name">Name of the new sheet</label>
+      <input class="form-input copy-name" id="copy-name" maxlength="200">
+      <p class="copy-check-heading">
+        <span id="copy-check-status" role="status"></span>
+        <button class="help-mark" id="copy-check-help-mark" type="button" aria-label="What is checked" aria-expanded="false" aria-controls="copy-check-help">?</button>
+      </p>
+      <div class="help-text" id="copy-check-help">
+        <p><b>Checked:</b> the entries NOMAD's parser makes from this Excel (the batch, its samples, substrates and process steps). Every field the Excel fills is compared with NOMAD; fields set only in NOMAD are listed too.</p>
+        <p><b>Ignored:</b> other files in the upload, such as measurements, and what NOMAD adds by itself (ids, times, names it makes up).</p>
+        <p><b>The copy always uses the Excel's values.</b> A difference means someone edited the entry in NOMAD, or NOMAD did not take a later change of the Excel.</p>
+      </div>
+      <ul class="copy-check-list" id="copy-check-list" hidden></ul>
+      <div class="controls">
+        <button class="btn btn-outlined" id="copy-cancel" type="button">Cancel</button>
+        <button class="btn btn-primary" id="copy-ok" type="submit">Copy</button>
       </div>
     </form>
   </dialog>

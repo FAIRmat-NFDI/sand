@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -150,12 +150,34 @@ class BatchListResponse(BaseModel):
     batches: list[BatchModel]
 
 
+class DifferenceModel(BaseModel):
+    """Where NOMAD differs from a batch sheet (`batch_check.Difference`)."""
+
+    kind: str
+    file: str
+    path: str
+    entry: str
+    field: str
+    excel: Any = None
+    nomad: Any = None
+
+
+class BatchCheckModel(BaseModel):
+    """Does NOMAD still hold what its parser makes of a batch sheet?"""
+
+    checked: bool  # False: could not be checked, `reason` says why
+    reason: str | None = None
+    differences: list[DifferenceModel] = []
+
+
 class FromBatchRequest(BaseModel):
     """A batch sheet in NOMAD (`BatchModel`) to start a new sheet from."""
 
     upload_id: str
     entry_id: str
     name: str = ''  # defaults to the batch's, marked as a copy
+    # what the user was shown before copying, kept with the copy
+    check: BatchCheckModel | None = None
 
 
 class OriginModel(BaseModel):
@@ -165,3 +187,4 @@ class OriginModel(BaseModel):
     entry_id: str
     name: str
     upload_url: str
+    check: BatchCheckModel | None = None
