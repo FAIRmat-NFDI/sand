@@ -11,10 +11,11 @@ from sand.apis.shared.http import (
     collections_service,
     http_error,
     inputs_service,
+    sending_service,
     user_name,
     who_am_i,
 )
-from sand.apis.shared.job_guard import not_while_running, upload_lock
+from sand.apis.shared.job_guard import not_while_running, refuse_sent, upload_lock
 from sand.apis.shared.sheet_files import (
     LOCKED,
     stored_checkpoint,
@@ -127,6 +128,9 @@ async def confirm_edits(
         raise HTTPException(status_code=400, detail='no keys to confirm')
     try:
         async with upload_lock(upload_id), collections.build_client(token) as client:
+            await refuse_sent(
+                sending_service(request), client, upload_id, collection_entry_id
+            )
             store = SheetStore(collections.writer, client, upload_id)
             status, by_key = await _decidable(
                 client,
@@ -241,6 +245,9 @@ async def decide_round(
         )
     try:
         async with upload_lock(upload_id), collections.build_client(token) as client:
+            await refuse_sent(
+                sending_service(request), client, upload_id, collection_entry_id
+            )
             store = SheetStore(collections.writer, client, upload_id)
             await _idle(store)
             locked = await stored_checkpoint(store, strict=True)
@@ -310,6 +317,9 @@ async def reset_decisions(
 
     try:
         async with upload_lock(upload_id), collections.build_client(token) as client:
+            await refuse_sent(
+                sending_service(request), client, upload_id, collection_entry_id
+            )
             store = SheetStore(collections.writer, client, upload_id)
             await _idle(store)
             # damaged files are refused, not wiped: they need a look. All

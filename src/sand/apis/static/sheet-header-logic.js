@@ -104,7 +104,7 @@ export function withRenamed(list, renamed) {
 }
 
 // a batch in NOMAD, after its name: "43 samples, first added 14 Sep,
-// published". A sheet sent again keeps its first day.
+// published".
 export function batchText(batch, now = new Date()) {
   if (batch.state === "failed") return "NOMAD could not read this sheet";
   const parts = [];

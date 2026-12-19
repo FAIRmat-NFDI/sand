@@ -15,7 +15,7 @@ from nomad_http_fake import (
     open_client,
 )
 
-from sand.services.input_collections import EXPERIMENT_MAINFILE, EntryHandle
+from sand.services.input_collections import EXPERIMENT_MAINFILE
 from sand.services.nomad_api import NomadAPIError, entry_ref
 from sand.services.sending import SENDING_FILE, SendingService
 
@@ -151,6 +151,20 @@ async def test_where_a_sheet_was_sent():
 
 
 @pytest.mark.asyncio
+async def test_a_sheet_whose_batch_upload_was_deleted_is_not_sent():
+    # deleted in NOMAD, e.g. after its parser failed: the sheet can go again
+    fake = _FakeNomadWithData(fake_with_collection('batch 7'))
+
+    async with open_client(fake) as client:
+        sent_by = sending()
+        await sent_by.send_sheet(
+            client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
+        )
+        fake.gone.add(DATA_UPLOAD_ID)
+        assert await sent_by.sent_sheet(client, UPLOAD_ID, SAND_COLLECTION_ID) is None
+
+
+@pytest.mark.asyncio
 async def test_a_failed_link_takes_the_new_upload_back():
     # left there, a second send would put the same samples into NOMAD twice
     fake = _FakeNomadWithData(fake_with_collection('batch 7'), link='fails')
@@ -256,33 +270,6 @@ async def test_the_nomad_ids_are_looked_up_page_by_page():
         )
 
     assert used == ['KIT_S_0_1', 'KIT_S_0_3']
-
-
-@pytest.mark.asyncio
-async def test_a_sheet_sent_again_replaces_the_one_there():
-    fake = _FakeNomadWithData(fake_with_collection('batch 7'))
-    sent = EntryHandle(DATA_UPLOAD_ID, 'sheet-entry')
-
-    async with open_client(fake) as client:
-        await sending().resend_sheet(client, sent, SHEET_NAME, b'XLSX 2')
-
-    assert fake.data_files == {SHEET_NAME: b'XLSX 2'}
-    # processed: the parser reads it again
-    assert 'trigger_processing' not in fake.data_params
-
-
-@pytest.mark.asyncio
-async def test_whether_an_upload_is_published():
-    def handler(request):
-        return httpx.Response(200, json={'data': {'published': True}})
-
-    def gone(request):
-        return httpx.Response(404, json={'detail': 'not found'})
-
-    async with open_client(handler) as client:
-        assert await sending().upload_published(client, DATA_UPLOAD_ID)
-    async with open_client(gone) as client:
-        assert await sending().upload_published(client, DATA_UPLOAD_ID) is None
 
 
 def _left_by_a_send(fake: _FakeNomadWithData) -> None:

@@ -66,9 +66,9 @@
               <span class="material-icons">cloud_upload</span>
               <span id="send-label">Send to NOMAD</span>
             </button>
-            <a class="btn btn-outlined sheet-only" id="sent-link" target="_blank" rel="noopener noreferrer" title="The upload the sheet was sent to: NOMAD reads it into the batch's entries" hidden>
+            <a class="btn btn-outlined sheet-only" id="sent-link" target="_blank" rel="noopener noreferrer" title="The upload the sheet was sent to, where NOMAD read it into the batch's entries" hidden>
               <span class="material-icons">check</span>
-              Sent: open in NOMAD
+              Sent: open the batch in NOMAD
             </a>
             <button class="btn btn-outlined sheet-only" id="download-final-btn" type="button">
               <span class="material-icons">download</span>
@@ -154,6 +154,7 @@
         </div>
       </section>
 
+      <p class="sent-note" id="sent-note" hidden>Sent to NOMAD as a batch: this sheet can't be changed any more. For a changed batch, start a new sheet from it under "Your batches in NOMAD"; its samples need new Nomad IDs.</p>
       <p class="error-banner error-text" id="session-warning" role="alert"></p>
       <p class="error-banner error-text" id="error" role="alert"></p>
 
