@@ -5,6 +5,7 @@ import logging
 from datetime import datetime, timezone
 from pathlib import PurePath
 
+import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import ValidationError
 
@@ -83,7 +84,7 @@ async def list_input_collections(request: Request) -> InputCollectionListRespons
             input_collections = await collections.list_input_collections(client)
             try:
                 sent = await sending.sent_sheets(client)
-            except NomadAPIError:
+            except (NomadAPIError, httpx.HTTPError):
                 # the list still opens: a sent sheet is found sent when
                 # opened (GET .../sent)
                 logger.exception('could not read which sheets were sent')

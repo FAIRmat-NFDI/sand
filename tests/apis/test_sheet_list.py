@@ -2,6 +2,7 @@
 
 from http import HTTPStatus
 
+import httpx
 import pytest
 from nomad_fakes import FakeServices, api
 
@@ -55,13 +56,20 @@ async def test_the_list_says_which_sheets_were_sent():
     }
 
 
-async def test_the_list_opens_when_the_sent_ones_cannot_be_read(monkeypatch):
+@pytest.mark.parametrize(
+    'error',
+    [
+        NomadAPIError(502, 'NOMAD is down', step='sent_sheets'),
+        httpx.ReadTimeout('no answer'),
+    ],
+)
+async def test_the_list_opens_when_the_sent_ones_cannot_be_read(monkeypatch, error):
     services = FakeServices(
         collections=[InputCollectionSummary('upload-1', 'e-1', 'draft', None)]
     )
 
     async def down(client):
-        raise NomadAPIError(502, 'NOMAD is down', step='sent_sheets')
+        raise error
 
     monkeypatch.setattr(services, 'sent_sheets', down)
 
