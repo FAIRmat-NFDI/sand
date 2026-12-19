@@ -9,9 +9,10 @@ from sand.apis.shared.http import (
     http_error,
     inputs_service,
     read_upload,
+    sending_service,
     who_am_i,
 )
-from sand.apis.shared.job_guard import upload_lock
+from sand.apis.shared.job_guard import refuse_sent, upload_lock
 from sand.apis.shared.sheet_files import (
     LOCKED,
     stored_checkpoint,
@@ -84,7 +85,10 @@ async def add_audio(  # noqa: PLR0913
     audio = await read_upload(file)
 
     try:
-        async with collections.build_client(token) as client:
+        async with upload_lock(upload_id), collections.build_client(token) as client:
+            await refuse_sent(
+                sending_service(request), client, upload_id, collection_entry_id
+            )
             live = None
             heard = without_stop((transcript or '').strip())
             if heard:
@@ -129,7 +133,10 @@ async def add_note(
         raise HTTPException(status_code=400, detail='Note text is empty')
 
     try:
-        async with collections.build_client(token) as client:
+        async with upload_lock(upload_id), collections.build_client(token) as client:
+            await refuse_sent(
+                sending_service(request), client, upload_id, collection_entry_id
+            )
             result = await input_service.add_written_note(
                 client,
                 upload_id,
@@ -226,6 +233,9 @@ async def revise_input(
 
     try:
         async with upload_lock(upload_id), collections.build_client(token) as client:
+            await refuse_sent(
+                sending_service(request), client, upload_id, collection_entry_id
+            )
             store = SheetStore(collections.writer, client, upload_id)
             await _unlocked(store, entry_id)
             item = await _input_of(
@@ -273,7 +283,10 @@ async def revise_input_label(
     token = get_bearer_token(request)
 
     try:
-        async with collections.build_client(token) as client:
+        async with upload_lock(upload_id), collections.build_client(token) as client:
+            await refuse_sent(
+                sending_service(request), client, upload_id, collection_entry_id
+            )
             kind = await input_service.revise_input_label(
                 client,
                 upload_id,
@@ -302,6 +315,9 @@ async def delete_input(
 
     try:
         async with upload_lock(upload_id), collections.build_client(token) as client:
+            await refuse_sent(
+                sending_service(request), client, upload_id, collection_entry_id
+            )
             store = SheetStore(collections.writer, client, upload_id)
             await _unlocked(store, entry_id)
             item = await _input_of(

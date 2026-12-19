@@ -9,9 +9,10 @@ from sand.apis.shared.http import (
     collections_service,
     http_error,
     inputs_service,
+    sending_service,
     who_am_i,
 )
-from sand.apis.shared.job_guard import not_while_running, upload_lock
+from sand.apis.shared.job_guard import not_while_running, refuse_sent, upload_lock
 from sand.apis.shared.sheet_files import stored_status
 from sand.models.input_collections import JobResponse
 from sand.rules.job_status import Status, failed, is_of, reports, starting
@@ -63,6 +64,9 @@ async def start_edit_async(
     async with upload_lock(upload_id):
         try:
             async with collections.build_client(token) as client:
+                await refuse_sent(
+                    sending_service(request), client, upload_id, collection_entry_id
+                )
                 store = SheetStore(collections.writer, client, upload_id)
                 status = await store.status()
                 not_while_running(status, 'wait for it to finish')

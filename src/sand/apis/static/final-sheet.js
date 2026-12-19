@@ -5,15 +5,24 @@
 import { errorDetail, experimentUrl } from "./api.js";
 import { downloadFilename, sendBlock, sheetAnswerOld, sheetBlock } from "./edit-logic.js";
 import { requireExperiment } from "./experiments.js";
-import { onSheetAnswer, reloadInputs } from "./inputs.js";
+import { onSheetAnswer, reloadInputs, setInputsReadOnly } from "./inputs.js";
+import { recordingBusy } from "./record.js";
 import { onRoundChange, roundSize } from "./round.js";
 import { clearError, confirmDialog, showError } from "./ui.js";
+import { voiceModeOff } from "./voice/voice-mode.js";
 
 const downloadFinalBtn = document.getElementById("download-final-btn");
 const downloadOriginalBtn = document.getElementById("download-original-btn");
 const sendBtn = document.getElementById("send-btn");
 const sendLabel = document.getElementById("send-label");
 const sentLink = document.getElementById("sent-link");
+const sentNote = document.getElementById("sent-note");
+// what a sent sheet can't do any more: record, note, apply. Not the
+// unsent recordings' list: a recording must still be saved as a file
+const sentLocked = [
+  ".section-record .record-header", ".section-record .record-main",
+  ".section-record .record-footer", ".section-note", ".section-apply",
+].map((selector) => document.querySelector(selector));
 
 // the Edits card as it is now (initFinalSheet): {experiment: the one it
 // shows, known: its status was read, running, editedReady: its last job
@@ -25,7 +34,7 @@ const sending = new Set(); // entry ids of the sheets on their way to NOMAD
 // before the send must not hide it
 const sentHere = new Map();
 let sentFor = null; // entry id of the sheet whose sent state is loaded
-let sentBefore = false; // that sheet is in NOMAD: a send replaces it
+let isSent = false; // that sheet is in NOMAD: it can't change any more
 // another sheet was picked and is loading: the card still shows the last
 // one, its send button and link must not stand under the new name
 let sendLeft = false;
@@ -79,12 +88,13 @@ export function showFinalSheetButtons() {
   downloadOriginalBtn.disabled = downloading;
   const why = sendWhyNot();
   const onItsWay = Boolean(experiment) && sending.has(experiment.entry_id);
+  sendBtn.hidden = isSent;
   sendBtn.disabled = !known || !experiment || sentFor !== experiment.entry_id
     || Boolean(why) || onItsWay;
-  sendBtn.title = why || (sentBefore
-    ? "Replace the sheet in its NOMAD upload: NOMAD reads it again into the batch's entries"
-    : "A new NOMAD upload with this sheet: NOMAD reads it into the batch's entries");
-  sendLabel.textContent = onItsWay ? "Sending..." : sentBefore ? "Send again" : "Send to NOMAD";
+  sendBtn.title = why
+    || "A new upload in NOMAD with this sheet, which NOMAD reads into the batch's entries. "
+      + "After that the sheet can't be changed";
+  sendLabel.textContent = onItsWay ? "Sending..." : "Send as a new batch";
 }
 
 function sendShown(experiment) {
@@ -103,10 +113,20 @@ function sendWhyNot() {
   return sendBlock({ running, answer: answerShown(), round: roundSize() > 0 || sendingRound });
 }
 
+// A sent sheet is done: its batch is in NOMAD, and a change is a new
+// sheet from that batch.
 function showSent(sent) {
-  sentBefore = Boolean(sent);
+  isSent = Boolean(sent);
   sentLink.hidden = !sent;
   if (sent) sentLink.href = sent.upload_url;
+  sentNote.hidden = !sent;
+  for (const el of sentLocked) {
+    el.inert = isSent;
+    el.classList.toggle("sent-locked", isSent);
+  }
+  // its buttons are locked now: a voice command would still record
+  if (isSent) voiceModeOff();
+  setInputsReadOnly(isSent);
 }
 
 // where the experiment's sheet was sent, once per selection
@@ -136,11 +156,15 @@ async function sendSheet() {
   clearError();
   const experiment = requireExperiment();
   if (!experiment) return;
-  const ok = await confirmDialog(sentBefore
-    ? "Send this sheet again? It replaces the sheet in its NOMAD upload, and NOMAD "
-      + "reads it again into the batch's entries."
-    : "Send this sheet to NOMAD? It goes into a new upload, where NOMAD reads it into "
-      + "the batch's entries. The recordings and notes stay here.",
+  if (recordingBusy()) {
+    showError("Wait until the recording is saved, then send.");
+    return;
+  }
+  const ok = await confirmDialog(
+    "Send this sheet to NOMAD as a new batch? It goes into a new upload, where NOMAD "
+      + "reads it into the batch's entries. The recordings and notes stay here. "
+      + "After that this sheet can't be changed: for a changed batch, start a new "
+      + "sheet from it, with new Nomad IDs for its samples.",
     "Send");
   // by entry id: a rename replaces the sheet's object
   if (!ok || !sendShown(experiment)) return;

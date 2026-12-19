@@ -333,6 +333,11 @@ function busy() {
   return isRecording() || finalizing > 0 || pendingUploads > 0;
 }
 
+// a recording not saved yet: the sheet must not be sent before it
+export function recordingBusy() {
+  return busy();
+}
+
 function retryUnsent(item) {
   clearError();
   if (isRecording()) {

@@ -226,6 +226,10 @@ async function turnOn() {
 
 // Turning on and off is shown, not spoken: the user is at the screen to
 // click. Also during the checks, when the page is left.
+export function voiceModeOff() {
+  turnOff();
+}
+
 function turnOff() {
   if (state === "off") return;
   state = "off";

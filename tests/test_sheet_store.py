@@ -168,13 +168,11 @@ async def test_the_decisions_are_written_and_taken_back():
     await files.write(
         confirmations={'k1': {'by': 'user'}},
         checkpoint={'inputs': ['n1']},
-        sent={'c1': {'file_name': 'batch.xlsx'}},
         check=True,
     )
     await files.write_rejections({})
     assert await files.confirmations() == {'k1': {'by': 'user'}}
     assert await files.checkpoint() == {'n1'}
-    assert await files.sent() == {'c1': {'file_name': 'batch.xlsx'}}
 
     await files.delete_confirmations_and_checkpoint()
     assert await files.confirmations() == {}

@@ -39,7 +39,7 @@ class BatchSummary:
     upload_id: str
     entry_id: str
     name: str  # the Excel's file name without '.xlsx'
-    created: str | None  # entry_create_time, ISO 8601: sent again, it stays
+    created: str | None  # entry_create_time, ISO 8601
     published: bool
     # the parser's sample entries in the upload; None with more than one
     # sheet there, whose samples can't be told apart
@@ -196,7 +196,7 @@ class SendingService:
                 if isinstance(exc, NomadAPIError):
                     raise
                 raise NomadAPIError(
-                    0, f'{exc}; nothing was sent, send again', step='send_sheet'
+                    0, f'{exc}; nothing was sent, try again', step='send_sheet'
                 ) from exc
             raise NomadAPIError(
                 getattr(exc, 'status_code', 0),
@@ -225,25 +225,6 @@ class SendingService:
         except (NomadAPIError, httpx.HTTPError) as exc:
             await self._unsend(client, upload_id, mainfile, sent, exc)
         return sent
-
-    async def upload_published(
-        self, client: httpx.AsyncClient, upload_id: str
-    ) -> bool | None:
-        """None if the upload is gone."""
-        response = await client.get(f'/uploads/{upload_id}')
-        if response.status_code == HTTPStatus.NOT_FOUND:
-            return None
-        check_response(response, step='upload_published')
-        return bool(response.json().get('data', {}).get('published'))
-
-    async def resend_sheet(
-        self, client: httpx.AsyncClient, sent: EntryHandle, file_name: str, sheet: bytes
-    ) -> None:
-        """Replace the sent sheet (`send_sheet`) in its upload; NOMAD's
-        parsers read it again."""
-        await self._writer.upload_raw_file(
-            client, sent.upload_id, file_name, sheet, XLSX_CONTENT_TYPE
-        )
 
     async def take_back_left(
         self, client: httpx.AsyncClient, upload_id: str, collection_entry_id: str
@@ -283,19 +264,19 @@ class SendingService:
                 status,
                 f'{error}; the sheet is in upload {sent.upload_id}, maybe not '
                 'linked to this sheet: open this sheet again to see. If it is '
-                'not, send again: that upload is deleted first',
+                'not, try again: that upload is deleted first',
                 step='link_sent_sheet',
             ) from error
         if _sent_in(archive) == sent:
             return
         if await self._take_back(client, sent.upload_id):
             raise NomadAPIError(
-                status, f'{error}; nothing was sent, send again', step='link_sent_sheet'
+                status, f'{error}; nothing was sent, try again', step='link_sent_sheet'
             ) from error
         raise NomadAPIError(
             status,
             f'{error}; the sheet is in upload {sent.upload_id} but not linked '
-            'to this sheet: send again, that upload is deleted first',
+            'to this sheet: try again, that upload is deleted first',
             step='link_sent_sheet',
         ) from error
 
@@ -358,7 +339,8 @@ class SendingService:
         *,
         wait: bool = False,
     ) -> EntryHandle | None:
-        """Where the sheet was sent (`send_sheet`), None if not yet.
+        """Where the sheet was sent (`send_sheet`), None if not yet, or if
+        that upload was deleted in NOMAD since: the sheet can go again.
         `wait`: once the upload is idle, so a link written by a send that
         timed out has landed."""
         mainfile = await self._collections.resolve_collection_mainfile(
@@ -367,4 +349,11 @@ class SendingService:
         archive = await self._writer.read_archive(
             client, upload_id, mainfile, wait=wait
         )
-        return _sent_in(archive)
+        sent = _sent_in(archive)
+        if sent is None:
+            return None
+        response = await client.get(f'/uploads/{sent.upload_id}')
+        if response.status_code == HTTPStatus.NOT_FOUND:
+            return None
+        check_response(response, step='sent_sheet')
+        return sent

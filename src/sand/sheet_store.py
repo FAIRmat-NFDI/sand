@@ -14,7 +14,6 @@ from sand.sheet_edit.session import (
     FINAL_FILE,
     ORIGINAL_FILE,
     REJECTIONS_FILE,
-    SENT_FILE,
     STATUS_FILE,
     is_job_cache_file,
     job_cache_file,
@@ -99,11 +98,6 @@ class SheetStore:
             if await self._raw(path) is not None:
                 await self._writer.delete_raw_file(self._client, self._upload_id, path)
 
-    async def sent(self) -> dict | None:
-        """Per collection entry id: the sent sheet's file name and hashes
-        (`SENT_FILE`)."""
-        return await self._json(SENT_FILE)
-
     async def write_feedback(self, path: str, report: dict) -> None:
         """A "Something's wrong" report, at the path `sand.feedback` names."""
         await self._write_json(path, report)
@@ -150,7 +144,6 @@ class SheetStore:
         job_cache: tuple[str, dict] | None = None,
         confirmations: dict | None = None,
         checkpoint: dict | None = None,
-        sent: dict | None = None,
         check: bool = False,
     ) -> None:
         """The files given, in one request: one NOMAD run, and none stored
@@ -175,7 +168,6 @@ class SheetStore:
             (COPIED_FROM_FILE, copied_from),
             (CONFIRMATIONS_FILE, confirmations),
             (CHECKPOINT_FILE, checkpoint),
-            (SENT_FILE, sent),
         ):
             if payload is not None:
                 files.append((path, json_bytes(payload), JSON_TYPE))

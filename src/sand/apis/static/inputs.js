@@ -50,6 +50,7 @@ let revising = null;
 // while a label editor is open, list re-renders are held off so the
 // input field is not wiped mid-edit (same for a revision editor)
 let inlineEditing = false;
+let readOnly = false; // the sheet was sent: shown, not changed
 
 function inputUrl(experiment, item, path) {
   return experimentUrl(experiment, "inputs/" + encodeURIComponent(item.entry_id) + "/" + path);
@@ -471,6 +472,15 @@ export function addInputsListener(fn) {
   inputsListeners.push(fn);
 }
 
+// A sent sheet's inputs: read and flagged, not revised, relabelled,
+// deleted or ticked.
+export function setInputsReadOnly(flag) {
+  if (readOnly === flag) return;
+  readOnly = flag;
+  if (flag) endRevision();
+  renderIfIdle();
+}
+
 // an open editor is left alone (its field would be wiped); the render
 // happens when it closes
 function renderIfIdle() {
@@ -555,7 +565,8 @@ function renderInputs(experiment, items) {
     labelBtn.type = "button";
     labelBtn.className = "input-label" + (item.label ? "" : " empty");
     labelBtn.textContent = item.label || "+ label";
-    labelBtn.title = "Click to change the label";
+    labelBtn.title = readOnly ? "" : "Click to change the label";
+    labelBtn.disabled = readOnly;
     labelBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       beginLabelEdit(labelBtn, item, experiment);
@@ -607,7 +618,7 @@ function renderInputs(experiment, items) {
     nomadLink.addEventListener("click", (e) => e.stopPropagation());
     right.append(nomadLink);
     // a locked update keeps its words: no editor, no delete
-    if (!item.locked) right.append(deleteButton(item, experiment));
+    if (!item.locked && !readOnly) right.append(deleteButton(item, experiment));
 
     const text = document.createElement("div");
     text.className = "input-text";
@@ -623,9 +634,9 @@ function renderInputs(experiment, items) {
       // below a change the ticks still work, in the same round: read
       // again, an untick whose edit changed no longer applies (marked)
       const wait = jobRunning ? "The updates are being read" : "";
-      li.append(renderReport(report, wait, item.locked));
+      li.append(renderReport(report, wait, item.locked || readOnly));
     }
-    if (item.locked || item.transcribing) {
+    if (item.locked || item.transcribing || readOnly) {
       // locked, or its text is to come and would replace an edit
       li.classList.add("is-locked");
       inputsList.append(li);

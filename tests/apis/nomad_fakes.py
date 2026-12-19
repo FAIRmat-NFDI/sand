@@ -127,7 +127,6 @@ class FakeServices:
     unrenamable: bool = False
     sent: EntryHandle | None = None  # where the sheet was sent
     sends: list[tuple[str, bytes]] = field(default_factory=list)  # (file name, sheet)
-    published: bool | None = False  # the upload the sheet was sent to; None: gone
     batches: list = field(default_factory=list)  # BatchSummary, in NOMAD
     in_nomad: set[str] = field(default_factory=set)  # Nomad IDs NOMAD has already
     asked_ids: list[str] = field(default_factory=list)
@@ -156,13 +155,6 @@ class FakeServices:
         self.sent = EntryHandle(upload_id='data-upload', entry_id='sheet-entry')
         self.writer.elsewhere['data-upload'] = {file_name: sheet}
         return self.sent
-
-    async def resend_sheet(self, client, sent, file_name, sheet):
-        self.sends.append((file_name, sheet))
-        self.writer.elsewhere[sent.upload_id][file_name] = sheet
-
-    async def upload_published(self, client, upload_id):
-        return self.published
 
     async def take_back_left(self, client, upload_id, collection_entry_id):
         # the samples of an upload a failed send left are in NOMAD no more
