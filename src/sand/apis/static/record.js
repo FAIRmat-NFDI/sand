@@ -74,6 +74,7 @@ export async function startRecording(stillWanted = () => true) {
   clearError();
   const experiment = requireExperiment();
   if (!experiment) return "no-sheet";
+  if (heldFor(experiment)) return "held";
   // with the sheet, before any await: another sheet may be shown by the
   // time the microphone opens. The step at the start, not at the stop:
   // Next may be clicked while recording.
@@ -100,6 +101,11 @@ export async function startRecording(stillWanted = () => true) {
   if (!stillWanted()) {
     stream.getTracks().forEach((t) => t.stop());
     return "cancelled";
+  }
+  // a send may have started while the microphone opened
+  if (heldFor(experiment)) {
+    stream.getTracks().forEach((t) => t.stop());
+    return "held";
   }
 
   recordingExperiment = experiment;
@@ -336,6 +342,21 @@ function busy() {
 // a recording not saved yet: the sheet must not be sent before it
 export function recordingBusy() {
   return busy();
+}
+
+// entry ids of the sheets being sent: no recording starts for them, it
+// could not be saved once the sheet is sent
+const held = new Set();
+
+export function holdRecordings(entryId, on) {
+  if (on) held.add(entryId);
+  else held.delete(entryId);
+}
+
+function heldFor(experiment) {
+  if (!held.has(experiment.entry_id)) return false;
+  showError("The sheet is being sent to NOMAD: no new recording for it.");
+  return true;
 }
 
 function retryUnsent(item) {

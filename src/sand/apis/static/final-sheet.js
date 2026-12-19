@@ -6,7 +6,7 @@ import { errorDetail, experimentUrl } from "./api.js";
 import { downloadFilename, sendBlock, sheetAnswerOld, sheetBlock } from "./edit-logic.js";
 import { requireExperiment } from "./experiments.js";
 import { onSheetAnswer, reloadInputs, setInputsReadOnly } from "./inputs.js";
-import { recordingBusy } from "./record.js";
+import { holdRecordings, recordingBusy } from "./record.js";
 import { onRoundChange, roundSize } from "./round.js";
 import { clearError, confirmDialog, showError } from "./ui.js";
 import { voiceModeOff } from "./voice/voice-mode.js";
@@ -30,9 +30,11 @@ const sentLocked = [
 let jobNow;
 let downloading = false;
 const sending = new Set(); // entry ids of the sheets on their way to NOMAD
-// entry id -> where this page sent the sheet: a "not sent" read from
-// before the send must not hide it
+// entry id -> {sent: where this page sent the sheet, seq}: a "not sent"
+// read asked before the send ended must not hide it; one asked after
+// says the batch upload was deleted since
 const sentHere = new Map();
+let sendsEnded = 0; // `seq` of the latest send that ended here
 let sentFor = null; // entry id of the sheet whose sent state is loaded
 let isSent = false; // that sheet is in NOMAD: it can't change any more
 // another sheet was picked and is loading: the card still shows the last
@@ -133,8 +135,9 @@ function showSent(sent) {
 async function loadSent(experiment) {
   const id = experiment.entry_id;
   sentFor = null;
-  showSent(sentHere.get(id) || null);
+  showSent(sentHere.get(id)?.sent || null);
   showFinalSheetButtons();
+  const asked = sendsEnded;
   try {
     const res = await fetch(experimentUrl(experiment, "sent"));
     // the body is read first: the sheet shown can change meanwhile
@@ -144,7 +147,8 @@ async function loadSent(experiment) {
       showError("Could not read where the sheet was sent: " + body);
       return;
     }
-    showSent(sentHere.get(id) || body);
+    if (!body && sentHere.get(id)?.seq <= asked) sentHere.delete(id);
+    showSent(sentHere.get(id)?.sent || body);
     sentFor = id;
   } catch (err) {
     if (sendShown(experiment)) showError("Network error: " + err.message);
@@ -156,8 +160,9 @@ async function sendSheet() {
   clearError();
   const experiment = requireExperiment();
   if (!experiment) return;
+  const waitForRecording = "Wait until the recording is saved, then send.";
   if (recordingBusy()) {
-    showError("Wait until the recording is saved, then send.");
+    showError(waitForRecording);
     return;
   }
   const ok = await confirmDialog(
@@ -175,12 +180,18 @@ async function sendSheet() {
     showError("Not sent: " + why);
     return;
   }
+  // a recording may have started while the dialog was open (voice mode)
+  if (recordingBusy()) {
+    showError(waitForRecording);
+    return;
+  }
   sending.add(id);
+  holdRecordings(id, true);
   showFinalSheetButtons();
   try {
     const res = await fetch(experimentUrl(experiment, "send"), { method: "POST" });
     const body = res.ok ? await res.json() : await errorDetail(res);
-    if (res.ok) sentHere.set(id, body);
+    if (res.ok) sentHere.set(id, { sent: body, seq: ++sendsEnded });
     if (!sendShown(experiment)) return;
     if (!res.ok) {
       showError("Sending failed: " + body);
@@ -193,6 +204,7 @@ async function sendSheet() {
     if (sendShown(experiment)) showError("Network error: " + err.message);
   } finally {
     sending.delete(id);
+    holdRecordings(id, false);
     showFinalSheetButtons();
   }
 }
