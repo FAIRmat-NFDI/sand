@@ -65,7 +65,7 @@ function render() {
 // Each resolves to "" or to what the user has to do.
 
 async function checkExperiment() {
-  return selectedExperiment() ? "" : "Open a sheet first.";
+  return selectedExperiment() ? "" : "Open a draft first.";
 }
 
 async function checkLogin() {

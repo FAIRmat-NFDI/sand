@@ -4,7 +4,7 @@ import { test } from "node:test";
 import {
   confirmAllLabel, describeEditPhase, downloadFilename, editSummary, inputApplied, inputState,
   changedEntries, checkedKeys, confirmQuestion, decisionCount, lostUnticks, recomputeLabel, inputsToRead, outdatedEntries, pendingKeys, previewNotes, problemLines, problemShort, readKey,
-  failedReadKey, recomputeDue, reportsByEntry, resetNote, roundSnapshot, rewriteWarning, sendBlock, settled, sheetAnswerOld, sheetBlock, withRound,
+  failedReadKey, recomputeDue, reportsByEntry, resetNote, roundSnapshot, rewriteWarning, sendBlock, sendQuestion, sentTexts, settled, sheetAnswerOld, sheetBlock, withRound,
   freshReports, unchangedAbove, unwrittenKey, writtenCount, writtenEdits,
 } from "../../src/sand/apis/static/edit-logic.js";
 
@@ -46,7 +46,7 @@ test("the phase as the user reads it", () => {
   assert.equal(
     describeEditPhase({ phase: "interpreting", inputs_done: 3, inputs_total: 3, inputs_replayed: 3 }),
     "Checking the earlier updates...");
-  assert.equal(describeEditPhase({ phase: "writing-sheet" }), "Writing the sheet...");
+  assert.equal(describeEditPhase({ phase: "writing-sheet" }), "Writing the edits...");
 });
 
 test("reports are found by the input's entry id", () => {
@@ -145,7 +145,7 @@ test("the final sheet waits for the server's answer, and shows its reason", () =
   assert.equal(sheetBlock({ running: false, answer: { block: null } }), "");
   assert.equal(sheetBlock({ running: false, answer: { block: "an update was deleted since the last run" } }),
     "An update was deleted since the last run");
-  assert.equal(sheetBlock({ running: false, answer: null }), "Checking the sheet");
+  assert.equal(sheetBlock({ running: false, answer: null }), "Checking the draft");
   // the list may be older than the job that runs now
   assert.equal(sheetBlock({ running: true, answer: { block: null } }), "The updates are being read");
 });
@@ -203,10 +203,10 @@ test("revising or deleting a written update warns, naming the written ones after
   const reports = { n2: written, n3: REPORT, n4: written };
   assert.equal(rewriteWarning("delete", items, reports, "n1"), null);
   assert.equal(rewriteWarning("delete", items, reports, "n2"),
-    "This update was written into the sheet. Deleting it takes its edits out of the sheet."
+    "This update was written into the draft. Deleting it takes its edits out of the draft."
     + " The 1 written update after it is read again: where what it shows changes, it needs your decision again.");
   assert.equal(rewriteWarning("revise", items, reports, "n4"),
-    "This update was written into the sheet. Changing its words reads it again;"
+    "This update was written into the draft. Changing its words reads it again;"
     + " its edits need your confirmation again.");
   const all = { ...reports, n3: written };
   assert.match(rewriteWarning("revise", items, all, "n2"), / The 2 written updates after it are read again/);
@@ -538,8 +538,23 @@ test("the sheet goes to NOMAD when the server would give it", () => {
   assert.equal(sendBlock(base), "");
   assert.equal(sendBlock({ ...base, running: true }), "The updates are being read");
   assert.equal(sendBlock({ ...base, answer: { block: "decide every edit first" } }), "Decide every edit first");
-  assert.equal(sendBlock({ ...base, answer: null }), "Checking the sheet");
+  assert.equal(sendBlock({ ...base, answer: null }), "Checking the draft");
   // ticks this page has not sent yet: the sheet does not have them, and
   // the server does not know them
   assert.equal(sendBlock({ ...base, round: true }), "The ticks changed are not applied yet");
+});
+
+test("the Send dialog names the batch NOMAD will make", () => {
+  assert.match(sendQuestion("KIT_Synth_0"), /^Send this draft to NOMAD as the new batch KIT_Synth_0\?/);
+  assert.match(sendQuestion(null), /^Send this draft to NOMAD as a new batch\?/);
+  assert.match(sendQuestion(null), /can't be changed/);
+});
+
+test("a sent draft names its batch, or says a batch", () => {
+  const named = sentTexts({ name: "KIT_Synth_0", upload_url: "u" });
+  assert.equal(named.link, "Sent as KIT_Synth_0: open in NOMAD");
+  assert.match(named.note, /^This draft was sent to NOMAD as batch KIT_Synth_0 and can't be changed/);
+  const unnamed = sentTexts({ name: "", upload_url: "u" });
+  assert.equal(unnamed.link, "Sent: open the batch in NOMAD");
+  assert.match(unnamed.note, /as a batch and/);
 });

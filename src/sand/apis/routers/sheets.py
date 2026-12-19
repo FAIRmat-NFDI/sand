@@ -127,7 +127,7 @@ async def rename_input_collection(
 
     name = ' '.join(body.name.split())
     if not name:
-        raise HTTPException(status_code=400, detail='Give the sheet a name')
+        raise HTTPException(status_code=400, detail='Give the draft a name')
 
     try:
         async with collections.build_client(token) as client:
@@ -168,7 +168,7 @@ async def create_sheet_from_batch(
                 raise HTTPException(status_code=422, detail={'problems': problems})
             file_name = PurePath(mainfile).name
             batch = PurePath(file_name).stem
-            name = body.name.strip() or f'{batch} (copy)'
+            name = body.name.strip() or f'{batch} (draft)'
             origin = {
                 'upload_id': body.upload_id,
                 'entry_id': body.entry_id,
@@ -290,7 +290,7 @@ async def _new_sheet(  # noqa: PLR0913
         except NomadAPIError:
             raise HTTPException(
                 status_code=502,
-                detail=f'{nomad_detail(exc)}; the half-made sheet '
+                detail=f'{nomad_detail(exc)}; the half-made draft '
                 f'{result.upload_id} could not be removed either',
             ) from exc
         raise

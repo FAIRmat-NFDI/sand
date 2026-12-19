@@ -408,7 +408,7 @@ class SendingService:
         collection_entry_id: str,
         *,
         wait: bool = False,
-    ) -> EntryHandle | None:
+    ) -> SentBatch | None:
         """Where the sheet was sent (`send_sheet`), None if not yet, or if
         that upload was deleted in NOMAD since: the sheet can go again.
         `wait`: once the upload is idle, so a link written by a send that
@@ -426,4 +426,5 @@ class SendingService:
         if response.status_code == HTTPStatus.NOT_FOUND:
             return None
         check_response(response, step='sent_sheet')
-        return sent
+        name = response.json().get('data', {}).get('upload_name') or ''
+        return SentBatch(sent.upload_id, sent.entry_id, name)

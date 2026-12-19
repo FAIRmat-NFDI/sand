@@ -35,16 +35,16 @@
       <header class="card sheet-header" id="sheet-header">
         <div class="sheet-header-top">
           <div class="sheet-title">
-            <p class="sheet-kicker">Sheet</p>
+            <p class="sheet-kicker">Draft</p>
             <div class="sheet-name-row">
               <h2 class="sheet-name" id="sheet-name"></h2>
-              <button class="btn btn-icon sheet-rename-btn" id="rename-btn" type="button" title="Rename the sheet" aria-label="Rename the sheet">
+              <button class="btn btn-icon sheet-rename-btn" id="rename-btn" type="button" title="Rename the draft" aria-label="Rename the draft">
                 <span class="material-icons">edit</span>
               </button>
-              <input class="sheet-name sheet-name-edit" id="sheet-name-edit" aria-label="New name of the sheet" maxlength="200" hidden>
+              <input class="sheet-name sheet-name-edit" id="sheet-name-edit" aria-label="New name of the draft" maxlength="200" hidden>
             </div>
             <a id="sheet-link" target="_blank" rel="noopener noreferrer" hidden>View in NOMAD</a>
-            <a class="sheet-origin" id="sheet-origin" target="_blank" rel="noopener noreferrer" title="The batch in NOMAD this sheet was copied from; it stays as it is" hidden></a>
+            <a class="sheet-origin" id="sheet-origin" target="_blank" rel="noopener noreferrer" title="The batch in NOMAD this draft was started from; it stays as it is" hidden></a>
             <details class="sheet-origin-check" id="sheet-origin-check" hidden>
               <summary id="sheet-origin-check-text"></summary>
               <ul id="sheet-origin-check-list"></ul>
@@ -64,11 +64,11 @@
             </button>
             <button class="btn btn-primary sheet-only" id="send-btn" type="button">
               <span class="material-icons">cloud_upload</span>
-              <span id="send-label">Send to NOMAD</span>
+              <span id="send-label">Send as a new batch</span>
             </button>
-            <a class="btn btn-outlined sheet-only" id="sent-link" target="_blank" rel="noopener noreferrer" title="The upload the sheet was sent to, where NOMAD read it into the batch's entries" hidden>
+            <a class="btn btn-outlined sheet-only" id="sent-link" target="_blank" rel="noopener noreferrer" title="The batch this draft was sent as, in NOMAD" hidden>
               <span class="material-icons">check</span>
-              Sent: open the batch in NOMAD
+              <span id="sent-link-label">Sent: open the batch in NOMAD</span>
             </a>
             <button class="btn btn-outlined sheet-only" id="download-final-btn" type="button">
               <span class="material-icons">download</span>
@@ -147,7 +147,7 @@
         </div>
       </section>
 
-      <p class="sent-note" id="sent-note" hidden>Sent to NOMAD as a batch: this sheet can't be changed any more. For a changed batch, start a new draft from it ("Other drafts", then "Start a new draft"); its samples need new Nomad IDs.</p>
+      <p class="sent-note" id="sent-note" hidden></p>
       <p class="error-banner error-text" id="session-warning" role="alert"></p>
       <p class="error-banner error-text" id="error" role="alert"></p>
 
@@ -203,7 +203,7 @@
         <section class="card section section-note">
           <h2 class="section-title"><span class="material-icons">edit_note</span><label for="text">Note</label></h2>
           <input class="form-input label-input" id="note-label" placeholder="Label (optional)" aria-label="Label for the note">
-          <textarea class="text-field" id="text" placeholder="Type an update of the sheet, e.g. &quot;spin coating speed is now 4000 for samples 1 to 3&quot;."></textarea>
+          <textarea class="text-field" id="text" placeholder="Type a change to the draft, e.g. &quot;spin coating speed is now 4000 for samples 1 to 3&quot;."></textarea>
           <div class="controls">
             <button class="btn btn-primary" id="save-note-btn" type="button">
               <span class="material-icons">note_add</span>
@@ -228,7 +228,7 @@
             </div>
           </div>
           <ul class="inputs-list" id="inputs-list">
-            <li class="inputs-empty">Open a sheet to see its updates.</li>
+            <li class="inputs-empty">Open a draft to see its updates.</li>
           </ul>
         </section>
 
@@ -253,7 +253,7 @@
             </button>
             <span class="status-text" id="apply-status" role="status"></span>
           </div>
-          <p class="section-hint">Untick an edit to reject it. Confirm all writes the ticked edits into the sheet.</p>
+          <p class="section-hint">Untick an edit to reject it. Confirm all writes the ticked edits into the draft.</p>
 
           <div class="apply-result" id="apply-result" hidden>
             <hr class="divider">
@@ -285,7 +285,7 @@
       <textarea class="text-field" id="feedback-wrong" required maxlength="5000"></textarea>
       <label class="feedback-label" for="feedback-expected">What did you expect? (optional)</label>
       <textarea class="text-field feedback-expected" id="feedback-expected" maxlength="5000"></textarea>
-      <p class="section-hint">Saved with this sheet, together with its notes and edits, so the problem can be found. It is not an update of the sheet.</p>
+      <p class="section-hint">Saved with this draft, together with its notes and edits, so the problem can be found. It is not a change to the draft.</p>
       <p class="status-text" id="feedback-status" role="status"></p>
       <div class="controls">
         <span class="feedback-version" id="feedback-version"></span>

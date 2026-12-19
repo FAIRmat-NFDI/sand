@@ -17,7 +17,7 @@ export function describeEditPhase(status) {
       return "Reading update " + current + " of " + (total || "?") + "...";
     }
     case "writing-sheet":
-      return "Writing the sheet...";
+      return "Writing the edits...";
     default:
       return status.phase + "...";
   }
@@ -131,8 +131,8 @@ export function rewriteWarning(action, items, reports, entryId) {
   if (at < 0 || !inputApplied(items[at], reports[entryId])) return null;
   const later = items.slice(at + 1).filter((item) => inputApplied(item, reports[item.entry_id])).length;
   const first = action === "delete"
-    ? "This update was written into the sheet. Deleting it takes its edits out of the sheet."
-    : "This update was written into the sheet. Changing its words reads it again; its edits need your confirmation again.";
+    ? "This update was written into the draft. Deleting it takes its edits out of the draft."
+    : "This update was written into the draft. Changing its words reads it again; its edits need your confirmation again.";
   if (!later) return first;
   return first + " " + (later === 1
     ? "The 1 written update after it is read again: where what it shows changes, it needs your decision again."
@@ -363,9 +363,29 @@ export function sheetAnswerOld(answer, at, askedFor) {
 // (`answer.block`), null while it is not here.
 export function sheetBlock({ running, answer }) {
   if (running) return "The updates are being read";
-  if (!answer) return "Checking the sheet";
+  if (!answer) return "Checking the draft";
   const why = answer.block || "";
   return why.charAt(0).toUpperCase() + why.slice(1);
+}
+
+// The Send dialog's question, naming the batch NOMAD will make: the
+// first Nomad ID without its sample number (`batch`, null if not known).
+export function sendQuestion(batch) {
+  return (batch ? "Send this draft to NOMAD as the new batch " + batch + "?" : "Send this draft to NOMAD as a new batch?")
+    + " NOMAD reads its Excel into the batch's entries; the recordings and notes stay here."
+    + " After that the draft can't be changed: for a changed batch, start a new draft"
+    + " from it, with new Nomad IDs for its samples.";
+}
+
+// The sent draft's link and note; `sent.name` is the batch's, "" if not known.
+export function sentTexts(sent) {
+  const batch = sent.name ? "batch " + sent.name : "a batch";
+  return {
+    link: sent.name ? "Sent as " + sent.name + ": open in NOMAD" : "Sent: open the batch in NOMAD",
+    note: "This draft was sent to NOMAD as " + batch + " and can't be changed any more."
+      + " For a changed batch, start a new draft from it (\"Other drafts\", then"
+      + " \"Start a new draft\"); its samples need new Nomad IDs.",
+  };
 }
 
 // Why it is not to send to NOMAD yet, or "". `round`: ticks changed here

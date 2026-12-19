@@ -74,7 +74,7 @@ async def start_edit_async(
                 if original is None:
                     raise HTTPException(
                         status_code=404,
-                        detail='no sheet was uploaded here',
+                        detail='this draft has no Excel',
                     )
                 inputs = await input_service.collect_inputs(
                     client, upload_id, collection_entry_id=collection_entry_id

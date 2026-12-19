@@ -40,7 +40,7 @@ async def sent_sheet(
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
-    return _sent_model(collections, sent) if sent else None
+    return _sent_model(collections, sent, sent.name) if sent else None
 
 
 @router.post(

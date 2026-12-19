@@ -499,7 +499,7 @@ async function resetDecisions() {
   const { experiment, decisionStatus } = sheet;
   const n = decisionStatus ? decisionCount(decisionStatus) : 0;
   const what = n === 1 ? "the 1 decision" : n ? "all " + n + " decisions" : "every decision";
-  const question = "Reset " + what + "? The sheet goes back to the original.";
+  const question = "Reset " + what + "? The draft goes back to the batch's Excel as it was copied.";
   if (!await confirmDialog(question, "Reset")) return;
   clearError();
   const why = await post(experiment, "edits/reset", {});

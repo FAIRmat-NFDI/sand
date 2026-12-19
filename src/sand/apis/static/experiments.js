@@ -43,6 +43,7 @@ let locked = false; // a recording runs: no switching, no new draft
 let uploading = false; // a new draft is being made
 let renaming = false; // a rename request is on its way
 let originFor = null; // entry id of the sheet whose origin is shown or loading
+let batchOf = { entryId: null, batch: null }; // the shown draft's, from its sheet view
 
 export function selectedExperiment() {
   return experimentsById[selectedId] || null;
@@ -89,6 +90,7 @@ function renderParts(el, parts) {
 export function showSheet(experiment, view) {
   header.classList.toggle("no-sheet", !experiment);
   header.classList.toggle("sheet-missing", view === null);
+  batchOf = { entryId: experiment?.entry_id ?? null, batch: view?.info?.batch ?? null };
   if (!experiment) {
     sheetNameEl.textContent = "";
     sheetLink.hidden = true;
@@ -124,7 +126,7 @@ async function loadOrigin(experiment) {
     const res = await fetch(experimentUrl(experiment, "origin"));
     const origin = res.ok ? await res.json() : null;
     if (originFor !== experiment.entry_id || !origin) return;
-    sheetOrigin.textContent = "Copied from " + origin.name;
+    sheetOrigin.textContent = "Started from batch " + origin.name;
     sheetOrigin.href = origin.upload_url;
     sheetOrigin.hidden = false;
     // what the check showed when the copy was made
@@ -148,6 +150,11 @@ async function loadOrigin(experiment) {
 function hideOrigin() {
   sheetOrigin.hidden = true;
   sheetOriginCheck.hidden = true;
+}
+
+// the batch NOMAD will make of the shown draft, null if not known
+export function nextBatch(experiment) {
+  return batchOf.entryId === experiment.entry_id ? batchOf.batch : null;
 }
 
 // --- rename ------------------------------------------------------------------
@@ -191,7 +198,7 @@ async function saveRename(leaving = false) {
     return;
   }
   if (choice.action === "refuse") {
-    showError("Give the sheet a name.");
+    showError("Give the draft a name.");
     return;
   }
   clearError();
@@ -204,7 +211,7 @@ async function saveRename(leaving = false) {
       body: JSON.stringify({ name: choice.name }),
     });
     if (!res.ok) {
-      showError("Could not rename the sheet: " + await errorDetail(res));
+      showError("Could not rename the draft: " + await errorDetail(res));
       return;
     }
     const renamed = await res.json();

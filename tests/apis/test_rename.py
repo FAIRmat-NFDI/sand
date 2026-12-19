@@ -42,7 +42,7 @@ async def test_a_blank_name_is_refused_before_nomad_is_asked(services, name):
     response = await rename(services, name)
 
     assert response.status_code == HTTPStatus.BAD_REQUEST
-    assert response.json()['detail'] == 'Give the sheet a name'
+    assert response.json()['detail'] == 'Give the draft a name'
     assert services.renamed == []
 
 
