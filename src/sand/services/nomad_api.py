@@ -1,8 +1,10 @@
 """Generic NOMAD REST API plumbing: client, errors, refs, URLs, raw files."""
 
 import asyncio
+import io
 import json
 import time
+import zipfile
 from dataclasses import dataclass
 from http import HTTPStatus
 from urllib.parse import quote, urlparse, urlunparse
@@ -139,6 +141,31 @@ async def entry_mainfile(
             step=step,
         )
     return entries[0]['mainfile']
+
+
+async def read_raw_files(
+    client: httpx.AsyncClient, upload_id: str, re_pattern: str
+) -> dict[str, bytes]:
+    """The upload's raw files whose path matches `re_pattern`, in one zip
+    download; none when nothing matches. A missing upload is an error."""
+    response = await client.get(
+        f'/uploads/{upload_id}/raw/',
+        params={'compress': 'true', 're_pattern': re_pattern},
+        # a published upload's zip may be served from elsewhere
+        follow_redirects=True,
+    )
+    check_response(response, step='read_raw_files')
+    try:
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            return {
+                info.filename: archive.read(info)
+                for info in archive.infolist()
+                if not info.is_dir()
+            }
+    except zipfile.BadZipFile as exc:
+        raise NomadAPIError(
+            0, f'Expected a zip of raw files: {exc}', step='read_raw_files'
+        ) from exc
 
 
 def _path(path: str) -> str:
