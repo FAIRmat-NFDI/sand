@@ -7,6 +7,7 @@ import pytest
 from nomad_fakes import UPLOAD, FakeServices, api
 
 from sand.apis.routers import sheets
+from sand.services.nomad_api import NomadAPIError
 from sand.sheet_edit.session import COPIED_FROM_FILE, ORIGINAL_FILE
 
 pytestmark = pytest.mark.asyncio
@@ -98,6 +99,7 @@ async def test_a_copy_says_where_it_came_from(services, synthetic_xlsx):
         'entry_id': 'batch-entry',
         'name': 'KIT_S_20250802_B2_0',
         'upload_url': f'http://nomad/{BATCH_UPLOAD}',
+        'check': None,
     }
 
 
@@ -125,3 +127,148 @@ async def test_a_half_made_copy_is_taken_back(services, synthetic_xlsx):
 
     assert response.status_code >= HTTPStatus.BAD_REQUEST
     assert services.deleted == [UPLOAD]
+
+
+# the check of NOMAD against the batch's Excel, asked before a copy
+
+STEP = '1_0_cleaning.archive.json'
+CLEANING = 'nomad_perotf.schema_packages.perotf_package.peroTF_Cleaning'
+
+
+def cleaning(time) -> dict:
+    return {'data': {'m_def': CLEANING, 'cleaning': [{'time': time}]}}
+
+
+@pytest.fixture
+def nomad_has(monkeypatch, services, synthetic_xlsx):
+    """The batch's Excel in NOMAD, the entry files the parser makes of it
+    (`parsed`), and the files in its upload (`stored`)."""
+    services.writer.elsewhere[BATCH_UPLOAD] = {BATCH_FILE: synthetic_xlsx}
+    seen = {}
+
+    def parse(xlsx, upload_id):
+        seen['parsed'] = (xlsx, upload_id)
+        return {STEP: cleaning(15.0)}
+
+    async def stored(client, upload_id):
+        seen['read'] = upload_id
+        return {STEP: json.dumps(cleaning(100)).encode()}
+
+    monkeypatch.setattr(sheets, 'expected_files', parse)
+    monkeypatch.setattr(sheets, 'nomad_files', stored)
+    return seen
+
+
+async def check(services):
+    async with api(services) as client:
+        return await client.get(f'/api/batches/{BATCH_UPLOAD}/batch-entry/check')
+
+
+async def test_the_check_lists_what_differs(services, nomad_has, synthetic_xlsx):
+    response = await check(services)
+
+    assert response.status_code == HTTPStatus.OK, response.text
+    assert response.json() == {
+        'checked': True,
+        'reason': None,
+        'differences': [
+            {
+                'kind': 'differs',
+                'file': STEP,
+                'path': 'cleaning[0].time',
+                'entry': 'Step 1, cleaning',
+                'field': 'cleaning 1, time',
+                'excel': 15.0,
+                'nomad': 100,
+            }
+        ],
+    }
+    # the batch's own Excel and upload; nothing is written
+    assert nomad_has == {
+        'parsed': (synthetic_xlsx, BATCH_UPLOAD),
+        'read': BATCH_UPLOAD,
+    }
+    assert services.created == []
+
+
+async def test_without_the_parser_it_is_not_checked(services, nomad_has, monkeypatch):
+    def missing(xlsx, upload_id):
+        raise ImportError('no parser')
+
+    monkeypatch.setattr(sheets, 'expected_files', missing)
+
+    response = await check(services)
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.json()['checked'] is False
+    assert 'not installed' in response.json()['reason']
+
+
+async def test_a_sheet_the_parser_cannot_read_is_not_checked(
+    services, nomad_has, monkeypatch
+):
+    def fails(xlsx, upload_id):
+        raise IndexError('list index out of range')
+
+    monkeypatch.setattr(sheets, 'expected_files', fails)
+
+    response = await check(services)
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.json() == {
+        'checked': False,
+        'reason': "the lab's parser could not read this sheet",
+        'differences': [],
+    }
+
+
+async def test_nomad_failing_is_an_error(services, nomad_has, monkeypatch):
+    async def fails(client, upload_id):
+        raise NomadAPIError(500, 'down', step='read_raw_files')
+
+    monkeypatch.setattr(sheets, 'nomad_files', fails)
+
+    response = await check(services)
+
+    assert response.status_code == HTTPStatus.BAD_GATEWAY
+
+
+async def test_a_batch_sheet_gone_is_not_checked_but_said(services):
+    response = await check(services)
+
+    assert response.status_code == HTTPStatus.NOT_FOUND
+
+
+async def test_the_check_shown_is_kept_with_the_copy(services, synthetic_xlsx):
+    services.writer.elsewhere[BATCH_UPLOAD] = {BATCH_FILE: synthetic_xlsx}
+    shown = {
+        'checked': True,
+        'reason': None,
+        'differences': [
+            {
+                'kind': 'entry_only_in_nomad',
+                'file': '3_5_x.archive.json',
+                'path': '',
+                'entry': 'Step 3, x',
+                'field': '',
+                'excel': None,
+                'nomad': None,
+            }
+        ],
+    }
+
+    await copy(services, check=shown)
+
+    assert json.loads(services.writer.files[COPIED_FROM_FILE])['check'] == shown
+    assert (await origin(services)).json()['check'] == shown
+
+
+async def test_a_damaged_check_record_leaves_the_origin(services):
+    services.writer.files[COPIED_FROM_FILE] = json.dumps(
+        {'upload_id': 'u', 'entry_id': 'e', 'name': 'n', 'check': {'oops': 1}}
+    ).encode()
+
+    response = await origin(services)
+
+    assert response.json()['name'] == 'n'
+    assert response.json()['check'] is None

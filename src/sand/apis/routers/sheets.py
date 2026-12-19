@@ -1,10 +1,12 @@
 """The sheets: list, rename, new from a file or from a batch in NOMAD."""
 
 import asyncio
+import logging
 from datetime import datetime, timezone
 from pathlib import PurePath
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
+from pydantic import ValidationError
 
 from sand.apis.deps import get_bearer_token
 from sand.apis.shared.http import (
@@ -16,20 +18,25 @@ from sand.apis.shared.http import (
     sending_service,
 )
 from sand.models.input_collections import (
+    BatchCheckModel,
     BatchListResponse,
     BatchModel,
+    DifferenceModel,
     FromBatchRequest,
     InputCollectionListResponse,
     InputCollectionSummaryModel,
     OriginModel,
     RenameRequest,
 )
+from sand.services.batch_check import differences, expected_files, nomad_files
 from sand.services.input_collections import EntryHandle, InputCollectionsService
 from sand.services.nomad_api import NomadAPIError, entry_mainfile
 from sand.sheet_edit.workbook import ingest_problems
 from sand.sheet_store import SheetStore
 
 router = APIRouter()
+
+logger = logging.getLogger(__name__)
 
 
 @router.get('/batches', response_model=BatchListResponse)
@@ -178,18 +185,9 @@ async def create_sheet_from_batch(
 
     try:
         async with collections.build_client(token) as client:
-            # any entry the user can see: a colleague's published batch too
-            mainfile = await entry_mainfile(
-                client, body.upload_id, body.entry_id, step='batch_sheet'
+            mainfile, xlsx = await _batch_sheet(
+                client, collections, body.upload_id, body.entry_id
             )
-            # a published upload is read-only: wait=False reads it as it is
-            xlsx = await collections.writer.read_raw_file(
-                client, body.upload_id, mainfile, wait=False
-            )
-            if xlsx is None:
-                raise HTTPException(
-                    status_code=404, detail=f'{mainfile} is not in its upload any more'
-                )
             problems = await asyncio.to_thread(ingest_problems, xlsx)
             if problems:
                 raise HTTPException(status_code=422, detail={'problems': problems})
@@ -201,6 +199,8 @@ async def create_sheet_from_batch(
                 'entry_id': body.entry_id,
                 'name': batch,
             }
+            if body.check is not None:
+                origin['check'] = body.check.model_dump()
             result = await _new_sheet(
                 client, collections, name, file_name, xlsx, copied_from=origin
             )
@@ -208,6 +208,58 @@ async def create_sheet_from_batch(
         raise http_error(exc) from exc
 
     return _new_sheet_model(collections, name, result)
+
+
+@router.get('/batches/{upload_id}/{entry_id}/check', response_model=BatchCheckModel)
+async def check_batch(
+    upload_id: str, entry_id: str, request: Request
+) -> BatchCheckModel:
+    """Does NOMAD still hold what the lab's parser makes of this batch
+    sheet (`batch_check`)? Asked before a copy; it never stops one, so a
+    sheet the parser can't read is "not checked", not an error."""
+    collections = collections_service(request)
+    token = get_bearer_token(request)
+
+    try:
+        async with collections.build_client(token) as client:
+            _, xlsx = await _batch_sheet(client, collections, upload_id, entry_id)
+            actual = await nomad_files(client, upload_id)
+    except NomadAPIError as exc:
+        raise http_error(exc) from exc
+
+    try:
+        expected = await asyncio.to_thread(expected_files, xlsx, upload_id)
+    except ImportError:
+        return BatchCheckModel(
+            checked=False, reason="the lab's parser is not installed in this NOMAD"
+        )
+    except Exception:
+        logger.exception('the batch parser failed on %s in %s', entry_id, upload_id)
+        return BatchCheckModel(
+            checked=False, reason="the lab's parser could not read this sheet"
+        )
+
+    return BatchCheckModel(
+        checked=True,
+        differences=[DifferenceModel(**vars(d)) for d in differences(expected, actual)],
+    )
+
+
+async def _batch_sheet(
+    client, collections: InputCollectionsService, upload_id: str, entry_id: str
+) -> tuple[str, bytes]:
+    """The batch's Excel: its path in the upload, and its bytes."""
+    # any entry the user can see: a colleague's published batch too
+    mainfile = await entry_mainfile(client, upload_id, entry_id, step='batch_sheet')
+    # a published upload is read-only: wait=False reads it as it is
+    xlsx = await collections.writer.read_raw_file(
+        client, upload_id, mainfile, wait=False
+    )
+    if xlsx is None:
+        raise HTTPException(
+            status_code=404, detail=f'{mainfile} is not in its upload any more'
+        )
+    return mainfile, xlsx
 
 
 async def _new_sheet(  # noqa: PLR0913
@@ -271,9 +323,15 @@ async def sheet_origin(upload_id: str, request: Request) -> OriginModel | None:
     keys = ('upload_id', 'entry_id', 'name')
     if origin is None or not all(isinstance(origin.get(k), str) for k in keys):
         return None
+    try:
+        check = BatchCheckModel.model_validate(origin['check'])
+    except (KeyError, ValidationError):
+        # copied before the check, or a damaged record of it
+        check = None
     return OriginModel(
         upload_id=origin['upload_id'],
         entry_id=origin['entry_id'],
         name=origin['name'],
         upload_url=collections.upload_url(origin['upload_id']),
+        check=check,
     )

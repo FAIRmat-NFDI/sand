@@ -5,7 +5,9 @@
 // (an InputCollection entry in NOMAD); on the page it is a sheet.
 
 import { errorDetail, experimentUrl } from "./api.js";
+import { differenceLine, originCheckText } from "./batch-check-logic.js";
 import { loadBatches } from "./batches.js";
+import { askCopy } from "./copy-dialog.js";
 import {
   isSheetFile, metaLines, nameFromFile, renameChoice, uploadedText, withRenamed,
 } from "./sheet-header-logic.js";
@@ -18,6 +20,9 @@ const renameBtn = document.getElementById("rename-btn");
 const renameInput = document.getElementById("sheet-name-edit");
 const sheetLink = document.getElementById("sheet-link");
 const sheetOrigin = document.getElementById("sheet-origin");
+const sheetOriginCheck = document.getElementById("sheet-origin-check");
+const sheetOriginCheckText = document.getElementById("sheet-origin-check-text");
+const sheetOriginCheckList = document.getElementById("sheet-origin-check-list");
 const sheetMeta = document.getElementById("sheet-meta");
 const sheetStack = document.getElementById("sheet-stack");
 const sheetsBtn = document.getElementById("sheets-btn");
@@ -105,7 +110,7 @@ export function showSheet(experiment, view) {
   sheetLink.hidden = false;
   // with the sheet's view: a new sheet's files have landed in NOMAD
   if (view && experiment.entry_id !== originFor) loadOrigin(experiment);
-  else if (!view && experiment.entry_id !== originFor) sheetOrigin.hidden = true;
+  else if (!view && experiment.entry_id !== originFor) hideOrigin();
   if (!view) {
     renderParts(sheetMeta, view === null ? ["Made without a sheet: nothing to update here."] : []);
     renderParts(sheetStack, []);
@@ -119,7 +124,7 @@ export function showSheet(experiment, view) {
 // the batch in NOMAD the sheet was copied from, once per sheet shown
 async function loadOrigin(experiment) {
   originFor = experiment.entry_id;
-  sheetOrigin.hidden = true;
+  hideOrigin();
   try {
     const res = await fetch(experimentUrl(experiment, "origin"));
     const origin = res.ok ? await res.json() : null;
@@ -127,9 +132,27 @@ async function loadOrigin(experiment) {
     sheetOrigin.textContent = "Copied from " + origin.name;
     sheetOrigin.href = origin.upload_url;
     sheetOrigin.hidden = false;
+    // what the check showed when the copy was made
+    const text = originCheckText(origin.check);
+    const lines = (origin.check?.differences || []).map(differenceLine);
+    sheetOriginCheckText.textContent = "(" + text + ")";
+    sheetOriginCheckList.replaceChildren(...lines.map((line) => {
+      const li = document.createElement("li");
+      li.textContent = line;
+      return li;
+    }));
+    // nothing to open without a list
+    sheetOriginCheck.classList.toggle("no-list", !lines.length);
+    sheetOriginCheck.open = false;
+    sheetOriginCheck.hidden = !text;
   } catch {
     // only a hint: the sheet works without it
   }
+}
+
+function hideOrigin() {
+  sheetOrigin.hidden = true;
+  sheetOriginCheck.hidden = true;
 }
 
 // --- rename ------------------------------------------------------------------
@@ -376,6 +399,13 @@ async function newFromBatch(batch, button) {
   clearError();
   sheetProblems.replaceChildren();
   sheetProblems.hidden = true;
+  const chosen = await askCopy(batch, sheetNameInput.value.trim());
+  if (!chosen) return;
+  // a recording may have started while the dialog was open
+  if (locked || uploading) {
+    showError(locked ? "Stop the recording first." : "Wait: a sheet is being made.");
+    return;
+  }
   uploading = true;
   button.disabled = true;
   uploadBtn.disabled = true;
@@ -386,7 +416,8 @@ async function newFromBatch(batch, button) {
       body: JSON.stringify({
         upload_id: batch.upload_id,
         entry_id: batch.entry_id,
-        name: sheetNameInput.value.trim(),
+        name: chosen.name,
+        check: chosen.check,
       }),
     });
     if (await shownProblems(res)) return;

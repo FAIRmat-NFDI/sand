@@ -451,6 +451,87 @@ a.btn {
   overflow-wrap: anywhere;
 }
 
+.sheet-origin-check {
+  margin-left: 12px;
+  color: #5f6673;
+  font-size: 0.875rem;
+}
+
+.sheet-origin-check summary {
+  cursor: pointer;
+}
+
+.sheet-origin-check.no-list summary {
+  cursor: default;
+  list-style: none;
+  pointer-events: none;
+}
+
+.sheet-origin-check ul {
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+}
+
+/* "New batch from it": the name, then what the check of NOMAD found */
+.confirm-dialog.copy-dialog {
+  max-width: min(640px, calc(100vw - 32px));
+  /* not centred: the "?" stays under the pointer as the text below opens */
+  margin-top: 10vh;
+}
+
+.copy-name {
+  width: 100%;
+}
+
+.copy-check-heading {
+  margin: 16px 0 8px;
+}
+
+.copy-check-list {
+  max-height: 40vh;
+  overflow-y: auto;
+  padding-left: 20px;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+/* a "?" that opens its explanation below its line (a click, or hovering
+   it or the text): inside the dialog's flow, which clips what floats */
+.help-mark {
+  width: 20px;
+  height: 20px;
+  margin-left: 4px;
+  border: 1px solid #5f6673;
+  border-radius: 50%;
+  background: #fff;
+  color: #5f6673;
+  font-size: 0.75rem;
+  line-height: 1;
+  vertical-align: middle;
+  cursor: help;
+}
+
+.help-text {
+  display: none;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border-radius: 4px;
+  background: #2b2f36;
+  color: #fff;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.help-text p + p {
+  margin-top: 6px;
+}
+
+.help-text.open,
+:has(> .help-mark:hover) + .help-text,
+.help-text:hover {
+  display: block;
+}
+
 .batch-meta {
   color: #5f6673;
   font-size: 0.875rem;
