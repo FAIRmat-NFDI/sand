@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  batchText, fieldKey, formatDay, isSheetFile, metaLines, nameFromFile, renameChoice, uploadedText,
-  withRenamed,
+  batchText, fieldKey, formatDay, madeText, metaLines, renameChoice, withRenamed,
 } from "../../src/sand/apis/static/sheet-header-logic.js";
 
 function field(name, value, unit = null) {
@@ -77,24 +76,13 @@ test("days as the sheet writes them, or ISO, read as days", () => {
   assert.equal(formatDay(null), "");
 });
 
-test("when a sheet was uploaded, briefly", () => {
+test("when a draft was made, briefly", () => {
   // midday instants: the same day in every zone the tests run in
   const now = new Date(2026, 10, 6, 12);
-  assert.equal(uploadedText("2026-11-02T12:00:00+00:00", now), "uploaded 2 Nov");
-  assert.equal(uploadedText("2025-12-24T12:00:00+00:00", now), "uploaded 24 Dec 2025");
-  assert.equal(uploadedText(null, now), "");
-  assert.equal(uploadedText("not a time", now), "");
-});
-
-test("the name proposed from the file", () => {
-  assert.equal(nameFromFile("Batch 7.xlsx"), "Batch 7");
-  assert.equal(nameFromFile("C:\\sheets\\275nmPbI2.XLSX"), "275nmPbI2");
-  assert.equal(nameFromFile("folder/no extension"), "no extension");
-  assert.equal(nameFromFile(""), "");
-  assert.equal(isSheetFile("a.xlsx"), true);
-  assert.equal(isSheetFile("a.XLSX"), true);
-  assert.equal(isSheetFile("a.xls"), false);
-  assert.equal(isSheetFile("a.csv"), false);
+  assert.equal(madeText("2026-11-02T12:00:00+00:00", now), "made 2 Nov");
+  assert.equal(madeText("2025-12-24T12:00:00+00:00", now), "made 24 Dec 2025");
+  assert.equal(madeText(null, now), "");
+  assert.equal(madeText("not a time", now), "");
 });
 
 test("a rename sends the name single-spaced, keeps an unchanged one, refuses a blank", () => {

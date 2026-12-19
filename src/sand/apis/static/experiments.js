@@ -1,16 +1,16 @@
-// The sheet header: the open sheet's name, what tells it from the other
-// sheets and its layer stack (from the sheet view), the "Other sheets"
-// list, and the drop zone that uploads a new sheet. Other parts react to the selection through the handler
-// set with onExperimentSelected. In code a sheet is still an experiment
-// (an InputCollection entry in NOMAD); on the page it is a sheet.
+// The sheet header: the open draft's name, what tells it from the other
+// drafts and its layer stack (from the sheet view), the "Other drafts"
+// list, and the start panel: the batches a draft starts from, and the
+// drafts made. Other parts react to the selection through the handler
+// set with onExperimentSelected. In code a draft is still an experiment
+// (an InputCollection entry in NOMAD). A sent draft is done: it opens no
+// more, only right after its send it stays shown, read-only.
 
 import { errorDetail, experimentUrl } from "./api.js";
 import { differenceLine, originCheckText } from "./batch-check-logic.js";
 import { loadBatches } from "./batches.js";
 import { askCopy } from "./copy-dialog.js";
-import {
-  isSheetFile, metaLines, nameFromFile, renameChoice, uploadedText, withRenamed,
-} from "./sheet-header-logic.js";
+import { madeText, metaLines, renameChoice, withRenamed } from "./sheet-header-logic.js";
 import { layerStack } from "./overview-logic.js";
 import { clearError, showError } from "./ui.js";
 
@@ -28,13 +28,10 @@ const sheetStack = document.getElementById("sheet-stack");
 const sheetsBtn = document.getElementById("sheets-btn");
 const sheetsBtnLabel = document.getElementById("sheets-btn-label");
 const sheetsMenu = document.getElementById("sheets-menu");
-const uploadPanel = document.getElementById("sheet-upload");
-const dropZone = document.getElementById("drop-zone");
-const dropText = document.getElementById("drop-text");
-const sheetFile = document.getElementById("sheet-file");
-const sheetNameInput = document.getElementById("sheet-name-input");
-const uploadBtn = document.getElementById("upload-sheet-btn");
-const cancelUploadBtn = document.getElementById("cancel-upload-btn");
+const startPanel = document.getElementById("sheet-start");
+const closeStartBtn = document.getElementById("close-start-btn");
+const draftsSection = document.getElementById("start-drafts");
+const draftList = document.getElementById("draft-list");
 const sheetProblems = document.getElementById("sheet-problems");
 const SELECTED_EXPERIMENT_KEY = "sand.selectedExperiment";
 
@@ -42,10 +39,9 @@ let experiments = []; // newest first, as listed
 let experimentsById = {};
 let selectedId = "";
 let selectionHandler = () => {};
-let locked = false; // a recording runs: no switching, no new sheet
-let uploading = false;
+let locked = false; // a recording runs: no switching, no new draft
+let uploading = false; // a new draft is being made
 let renaming = false; // a rename request is on its way
-let chosenFile = null; // the file dropped or chosen, not uploaded yet
 let originFor = null; // entry id of the sheet whose origin is shown or loading
 
 export function selectedExperiment() {
@@ -55,7 +51,7 @@ export function selectedExperiment() {
 export function requireExperiment() {
   const experiment = selectedExperiment();
   if (!experiment) {
-    showError("Open a sheet first, or upload one.");
+    showError("Open a draft first, or start one.");
     return null;
   }
   return experiment;
@@ -70,7 +66,6 @@ export function onExperimentSelected(handler) {
 export function lockExperimentSelect(on) {
   locked = on;
   sheetsBtn.disabled = on;
-  uploadBtn.disabled = on;
   if (on) closeMenu();
 }
 
@@ -232,13 +227,14 @@ async function saveRename(leaving = false) {
 
 function select(entryId) {
   endRename();
-  selectedId = experimentsById[entryId] ? entryId : "";
+  const experiment = experimentsById[entryId];
+  selectedId = experiment && !experiment.sent ? entryId : "";
   try {
     localStorage.setItem(SELECTED_EXPERIMENT_KEY, selectedId);
   } catch { /* ignore */ }
   closeMenu();
-  showUpload(!selectedId);
-  sheetsBtnLabel.textContent = selectedId ? "Other sheets" : "Your sheets";
+  showStart(!selectedId);
+  sheetsBtnLabel.textContent = selectedId ? "Other drafts" : "Your drafts";
   sheetsBtn.hidden = experiments.length === 0;
   selectionHandler(selectedExperiment());
 }
@@ -251,10 +247,20 @@ function setExperiments(list) {
   for (const experiment of list) experimentsById[experiment.entry_id] = experiment;
 }
 
+// What the shown draft was found to be: sent (listed as sent from now,
+// it stays shown) or not (its batch upload was deleted since). The
+// list's own record names the batch; GET .../sent's does not
+export function markSent(entryId, sent) {
+  const experiment = experimentsById[entryId];
+  if (!experiment || Boolean(experiment.sent) === Boolean(sent)) return;
+  experiment.sent = sent;
+  if (!startPanel.hidden) draftList.replaceChildren(...experiments.map(draftItem));
+}
+
 export async function loadExperiments() {
   const res = await fetch("api/input-collections");
   if (!res.ok) {
-    showError("Could not load your sheets: " + await errorDetail(res));
+    showError("Could not load your drafts: " + await errorDetail(res));
     return;
   }
   const data = await res.json();
@@ -266,7 +272,7 @@ export async function loadExperiments() {
   select(remembered || "");
 }
 
-// --- the Other sheets menu ---------------------------------------------------
+// --- the Other drafts menu ---------------------------------------------------
 
 function menuItem(experiment) {
   const li = document.createElement("li");
@@ -279,8 +285,10 @@ function menuItem(experiment) {
   name.textContent = experiment.name || experiment.upload_id;
   const when = document.createElement("span");
   when.className = "sheet-menu-when";
-  when.textContent = uploadedText(experiment.created);
+  when.textContent = experiment.sent ? sentText(experiment.sent) : madeText(experiment.created);
   btn.append(name, when);
+  btn.disabled = Boolean(experiment.sent);
+  if (experiment.sent) btn.title = "Sent to NOMAD: it opens no more";
   btn.addEventListener("click", () => {
     select(experiment.entry_id);
     sheetsBtn.focus();
@@ -298,18 +306,19 @@ function openMenu() {
   btn.className = "sheet-menu-item";
   const icon = document.createElement("span");
   icon.className = "material-icons";
-  icon.textContent = "upload_file";
-  btn.append(icon, "Upload a new sheet");
+  icon.textContent = "add";
+  btn.append(icon, "Start a new draft");
   btn.addEventListener("click", () => {
     closeMenu();
-    showUpload(true);
-    dropZone.focus();
+    showStart(true);
+    startPanel.querySelector("button:not([hidden])")?.focus();
   });
   li.append(btn);
   sheetsMenu.append(li);
   sheetsMenu.hidden = false;
   sheetsBtn.setAttribute("aria-expanded", "true");
-  (sheetsMenu.querySelector("[aria-current]") || sheetsMenu.querySelector("button"))?.focus();
+  (sheetsMenu.querySelector("[aria-current]:not(:disabled)")
+    || sheetsMenu.querySelector("button:not(:disabled)"))?.focus();
 }
 
 function closeMenu() {
@@ -317,98 +326,85 @@ function closeMenu() {
   sheetsBtn.setAttribute("aria-expanded", "false");
 }
 
-// --- upload ------------------------------------------------------------------
-
-// The upload panel stands in for the header while no sheet is open; it
-// can be dismissed only when there is a sheet to go back to.
-function showUpload(on) {
-  uploadPanel.hidden = !on;
-  cancelUploadBtn.hidden = !selectedId;
-  if (on) loadBatches(newFromBatch);
-  else resetUpload();
+function sentText(sent) {
+  return sent.name ? "sent as " + sent.name : "sent";
 }
 
-function resetUpload() {
-  chosenFile = null;
-  sheetFile.value = "";
-  sheetNameInput.value = "";
-  sheetNameInput.placeholder = "Name of the sheet (defaults to the file's or batch's)";
-  dropText.textContent = "Drop the Excel sheet here, or";
-  dropZone.classList.remove("has-file");
+// --- start a draft ---------------------------------------------------------
+
+// The start panel stands in for the header while no draft is open; it
+// can be closed only when there is a draft to go back to.
+function showStart(on) {
+  startPanel.hidden = !on;
+  closeStartBtn.hidden = !selectedId;
   sheetProblems.replaceChildren();
   sheetProblems.hidden = true;
+  if (!on) return;
+  loadBatches(newFromBatch);
+  draftsSection.hidden = experiments.length === 0;
+  draftList.replaceChildren(...experiments.map(draftItem));
 }
 
-function takeFile(file) {
-  clearError();
-  sheetProblems.replaceChildren();
-  sheetProblems.hidden = true;
-  if (!file) return;
-  if (!isSheetFile(file.name)) {
-    showError("Only an Excel sheet (.xlsx) can be updated here.");
-    return;
+function draftItem(experiment) {
+  const li = document.createElement("li");
+  li.className = "batch-item";
+  const name = document.createElement("span");
+  name.className = "batch-name";
+  name.textContent = experiment.name || experiment.upload_id;
+  const meta = document.createElement("span");
+  meta.className = "batch-meta";
+  li.append(name, meta);
+  if (experiment.sent) {
+    li.classList.add("is-sent");
+    const link = document.createElement("a");
+    link.href = experiment.sent.upload_url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = sentText(experiment.sent);
+    link.title = "The batch it was sent as, in NOMAD";
+    meta.append(link);
+    return li;
   }
-  chosenFile = file;
-  dropText.textContent = file.name;
-  dropZone.classList.add("has-file");
-  sheetNameInput.placeholder = nameFromFile(file.name) || "Name of the sheet";
-}
-
-// A sheet becomes an experiment whose updates edit it. A refused sheet
-// shows the problems verbatim, under the drop zone.
-async function uploadSheet() {
-  // Enter in the name field comes here too: the same guards as the button
-  if (locked || uploading) return;
-  clearError();
-  sheetProblems.replaceChildren();
-  sheetProblems.hidden = true;
-  if (!chosenFile) {
-    showError("Choose the Excel sheet to update.");
-    return;
+  meta.textContent = madeText(experiment.created);
+  if (experiment.entry_id === selectedId) {
+    li.classList.add("is-current");
+    meta.append(meta.textContent ? ", open now" : "open now");
+    return li;
   }
-  const form = new FormData();
-  form.append("file", chosenFile);
-  form.append("name", sheetNameInput.value.trim());
-  uploading = true;
-  uploadBtn.disabled = true;
-  try {
-    const res = await fetch("api/input-collections/from-sheet", { method: "POST", body: form });
-    if (await shownProblems(res)) return;
-    if (!res.ok) {
-      showError("Could not upload the sheet: " + await errorDetail(res));
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "btn btn-outlined btn-small batch-copy";
+  open.textContent = "Open";
+  open.addEventListener("click", () => {
+    if (locked) {
+      showError("Stop the recording first.");
       return;
     }
-    const created = await res.json();
-    setExperiments([created, ...experiments]);
-    select(created.entry_id);
-  } catch (err) {
-    showError("Network error: " + err.message);
-  } finally {
-    uploading = false;
-    uploadBtn.disabled = locked;
-  }
+    select(experiment.entry_id);
+    sheetsBtn.focus();
+  });
+  li.append(open);
+  return li;
 }
 
-// A new sheet with a copy of a batch's Excel from NOMAD, checked as an
-// uploaded sheet is.
+// A new draft with a copy of a batch's Excel from NOMAD.
 async function newFromBatch(batch, button) {
   if (locked || uploading) {
-    showError(locked ? "Stop the recording first." : "Wait: a sheet is being made.");
+    showError(locked ? "Stop the recording first." : "Wait: a draft is being made.");
     return;
   }
   clearError();
   sheetProblems.replaceChildren();
   sheetProblems.hidden = true;
-  const chosen = await askCopy(batch, sheetNameInput.value.trim());
+  const chosen = await askCopy(batch, "");
   if (!chosen) return;
   // a recording may have started while the dialog was open
   if (locked || uploading) {
-    showError(locked ? "Stop the recording first." : "Wait: a sheet is being made.");
+    showError(locked ? "Stop the recording first." : "Wait: a draft is being made.");
     return;
   }
   uploading = true;
   button.disabled = true;
-  uploadBtn.disabled = true;
   try {
     const res = await fetch("api/input-collections/from-batch", {
       method: "POST",
@@ -433,12 +429,11 @@ async function newFromBatch(batch, button) {
   } finally {
     uploading = false;
     button.disabled = false;
-    uploadBtn.disabled = locked;
   }
 }
 
-// a refused sheet's problems, verbatim under the drop zone; false if the
-// response is no refusal of that kind
+// why sand can't use the batch's Excel, verbatim in the start panel;
+// false if the response is no refusal of that kind
 async function shownProblems(res) {
   if (res.status !== 422) return false;
   const body = await res.clone().json().catch(() => null);
@@ -450,7 +445,7 @@ async function shownProblems(res) {
     sheetProblems.append(li);
   }
   sheetProblems.hidden = false;
-  showError("The sheet cannot be updated as it is; see the problems under the drop zone.");
+  showError("This batch's Excel can't be used for a draft; see the problems listed.");
   return true;
 }
 
@@ -484,28 +479,5 @@ export function initExperiments() {
   renameInput.addEventListener("blur", () => {
     if (!renameInput.hidden && !renameInput.disabled) saveRename(true);
   });
-  cancelUploadBtn.addEventListener("click", () => showUpload(false));
-  uploadBtn.addEventListener("click", uploadSheet);
-  sheetFile.addEventListener("change", () => takeFile(sheetFile.files[0]));
-  document.getElementById("choose-sheet-btn").addEventListener("click", () => sheetFile.click());
-  // the file button inside the zone opens the picker; the zone itself too
-  dropZone.addEventListener("click", (event) => {
-    if (event.target.closest("button, input")) return;
-    sheetFile.click();
-  });
-  for (const type of ["dragenter", "dragover"]) {
-    dropZone.addEventListener(type, (event) => {
-      event.preventDefault();
-      dropZone.classList.add("drag-over");
-    });
-  }
-  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag-over"));
-  dropZone.addEventListener("drop", (event) => {
-    event.preventDefault();
-    dropZone.classList.remove("drag-over");
-    takeFile(event.dataTransfer?.files?.[0]);
-  });
-  sheetNameInput.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") uploadSheet();
-  });
+  closeStartBtn.addEventListener("click", () => showStart(false));
 }

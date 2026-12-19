@@ -340,64 +340,26 @@ a.btn {
   font-size: 18px;
 }
 
-/* the upload: a drop zone, the name, the button; its own heading only
-   while it stands in for the header */
-.sheet-header:not(.no-sheet) .sheet-upload {
+/* start a draft: the batches to start from, the drafts made; its own
+   heading only while it stands in for the header */
+.sheet-header:not(.no-sheet) .sheet-start {
   margin-top: 16px;
   padding-top: 16px;
   border-top: 1px solid #e3e6eb;
 }
 
-.sheet-upload-intro {
-  margin-bottom: 12px;
-}
-
-.sheet-header:not(.no-sheet) .sheet-upload-intro {
-  display: none;
-}
-
-.drop-zone {
+.sheet-start-head {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 28px 16px;
-  border: 2px dashed #b9c0cc;
-  border-radius: 4px;
-  background: #fafbfd;
-  color: #555;
-  cursor: pointer;
-  transition: border-color 0.2s, background 0.2s;
+  gap: 12px;
 }
 
-.drop-zone .material-icons {
-  color: #2A4CDF;
+.sheet-start-head .btn {
+  margin-left: auto;
 }
 
-.drop-zone.drag-over,
-.drop-zone:focus-visible {
-  border-color: #2A4CDF;
-  background: #eef1fb;
-  outline: none;
-}
-
-.drop-zone.has-file {
-  border-style: solid;
-  border-color: #2A4CDF;
-}
-
-.drop-zone.has-file .drop-text {
-  font-weight: 600;
-  color: #1f2430;
-}
-
-.sheet-upload-row.controls {
-  margin: 12px 0 0;
-}
-
-.sheet-upload-row .form-input {
-  flex: 1 1 260px;
+.sheet-header:not(.no-sheet) .sheet-start-intro {
+  display: none;
 }
 
 /* read by screen readers, not shown */
@@ -410,13 +372,13 @@ a.btn {
   white-space: nowrap;
 }
 
-.nomad-batches {
+.start-list {
   margin-top: 20px;
   padding-top: 16px;
   border-top: 1px solid #e3e6eb;
 }
 
-.nomad-batches-title {
+.start-list-title {
   font-size: 1rem;
   margin: 0 0 8px;
 }
@@ -444,6 +406,22 @@ a.btn {
 
 .batch-copy {
   margin-left: auto;
+}
+
+.batch-item.is-current .batch-name {
+  color: #1f2430;
+}
+
+/* a sent draft: done, it opens no more; its batch is linked */
+.batch-item.is-sent .batch-name,
+.sheet-menu-item:disabled {
+  color: #9aa0aa;
+  font-weight: 400;
+  cursor: default;
+}
+
+.sheet-menu-item:disabled:hover {
+  background: none;
 }
 
 .sheet-origin {
@@ -486,7 +464,7 @@ a.btn {
   overflow-wrap: anywhere;
 }
 
-/* "New batch from it": the name, then what the check of NOMAD found */
+/* "New draft from it": the name, then what the check of NOMAD found */
 .confirm-dialog.copy-dialog {
   max-width: min(640px, calc(100vw - 32px));
   /* not centred: the "?" stays under the pointer as the text below opens */

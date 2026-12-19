@@ -1,4 +1,4 @@
-// "Your batches in NOMAD" on the upload panel: the batch sheets the lab's
+// "Your batches in NOMAD" on the start panel: the batch sheets the lab's
 // parser read in uploads the user made, published ones too. Loaded each
 // time the panel opens.
 
@@ -10,7 +10,7 @@ const listEl = document.getElementById("batch-list");
 
 let loads = 0; // the latest load wins
 
-// `copy(batch, button)`: makes a new sheet from the batch
+// `copy(batch, button)`: makes a new draft from the batch
 export async function loadBatches(copy) {
   const load = ++loads;
   statusEl.textContent = "Looking for your batches...";
@@ -27,7 +27,7 @@ export async function loadBatches(copy) {
   }
   if (load !== loads) return;
   if (text === undefined) {
-    text = batches.length ? "" : "None in uploads you made: a sheet you send to NOMAD shows up here.";
+    text = batches.length ? "" : "None in uploads you made yet: a draft you send to NOMAD shows up here.";
   }
   statusEl.textContent = text;
   statusEl.hidden = !text;
@@ -53,8 +53,8 @@ function batchItem(batch, copy) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "btn btn-outlined btn-small batch-copy";
-  button.textContent = "New batch from it";
-  button.title = "A new sheet with a copy of this batch's Excel; the batch in NOMAD stays as it is";
+  button.textContent = "New draft from it";
+  button.title = "A draft with a copy of this batch's Excel; the batch in NOMAD stays as it is";
   // a sheet NOMAD could not read may not be a batch sheet at all
   button.disabled = batch.state === "failed";
   button.addEventListener("click", () => copy(batch, button));

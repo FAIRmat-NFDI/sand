@@ -86,24 +86,22 @@ async def send_sheet(
                     f'in NOMAD already ({some_of(used)}): change the date or '
                     'the batch name, so the samples get new IDs',
                 )
+            batch = catalog.batch_id(built)
             sent = await sending.send_sheet(
-                client,
-                upload_id,
-                collection_entry_id,
-                f'{catalog.batch_id(built)}.xlsx',
-                sheet,
+                client, upload_id, collection_entry_id, f'{batch}.xlsx', sheet
             )
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
-    return _sent_model(collections, sent)
+    return _sent_model(collections, sent, batch)
 
 
 def _sent_model(
-    collections: InputCollectionsService, sent: EntryHandle
+    collections: InputCollectionsService, sent: EntryHandle, name: str = ''
 ) -> SentSheetModel:
     return SentSheetModel(
         upload_id=sent.upload_id,
         entry_id=sent.entry_id,
         upload_url=collections.upload_url(sent.upload_id),
+        name=name,
     )

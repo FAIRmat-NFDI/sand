@@ -5,6 +5,7 @@ from http import HTTPStatus
 
 import pytest
 from nomad_fakes import UPLOAD, FakeServices, api
+from synthetic_sheet import edited
 
 from sand.apis.routers import sheets
 from sand.services.nomad_api import NomadAPIError
@@ -127,6 +128,46 @@ async def test_a_half_made_copy_is_taken_back(services, synthetic_xlsx):
 
     assert response.status_code >= HTTPStatus.BAD_REQUEST
     assert services.deleted == [UPLOAD]
+
+
+async def test_a_copy_that_cannot_be_taken_back_is_named(services, synthetic_xlsx):
+    services.writer.elsewhere[BATCH_UPLOAD] = {BATCH_FILE: synthetic_xlsx}
+    services.writer.failing = True
+    services.undeletable = True
+
+    response = await copy(services)
+
+    assert response.status_code == HTTPStatus.BAD_GATEWAY
+    assert response.json()['detail'] == (
+        f'NOMAD is down; the half-made sheet {UPLOAD} could not be removed either'
+    )
+
+
+async def test_a_batch_sheet_with_problems_is_refused(services, synthetic_xlsx):
+    def rename_info(ws):
+        ws['A1'] = 'Info'
+
+    broken = edited(synthetic_xlsx, rename_info)
+    services.writer.elsewhere[BATCH_UPLOAD] = {BATCH_FILE: broken}
+
+    response = await copy(services)
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert (
+        "cell A1 must be 'Experiment Info' (found 'Info')"
+        in (response.json()['detail']['problems'])
+    )
+    assert services.created == []
+
+
+async def test_the_real_kit_sheet_is_copied_as_it_is(services, real_kit_xlsx):
+    # a round trip through openpyxl would lose its formula results
+    services.writer.elsewhere[BATCH_UPLOAD] = {BATCH_FILE: real_kit_xlsx}
+
+    response = await copy(services)
+
+    assert response.status_code == HTTPStatus.CREATED, response.text
+    assert services.writer.files[ORIGINAL_FILE] == real_kit_xlsx
 
 
 # the check of NOMAD against the batch's Excel, asked before a copy

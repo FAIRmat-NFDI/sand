@@ -1,11 +1,11 @@
-"""The sheets: list, rename, new from a file or from a batch in NOMAD."""
+"""The sheets: list, rename, new from a batch in NOMAD."""
 
 import asyncio
 import logging
 from datetime import datetime, timezone
 from pathlib import PurePath
 
-from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import ValidationError
 
 from sand.apis.deps import get_bearer_token
@@ -14,7 +14,6 @@ from sand.apis.shared.http import (
     entry_response,
     http_error,
     nomad_detail,
-    read_upload,
     sending_service,
 )
 from sand.models.input_collections import (
@@ -27,10 +26,12 @@ from sand.models.input_collections import (
     InputCollectionSummaryModel,
     OriginModel,
     RenameRequest,
+    SentSheetModel,
 )
 from sand.services.batch_check import differences, expected_files, nomad_files
 from sand.services.input_collections import EntryHandle, InputCollectionsService
 from sand.services.nomad_api import NomadAPIError, entry_mainfile
+from sand.services.sending import SentBatch
 from sand.sheet_edit.workbook import ingest_problems
 from sand.sheet_store import SheetStore
 
@@ -71,13 +72,22 @@ async def list_batches(request: Request) -> BatchListResponse:
 
 @router.get('/input-collections', response_model=InputCollectionListResponse)
 async def list_input_collections(request: Request) -> InputCollectionListResponse:
-    """The user's unpublished experiments (InputCollection entries)."""
+    """The user's unpublished sheets (InputCollection entries), each with
+    where it was sent, if it was."""
     collections = collections_service(request)
+    sending = sending_service(request)
     token = get_bearer_token(request)
 
     try:
         async with collections.build_client(token) as client:
             input_collections = await collections.list_input_collections(client)
+            try:
+                sent = await sending.sent_sheets(client)
+            except NomadAPIError:
+                # the list still opens: a sent sheet is found sent when
+                # opened (GET .../sent)
+                logger.exception('could not read which sheets were sent')
+                sent = {}
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
@@ -86,6 +96,7 @@ async def list_input_collections(request: Request) -> InputCollectionListRespons
             InputCollectionSummaryModel(
                 name=e.name,
                 created=e.created,
+                sent=_sent_model(collections, sent.get(e.entry_id)),
                 **entry_response(collections, e.upload_id, e.entry_id),
             )
             for e in input_collections
@@ -132,44 +143,6 @@ async def rename_input_collection(
 
 
 @router.post(
-    '/input-collections/from-sheet',
-    response_model=InputCollectionSummaryModel,
-    status_code=201,
-)
-async def create_sheet_input_collection(
-    file: UploadFile,
-    request: Request,
-    *,
-    name: str = Form(''),
-) -> InputCollectionSummaryModel:
-    """A sheet's collection: the uploaded lab sheet is the edit job's
-    original, stored unchanged.
-
-    A sheet the ingest checks refuse is refused before anything is
-    created; the problems are the user's to fix and come back verbatim
-    under `detail.problems`. The name defaults to the file's.
-    """
-    collections = collections_service(request)
-    token = get_bearer_token(request)
-
-    xlsx = await read_upload(file)
-    # openpyxl work in a thread: a large sheet must not stall the API
-    problems = await asyncio.to_thread(ingest_problems, xlsx)
-    if problems:
-        raise HTTPException(status_code=422, detail={'problems': problems})
-    file_name = PurePath(file.filename or '').name
-    name = name.strip() or PurePath(file_name).stem or 'sheet'
-
-    try:
-        async with collections.build_client(token) as client:
-            result = await _new_sheet(client, collections, name, file_name, xlsx)
-    except NomadAPIError as exc:
-        raise http_error(exc) from exc
-
-    return _new_sheet_model(collections, name, result)
-
-
-@router.post(
     '/input-collections/from-batch',
     response_model=InputCollectionSummaryModel,
     status_code=201,
@@ -178,8 +151,8 @@ async def create_sheet_from_batch(
     body: FromBatchRequest, request: Request
 ) -> InputCollectionSummaryModel:
     """A new sheet whose original is a copy of a batch sheet in NOMAD
-    (`list_batches`), published or not; the batch stays as it is. Checked
-    and refused as an uploaded sheet is."""
+    (`list_batches`), published or not; the batch stays as it is. A sheet
+    sand can't read is refused, with its problems."""
     collections = collections_service(request)
     token = get_bearer_token(request)
 
@@ -295,6 +268,19 @@ async def _new_sheet(  # noqa: PLR0913
     return result
 
 
+def _sent_model(
+    collections: InputCollectionsService, sent: SentBatch | None
+) -> SentSheetModel | None:
+    if sent is None:
+        return None
+    return SentSheetModel(
+        upload_id=sent.upload_id,
+        entry_id=sent.entry_id,
+        upload_url=collections.upload_url(sent.upload_id),
+        name=sent.name,
+    )
+
+
 def _new_sheet_model(
     collections: InputCollectionsService, name: str, result: EntryHandle
 ) -> InputCollectionSummaryModel:
@@ -308,8 +294,8 @@ def _new_sheet_model(
 
 @router.get('/input-collections/{upload_id}/origin', response_model=OriginModel | None)
 async def sheet_origin(upload_id: str, request: Request) -> OriginModel | None:
-    """The batch sheet in NOMAD this sheet was copied from, None if it was
-    uploaded from a file."""
+    """The batch sheet in NOMAD this sheet was copied from, None if not
+    known."""
     collections = collections_service(request)
     token = get_bearer_token(request)
 

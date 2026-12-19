@@ -54,9 +54,9 @@
             <div class="sheet-switch">
               <button class="btn btn-outlined" id="sheets-btn" type="button" aria-expanded="false" aria-controls="sheets-menu" hidden>
                 <span class="material-icons">expand_more</span>
-                <span id="sheets-btn-label">Other sheets</span>
+                <span id="sheets-btn-label">Other drafts</span>
               </button>
-              <ul class="sheet-menu" id="sheets-menu" aria-label="Your sheets" hidden></ul>
+              <ul class="sheet-menu" id="sheets-menu" aria-label="Your drafts" hidden></ul>
             </div>
             <button class="btn btn-outlined" id="lab-btn" type="button" title="One step and the recording, for work at the glove box" hidden>
               <span class="material-icons">science</span>
@@ -74,7 +74,7 @@
               <span class="material-icons">download</span>
               Download edited
             </button>
-            <button class="btn btn-quiet sheet-only" id="download-original-btn" type="button" title="The sheet as you uploaded it">
+            <button class="btn btn-quiet sheet-only" id="download-original-btn" type="button" title="The batch's Excel as it was copied">
               <span class="material-icons">download</span>
               Download original
             </button>
@@ -83,28 +83,21 @@
         <p class="sheet-meta" id="sheet-meta" hidden></p>
         <p class="sheet-stack" id="sheet-stack" hidden></p>
 
-        <div class="sheet-upload" id="sheet-upload" hidden>
-          <h2 class="sheet-name sheet-upload-intro">Upload the Excel sheet to update</h2>
-          <div class="drop-zone" id="drop-zone" tabindex="-1">
-            <span class="material-icons">upload_file</span>
-            <span class="drop-text" id="drop-text">Drop the Excel sheet here, or</span>
-            <button class="btn btn-outlined btn-small" id="choose-sheet-btn" type="button">Choose a file</button>
-            <input type="file" id="sheet-file" accept=".xlsx" aria-label="The Excel sheet to update" hidden>
+        <div class="sheet-start" id="sheet-start" hidden>
+          <div class="sheet-start-head">
+            <h2 class="sheet-name sheet-start-intro">Start a draft</h2>
+            <button class="btn btn-quiet" id="close-start-btn" type="button" hidden>Back to the draft</button>
           </div>
-          <div class="controls sheet-upload-row">
-            <input class="form-input" id="sheet-name-input" placeholder="Name of the sheet (defaults to the file's or batch's)" aria-label="Name of the sheet, as shown in the list">
-            <button class="btn btn-primary" id="upload-sheet-btn" type="button">
-              <span class="material-icons">upload</span>
-              Upload the sheet
-            </button>
-            <button class="btn btn-quiet" id="cancel-upload-btn" type="button" hidden>Cancel</button>
-          </div>
-          <p class="section-hint">Then speak or type the updates to make to it; the edits you confirm are written into a copy, the sheet you uploaded stays as it is.</p>
+          <p class="section-hint">A draft is your copy of a batch's Excel. Speak or type the changes, confirm the edits, then send the draft to NOMAD once, as a new batch. The batch you started from stays as it is.</p>
           <ul class="problem-text sheet-problems" id="sheet-problems" role="alert" hidden></ul>
-          <section class="nomad-batches" id="nomad-batches" aria-labelledby="nomad-batches-title">
-            <h3 class="nomad-batches-title" id="nomad-batches-title">Your batches in NOMAD</h3>
+          <section class="start-list" aria-labelledby="nomad-batches-title">
+            <h3 class="start-list-title" id="nomad-batches-title">Your batches in NOMAD</h3>
             <p class="section-hint" id="nomad-batches-status" role="status"></p>
             <ul class="batch-list" id="batch-list"></ul>
+          </section>
+          <section class="start-list" id="start-drafts" aria-labelledby="start-drafts-title" hidden>
+            <h3 class="start-list-title" id="start-drafts-title">Your drafts</h3>
+            <ul class="batch-list" id="draft-list"></ul>
           </section>
         </div>
       </header>
@@ -154,7 +147,7 @@
         </div>
       </section>
 
-      <p class="sent-note" id="sent-note" hidden>Sent to NOMAD as a batch: this sheet can't be changed any more. For a changed batch, start a new sheet from it under "Your batches in NOMAD"; its samples need new Nomad IDs.</p>
+      <p class="sent-note" id="sent-note" hidden>Sent to NOMAD as a batch: this sheet can't be changed any more. For a changed batch, start a new draft from it ("Other drafts", then "Start a new draft"); its samples need new Nomad IDs.</p>
       <p class="error-banner error-text" id="session-warning" role="alert"></p>
       <p class="error-banner error-text" id="error" role="alert"></p>
 
@@ -324,7 +317,7 @@
   <dialog class="confirm-dialog feedback-dialog copy-dialog" id="copy-dialog" aria-labelledby="copy-title">
     <form id="copy-form">
       <h2 class="feedback-title" id="copy-title"></h2>
-      <label class="feedback-label" for="copy-name">Name of the new sheet</label>
+      <label class="feedback-label" for="copy-name">Name of the draft</label>
       <input class="form-input copy-name" id="copy-name" maxlength="200">
       <p class="copy-check-heading">
         <span id="copy-check-status" role="status"></span>
@@ -333,12 +326,12 @@
       <div class="help-text" id="copy-check-help">
         <p><b>Checked:</b> the entries NOMAD's parser makes from this Excel (the batch, its samples, substrates and process steps). Every field the Excel fills is compared with NOMAD; fields set only in NOMAD are listed too.</p>
         <p><b>Ignored:</b> other files in the upload, such as measurements, and what NOMAD adds by itself (ids, times, names it makes up).</p>
-        <p><b>The copy always uses the Excel's values.</b> A difference means someone edited the entry in NOMAD, or NOMAD did not take a later change of the Excel.</p>
+        <p><b>The draft always uses the Excel's values.</b> A difference means someone edited the entry in NOMAD, or NOMAD did not take a later change of the Excel.</p>
       </div>
       <ul class="copy-check-list" id="copy-check-list" hidden></ul>
       <div class="controls">
         <button class="btn btn-outlined" id="copy-cancel" type="button">Cancel</button>
-        <button class="btn btn-primary" id="copy-ok" type="submit">Copy</button>
+        <button class="btn btn-primary" id="copy-ok" type="submit">Start the draft</button>
       </div>
     </form>
   </dialog>

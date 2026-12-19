@@ -9,17 +9,19 @@ class InputCollectionResponse(BaseModel):
     entry_url: str
 
 
-class InputCollectionSummaryModel(InputCollectionResponse):
-    name: str
-    created: str | None = None  # when the experiment was made, ISO 8601
-
-
 class SentSheetModel(BaseModel):
     """Where the sheet was sent: the new upload and the sheet's entry in it."""
 
     upload_id: str
     entry_id: str
     upload_url: str  # NOMAD's page of the upload; its entries appear as it is parsed
+    name: str = ''  # the batch's; not known to GET .../sent
+
+
+class InputCollectionSummaryModel(InputCollectionResponse):
+    name: str
+    created: str | None = None  # when the experiment was made, ISO 8601
+    sent: SentSheetModel | None = None  # in the list: sent, it is done
 
 
 class InputCollectionListResponse(BaseModel):

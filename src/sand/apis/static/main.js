@@ -36,7 +36,7 @@ function showApp(userName) {
   document.getElementById("auth-area").replaceChildren(nameEl);
 
   loadExperiments().catch((err) => {
-    showError("Could not load your sheets: " + err.message);
+    showError("Could not load your drafts: " + err.message);
   });
 }
 
