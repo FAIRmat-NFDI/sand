@@ -199,10 +199,17 @@ async def batch_view(upload_id: str, entry_id: str, request: Request) -> dict:
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
-    problems = await asyncio.to_thread(ingest_problems, xlsx)
+    problems, built = await asyncio.to_thread(_view_of, xlsx)
     if problems:
         raise HTTPException(status_code=422, detail={'problems': problems})
-    return await asyncio.to_thread(lambda: view.sheet_view(catalog.build(xlsx), None))
+    return built
+
+
+def _view_of(xlsx: bytes) -> tuple[list[str], dict | None]:
+    problems = ingest_problems(xlsx)
+    if problems:
+        return problems, None
+    return [], view.sheet_view(catalog.build(xlsx), None)
 
 
 @router.get('/batches/{upload_id}/{entry_id}/check', response_model=BatchCheckModel)

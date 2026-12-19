@@ -459,9 +459,11 @@ export function sampleGroups(view) {
 // time"; the Experiment Info columns (a sample's own words) are no
 // process parameter
 export function varyingNames(view) {
-  return (view.variations || [])
-    .filter((v) => v.step !== "Experiment Info" && v.values.length > 1 && !isNote(v))
+  const names = (view.variations || [])
+    .filter((v) => v.step !== "Experiment Info" && variesOf(v))
     .map((v) => shortName(String(v.name).split(" ").map(lower).join(" ")));
+  // the same column in two steps is said once
+  return [...new Set(names)];
 }
 
 // The layer stack, the way the lab names a batch: the substrate's

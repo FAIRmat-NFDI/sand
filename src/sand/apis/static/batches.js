@@ -11,9 +11,16 @@ const statusEl = document.getElementById("nomad-batches-status");
 const listEl = document.getElementById("batch-list");
 
 const READING_AT_ONCE = 4; // Excel downloads in parallel
-// "upload/entry" -> {about, varies}, null for an Excel sand can't read
+// "upload/entry" -> the promise of {about, varies}, null for an Excel
+// sand can't read; a failed read is not kept: the next load tries again
 const details = new Map();
 let loads = 0; // the latest load wins
+let ids = 0; // for the rows' element ids
+
+// the panel closed: no more Excels read for it
+export function stopBatches() {
+  loads += 1;
+}
 
 // `copy(batch, button)`: makes a new draft from the batch
 export async function loadBatches(copy) {
@@ -51,22 +58,27 @@ async function readDetails(rows, load) {
   const worker = async () => {
     while (queue.length && load === loads) {
       const row = queue.shift();
-      if (!details.has(key(row.batch))) details.set(key(row.batch), await readDetail(row.batch));
-      row.show(details.get(key(row.batch)));
+      const k = key(row.batch);
+      if (!details.has(k)) details.set(k, readDetail(row.batch));
+      const detail = await details.get(k);
+      if (detail === undefined) details.delete(k);
+      if (load === loads) row.show(detail);
     }
   };
   await Promise.all(Array.from({ length: READING_AT_ONCE }, worker));
 }
 
-// only a hint: a batch without it is still listed and copied
+// only a hint: a batch without it is still listed and copied. null: sand
+// can't read the Excel; undefined: the read failed, it may work later
 async function readDetail(batch) {
   try {
     const res = await fetch(`api/batches/${batch.upload_id}/${batch.entry_id}/view`);
-    if (!res.ok) return null;
+    if (res.status === 422) return null;
+    if (!res.ok) return undefined;
     const view = await res.json();
     return { about: batchAbout(view.info, layerStack(view)), varies: varyingNames(view) };
   } catch {
-    return null;
+    return undefined;
   }
 }
 
@@ -85,14 +97,19 @@ function batchItem(batch, copy) {
   link.append(tab);
   const about = document.createElement("span");
   about.className = "batch-about";
+  about.id = "batch-about-" + ++ids;
   about.hidden = true;
   const meta = document.createElement("span");
   meta.className = "batch-meta";
+  meta.id = "batch-meta-" + ids;
   meta.textContent = batchText(batch);
   const button = document.createElement("button");
   button.type = "button";
   button.className = "btn btn-outlined btn-small batch-copy";
   button.textContent = "New draft from it";
+  // read with what tells the batch apart, which comes after it
+  button.setAttribute("aria-label", "New draft from " + batch.name);
+  button.setAttribute("aria-describedby", about.id + " " + meta.id);
   button.title = "A draft with a copy of this batch's Excel; the batch in NOMAD stays as it is";
   // a sheet NOMAD could not read may not be a batch sheet at all
   button.disabled = batch.state === "failed";

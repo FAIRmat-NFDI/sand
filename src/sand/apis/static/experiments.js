@@ -8,7 +8,7 @@
 
 import { errorDetail, experimentUrl } from "./api.js";
 import { differenceLine, originCheckText } from "./batch-check-logic.js";
-import { loadBatches } from "./batches.js";
+import { loadBatches, stopBatches } from "./batches.js";
 import { askCopy } from "./copy-dialog.js";
 import { madeText, metaLines, renameChoice, withRenamed } from "./sheet-header-logic.js";
 import { layerStack } from "./overview-logic.js";
@@ -339,7 +339,10 @@ function showStart(on) {
   closeStartBtn.hidden = !selectedId;
   sheetProblems.replaceChildren();
   sheetProblems.hidden = true;
-  if (!on) return;
+  if (!on) {
+    stopBatches();
+    return;
+  }
   loadBatches(newFromBatch);
   draftsSection.hidden = experiments.length === 0;
   draftList.replaceChildren(...experiments.map(draftItem));

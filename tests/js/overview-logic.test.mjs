@@ -552,6 +552,7 @@ test("what varies in a batch: the process parameters, short", () => {
       { name: "Deposition Time", step: "5: Close Space Sublimation", values },
       { name: "Notes", step: "2: Spin Coating", values },
       { name: "Speed", step: "2: Spin Coating", values: values.slice(0, 1) },
+      { name: "Substrate temperature", step: "7: Close Space Sublimation", values },
     ],
   };
   assert.deepEqual(varyingNames(view), ["substrate T", "deposition time"]);
