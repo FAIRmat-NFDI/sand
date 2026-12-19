@@ -313,3 +313,32 @@ async def test_a_damaged_check_record_leaves_the_origin(services):
 
     assert response.json()['name'] == 'n'
     assert response.json()['check'] is None
+
+
+# a batch's Excel as a sheet view, to tell the batches apart
+
+
+async def batch_view(services):
+    async with api(services) as client:
+        return await client.get(f'/api/batches/{BATCH_UPLOAD}/batch-entry/view')
+
+
+async def test_a_batch_is_shown_as_its_excel(services, synthetic_xlsx):
+    services.writer.elsewhere[BATCH_UPLOAD] = {BATCH_FILE: synthetic_xlsx}
+
+    response = await batch_view(services)
+
+    assert response.status_code == HTTPStatus.OK, response.text
+    body = response.json()
+    assert body['info']['samples'] > 0
+    assert body['steps']
+    assert services.created == []  # nothing made, only read
+
+
+async def test_a_batch_excel_sand_cannot_read_has_no_view(services):
+    services.writer.elsewhere[BATCH_UPLOAD] = {BATCH_FILE: b'not a workbook'}
+
+    response = await batch_view(services)
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert response.json()['detail']['problems']

@@ -455,6 +455,15 @@ export function sampleGroups(view) {
   return { kind: "flat", blocks: vars.map(block), also: [] };
 }
 
+// the process parameters that vary, short: "substrate T", "deposition
+// time"; the Experiment Info columns (a sample's own words) are no
+// process parameter
+export function varyingNames(view) {
+  return (view.variations || [])
+    .filter((v) => v.step !== "Experiment Info" && v.values.length > 1 && !isNote(v))
+    .map((v) => shortName(String(v.name).split(" ").map(lower).join(" ")));
+}
+
 // The layer stack, the way the lab names a batch: the substrate's
 // conductive layer, then each step's material in order ("ITO / NiOx /
 // PbI2 / C60 / Cu"). A varying material lists its values; a step without

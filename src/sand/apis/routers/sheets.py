@@ -33,6 +33,7 @@ from sand.services.batch_check import differences, expected_files, nomad_files
 from sand.services.input_collections import EntryHandle, InputCollectionsService
 from sand.services.nomad_api import NomadAPIError, entry_mainfile
 from sand.services.sending import SentBatch
+from sand.sheet_edit import catalog, view
 from sand.sheet_edit.workbook import ingest_problems
 from sand.sheet_store import SheetStore
 
@@ -182,6 +183,26 @@ async def create_sheet_from_batch(
         raise http_error(exc) from exc
 
     return _new_sheet_model(collections, name, result)
+
+
+@router.get('/batches/{upload_id}/{entry_id}/view')
+async def batch_view(upload_id: str, entry_id: str, request: Request) -> dict:
+    """A batch's Excel as a draft's sheet view (`view.sheet_view`): the
+    page tells the batches apart by it (project, layer stack, what
+    varies). 422 for an Excel sand can't read."""
+    collections = collections_service(request)
+    token = get_bearer_token(request)
+
+    try:
+        async with collections.build_client(token) as client:
+            _, xlsx = await _batch_sheet(client, collections, upload_id, entry_id)
+    except NomadAPIError as exc:
+        raise http_error(exc) from exc
+
+    problems = await asyncio.to_thread(ingest_problems, xlsx)
+    if problems:
+        raise HTTPException(status_code=422, detail={'problems': problems})
+    return await asyncio.to_thread(lambda: view.sheet_view(catalog.build(xlsx), None))
 
 
 @router.get('/batches/{upload_id}/{entry_id}/check', response_model=BatchCheckModel)

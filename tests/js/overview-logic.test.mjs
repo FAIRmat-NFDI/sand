@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  EMPTY, layerStack, overviewSummary, sampleGroups, sampleRuns, stepCard, valueCell,
+  EMPTY, layerStack, varyingNames, overviewSummary, sampleGroups, sampleRuns, stepCard, valueCell,
 } from "../../src/sand/apis/static/overview-logic.js";
 
 let nextColumn = 0;
@@ -541,4 +541,19 @@ test("consecutive samples are one chip, as the edits name them", () => {
     ["1–2 of subbatch 0", "1–2 of subbatch 1"],
   );
   assert.deepEqual(sampleRuns(["row 5", "row 6"]), ["row 5–row 6"]);
+});
+
+test("what varies in a batch: the process parameters, short", () => {
+  const values = [{ value: "1", rows: [3] }, { value: "2", rows: [4] }];
+  const view = {
+    variations: [
+      { name: "Variation", step: "Experiment Info", values },
+      { name: "Substrate temperature", step: "5: Close Space Sublimation", values },
+      { name: "Deposition Time", step: "5: Close Space Sublimation", values },
+      { name: "Notes", step: "2: Spin Coating", values },
+      { name: "Speed", step: "2: Spin Coating", values: values.slice(0, 1) },
+    ],
+  };
+  assert.deepEqual(varyingNames(view), ["substrate T", "deposition time"]);
+  assert.deepEqual(varyingNames({}), []);
 });
