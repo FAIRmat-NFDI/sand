@@ -15,7 +15,7 @@ class SentSheetModel(BaseModel):
     upload_id: str
     entry_id: str
     upload_url: str  # NOMAD's page of the upload; its entries appear as it is parsed
-    name: str = ''  # the batch's; not known to GET .../sent
+    name: str = ''  # the batch's (its upload's name)
 
 
 class InputCollectionSummaryModel(InputCollectionResponse):

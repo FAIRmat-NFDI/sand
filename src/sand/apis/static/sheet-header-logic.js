@@ -105,7 +105,7 @@ const SHOWN_VARIES = 3; // the rest are counted
 // a batch in NOMAD, under its name: "42 samples · varies: substrate T,
 // deposition time · published". `varies`: from its Excel, once read.
 export function batchText(batch, varies = []) {
-  if (batch.state === "failed") return "NOMAD could not read this sheet";
+  if (batch.state === "failed") return "NOMAD could not read this Excel";
   const parts = [];
   if (batch.state === "reading") parts.push("being read by NOMAD");
   else if (batch.samples !== null) {

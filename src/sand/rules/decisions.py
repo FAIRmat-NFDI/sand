@@ -181,12 +181,12 @@ def not_settled(status: Status, texts: dict[str, str]) -> str | None:
         for report in reports(status)
     ):
         return (
-            'decisions were made since the last run; the sheet is being written again'
+            'decisions were made since the last run; the draft is being written again'
         )
     read = {report.get('entry_id'): report.get('text') for report in reports(status)}
     if read.keys() - texts.keys():
         return (
-            'an update was deleted since the last run; the sheet is being written again'
+            'an update was deleted since the last run; the draft is being written again'
         )
     # a recording being transcribed has no words yet, and no report
     if any(

@@ -720,7 +720,7 @@ export function reloadInputs(experiment) {
 // The list for a newly selected experiment (or none).
 export function showInputs(experiment) {
   endRevision();
-  showInputsPlaceholder(experiment ? "Loading..." : "Open a sheet to see its updates.");
+  showInputsPlaceholder(experiment ? "Loading..." : "Open a draft to see its updates.");
   if (experiment) startInputsRefresh(experiment);
   else stopInputsRefresh();
 }

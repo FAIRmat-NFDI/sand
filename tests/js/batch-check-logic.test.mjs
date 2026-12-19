@@ -49,15 +49,15 @@ test("the heading says what the check found, and that the Excel's values are cop
   assert.equal(checkHeading({ checked: true, differences: [] }), "NOMAD matches this Excel.");
   assert.equal(
     checkHeading({ checked: true, differences: [differs] }),
-    "NOMAD differs from this Excel in 1 place. The copy uses the Excel's values.",
+    "NOMAD differs from this Excel in 1 place. The draft uses the Excel's values.",
   );
   assert.equal(
     checkHeading({ checked: true, differences: [differs, differs] }),
-    "NOMAD differs from this Excel in 2 places. The copy uses the Excel's values.",
+    "NOMAD differs from this Excel in 2 places. The draft uses the Excel's values.",
   );
   assert.equal(
-    checkHeading({ checked: false, reason: "the lab's parser could not read this sheet", differences: [] }),
-    "Not checked: the lab's parser could not read this sheet. The copy uses the Excel's values.",
+    checkHeading({ checked: false, reason: "the lab's parser could not read this Excel", differences: [] }),
+    "Not checked: the lab's parser could not read this Excel. The draft uses the Excel's values.",
   );
 });
 
@@ -66,8 +66,8 @@ test("the copy's origin line says what was shown", () => {
   assert.equal(originCheckText({ checked: true, differences: [] }), "NOMAD matched");
   assert.equal(originCheckText({ checked: true, differences: [differs, differs] }), "NOMAD differed in 2 places");
   assert.equal(
-    originCheckText({ checked: false, reason: "the lab's parser could not read this sheet", differences: [] }),
-    "not checked against NOMAD: the lab's parser could not read this sheet",
+    originCheckText({ checked: false, reason: "the lab's parser could not read this Excel", differences: [] }),
+    "not checked against NOMAD: the lab's parser could not read this Excel",
   );
 });
 

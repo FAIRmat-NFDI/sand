@@ -41,7 +41,7 @@ const EDIT_MODES = {
   wrong: {
     title: "This edit is wrong",
     legend: "What's wrong with it?",
-    hint: "Saved with this sheet, so sand can learn from it. Nothing in the sheet changes: to fix it, reword the update or add a new one.",
+    hint: "Saved with this draft, so sand can learn from it. Nothing in the draft changes: to fix it, reword the update or add a new one.",
     send: "Send",
     done: "Thanks, your report is saved.",
     reasonRequired: true,
@@ -49,7 +49,7 @@ const EDIT_MODES = {
   untick: {
     title: "Why untick this edit?",
     legend: "What's wrong with it? (optional)",
-    hint: "Saved with this sheet, so sand can learn from it. The updates are read again once this closes.",
+    hint: "Saved with this draft, so sand can learn from it. The updates are read again once this closes.",
     send: "Save",
     done: "Saved.",
     reasonRequired: false,

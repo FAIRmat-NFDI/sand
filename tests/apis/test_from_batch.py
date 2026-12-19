@@ -46,8 +46,8 @@ async def test_a_batch_in_nomad_becomes_a_new_sheet(services, synthetic_xlsx):
     response = await copy(services)
 
     assert response.status_code == HTTPStatus.CREATED, response.text
-    assert response.json()['name'] == 'KIT_S_20250802_B2_0 (copy)'
-    assert services.created == ['KIT_S_20250802_B2_0 (copy)']
+    assert response.json()['name'] == 'KIT_S_20250802_B2_0 (draft)'
+    assert services.created == ['KIT_S_20250802_B2_0 (draft)']
     # the download name of the original
     assert services.descriptions == ['KIT_S_20250802_B2_0.xlsx']
     assert services.writer.files[ORIGINAL_FILE] == synthetic_xlsx
@@ -139,7 +139,7 @@ async def test_a_copy_that_cannot_be_taken_back_is_named(services, synthetic_xls
 
     assert response.status_code == HTTPStatus.BAD_GATEWAY
     assert response.json()['detail'] == (
-        f'NOMAD is down; the half-made sheet {UPLOAD} could not be removed either'
+        f'NOMAD is down; the half-made draft {UPLOAD} could not be removed either'
     )
 
 
@@ -258,7 +258,7 @@ async def test_a_sheet_the_parser_cannot_read_is_not_checked(
     assert response.status_code == HTTPStatus.OK
     assert response.json() == {
         'checked': False,
-        'reason': "the lab's parser could not read this sheet",
+        'reason': "the lab's parser could not read this Excel",
         'differences': [],
     }
 

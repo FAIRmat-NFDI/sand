@@ -13,6 +13,7 @@ are one value too.
 from sand.sheet_edit.catalog import (
     Catalog,
     ColumnInfo,
+    batch_id,
     column_id,
 )
 from sand.sheet_edit.changelog import Changelog, Entry
@@ -36,7 +37,7 @@ _MATERIAL, _LAYER = 'material_name', 'layer_type'
 def sheet_view(catalog: Catalog, log: Changelog | None = None) -> dict:
     """
     {'sheet': 'Experiment Data',
-     'info': {'samples': 42, 'subbatches': ['0'],
+     'info': {'samples': 42, 'subbatches': ['0'], 'batch': 'KIT_..._0',
               'rows': [{'row', 'label', 'subbatch'}],
               'fields': [{'column_id', 'header', 'name', 'unit', 'type', 'value'}],
               'unfilled': [{'column_id', 'header', 'name', 'unit', 'type'}]},
@@ -91,6 +92,8 @@ def sheet_view(catalog: Catalog, log: Changelog | None = None) -> dict:
         'info': {
             'samples': len(catalog.samples),
             'subbatches': sorted({s.subbatch for s in catalog.samples} - {None}),
+            # the batch NOMAD's parser makes of it, None without a Nomad ID
+            'batch': batch_id(catalog),
             # the rows the values name, with their labels: for sample chips
             'rows': [
                 {'row': s.row, 'label': s.label, 'subbatch': s.subbatch}

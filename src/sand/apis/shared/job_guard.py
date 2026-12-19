@@ -44,7 +44,7 @@ async def refuse_sent(
     if sent is not None:
         raise HTTPException(
             status_code=409,
-            detail='this sheet was sent to NOMAD as a batch and cannot '
-            'change any more; for a changed batch, start a new sheet from it '
+            detail='this draft was sent to NOMAD as a batch and cannot '
+            'change any more; for a changed batch, start a new draft from it '
             '(its samples need new Nomad IDs)',
         )

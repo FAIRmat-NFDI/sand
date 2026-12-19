@@ -355,7 +355,7 @@ export function holdRecordings(entryId, on) {
 
 function heldFor(experiment) {
   if (!held.has(experiment.entry_id)) return false;
-  showError("The sheet is being sent to NOMAD: no new recording for it.");
+  showError("The draft is being sent to NOMAD: no new recording for it.");
   return true;
 }
 

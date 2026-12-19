@@ -92,7 +92,14 @@ class _FakeNomadWithData:
             self.data_files[request.url.params['file_name']] = request.content
             return httpx.Response(200, json={})
         return httpx.Response(
-            200, json={'data': {'process_running': False, 'published': False}}
+            200,
+            json={
+                'data': {
+                    'process_running': False,
+                    'published': False,
+                    'upload_name': self.created_name,
+                }
+            },
         )
 
 
@@ -148,6 +155,7 @@ async def test_where_a_sheet_was_sent():
         DATA_UPLOAD_ID,
         generate_entry_id(DATA_UPLOAD_ID, SHEET_NAME),
     )
+    assert sent.name == 'KIT_Synth_20250101_B1_0'  # the upload's: the batch
 
 
 @pytest.mark.asyncio
@@ -219,7 +227,7 @@ async def test_an_upload_that_cannot_be_taken_back_is_named():
                 client, UPLOAD_ID, SAND_COLLECTION_ID, SHEET_NAME, b'XLSX'
             )
 
-    assert f'upload {DATA_UPLOAD_ID} may hold the sheet' in info.value.detail
+    assert f'upload {DATA_UPLOAD_ID} may hold the Excel' in info.value.detail
 
 
 @pytest.mark.asyncio

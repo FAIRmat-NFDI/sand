@@ -7,7 +7,7 @@ from nomad_fakes import COLLECTION, UPLOAD, FakeServices, api, note
 from synthetic_sheet import letter, with_formula_results
 from test_confirm_export import put_final, put_status
 
-from sand.services.input_collections import EntryHandle
+from sand.services.sending import SentBatch
 from sand.sheet_edit.session import ORIGINAL_FILE
 from sand.sheet_edit.workbook import sha256
 
@@ -128,7 +128,9 @@ async def test_where_the_sheet_was_sent(services, sheet):
     services.writer.files[ORIGINAL_FILE] = sheet
     await send(services)
 
-    assert (await sent(services)).json()['upload_url'] == 'http://nomad/data-upload'
+    body = (await sent(services)).json()
+    assert body['upload_url'] == 'http://nomad/data-upload'
+    assert body['name'] == 'KIT_Synth_20250101_B1_0'
 
 
 async def test_nothing_is_sent_before_the_first_reading(services, sheet):
@@ -174,7 +176,7 @@ async def test_nothing_is_sent_with_a_nomad_id_in_nomad_already(services, sheet)
 
     assert response.status_code == HTTPStatus.CONFLICT
     detail = response.json()['detail']
-    assert "1 of the sheet's Nomad IDs is in NOMAD already" in detail
+    assert "1 of the draft's Nomad IDs is in NOMAD already" in detail
     assert 'KIT_Synth_20250101_B1_0_2' in detail
     assert services.sends == []
 
@@ -217,7 +219,7 @@ async def test_a_long_list_of_taken_ids_is_counted(services, synthetic_xlsx):
     response = await send(services)
 
     detail = response.json()['detail']
-    assert "5 of the sheet's Nomad IDs are in NOMAD already" in detail
+    assert "5 of the draft's Nomad IDs are in NOMAD already" in detail
     assert 'KIT_Synth_20250101_B1_0_3 and 2 more' in detail
 
 
@@ -227,7 +229,7 @@ async def test_a_long_list_of_taken_ids_is_counted(services, synthetic_xlsx):
 @pytest.fixture
 def sent_once(services, sheet):
     services.writer.files[ORIGINAL_FILE] = sheet
-    services.sent = EntryHandle(upload_id='data-upload', entry_id='sheet-entry')
+    services.sent = SentBatch('data-upload', 'sheet-entry', 'KIT_Synth_20250101_B1_0')
     return services
 
 
@@ -238,7 +240,7 @@ async def test_a_sent_sheet_is_not_sent_again(sent_once, sheet):
     response = await send(sent_once)
 
     assert response.status_code == HTTPStatus.CONFLICT
-    assert 'start a new sheet from it' in response.json()['detail']
+    assert 'start a new draft from it' in response.json()['detail']
     assert sent_once.sends == []
     assert sent_once.writer.files == files
     # a send that timed out has its link landed before

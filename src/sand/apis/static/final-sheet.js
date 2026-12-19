@@ -3,8 +3,10 @@
 // ended or something was decided. It knows the job only by `jobNow`.
 
 import { errorDetail, experimentUrl } from "./api.js";
-import { downloadFilename, sendBlock, sheetAnswerOld, sheetBlock } from "./edit-logic.js";
-import { markSent, requireExperiment } from "./experiments.js";
+import {
+  batchToSend, downloadFilename, sendBlock, sendQuestion, sentTexts, sheetAnswerOld, sheetBlock,
+} from "./edit-logic.js";
+import { markSent, nextBatch, requireExperiment } from "./experiments.js";
 import { onSheetAnswer, reloadInputs, setInputsReadOnly } from "./inputs.js";
 import { holdRecordings, recordingBusy } from "./record.js";
 import { onRoundChange, roundSize } from "./round.js";
@@ -16,6 +18,7 @@ const downloadOriginalBtn = document.getElementById("download-original-btn");
 const sendBtn = document.getElementById("send-btn");
 const sendLabel = document.getElementById("send-label");
 const sentLink = document.getElementById("sent-link");
+const sentLinkLabel = document.getElementById("sent-link-label");
 const sentNote = document.getElementById("sent-note");
 // what a sent sheet can't do any more: record, note, apply. Not the
 // unsent recordings' list: a recording must still be saved as a file
@@ -85,7 +88,7 @@ export function showFinalSheetButtons() {
   const block = sheetBlock({ running, answer: answerShown() });
   downloadFinalBtn.disabled = !editedReady || Boolean(block) || downloading;
   downloadFinalBtn.title = block
-    || (editedReady ? "" : "No edited sheet yet: the updates have not been read");
+    || (editedReady ? "" : "No edited Excel yet: the updates have not been read");
   // the original is there whatever the job does
   downloadOriginalBtn.disabled = downloading;
   const why = sendWhyNot();
@@ -94,8 +97,7 @@ export function showFinalSheetButtons() {
   sendBtn.disabled = !known || !experiment || sentFor !== experiment.entry_id
     || Boolean(why) || onItsWay;
   sendBtn.title = why
-    || "A new upload in NOMAD with this sheet, which NOMAD reads into the batch's entries. "
-      + "After that the sheet can't be changed";
+    || "A new batch in NOMAD, read from this draft's Excel. After that the draft can't be changed";
   sendLabel.textContent = onItsWay ? "Sending..." : "Send as a new batch";
 }
 
@@ -120,8 +122,13 @@ function sendWhyNot() {
 function showSent(sent) {
   isSent = Boolean(sent);
   sentLink.hidden = !sent;
-  if (sent) sentLink.href = sent.upload_url;
   sentNote.hidden = !sent;
+  if (sent) {
+    const texts = sentTexts(sent);
+    sentLink.href = sent.upload_url;
+    sentLinkLabel.textContent = texts.link;
+    sentNote.textContent = texts.note;
+  }
   for (const el of sentLocked) {
     el.inert = isSent;
     el.classList.toggle("sent-locked", isSent);
@@ -144,7 +151,7 @@ async function loadSent(experiment) {
     const body = res.ok ? await res.json() : await errorDetail(res);
     if (!sendShown(experiment)) return;
     if (!res.ok) {
-      showError("Could not read where the sheet was sent: " + body);
+      showError("Could not read where the draft was sent: " + body);
       return;
     }
     if (!body && sentHere.get(id)?.seq <= asked) sentHere.delete(id);
@@ -167,12 +174,8 @@ async function sendSheet() {
     showError(waitForRecording);
     return;
   }
-  const ok = await confirmDialog(
-    "Send this sheet to NOMAD as a new batch? It goes into a new upload, where NOMAD "
-      + "reads it into the batch's entries. The recordings and notes stay here. "
-      + "After that this draft can't be changed: for a changed batch, start a new "
-      + "draft from it, with new Nomad IDs for its samples.",
-    "Send");
+  const batch = batchToSend(nextBatch(experiment), jobNow().status);
+  const ok = await confirmDialog(sendQuestion(batch), "Send");
   // by entry id: a rename replaces the sheet's object
   if (!ok || !sendShown(experiment)) return;
   const id = experiment.entry_id;

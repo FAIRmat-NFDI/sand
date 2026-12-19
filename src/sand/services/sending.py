@@ -179,7 +179,7 @@ class SendingService:
         collection_entry_id: str,
         file_name: str,
         sheet: bytes,
-    ) -> EntryHandle:
+    ) -> SentBatch:
         """Put the sheet into a new upload of its own, where NOMAD's parsers
         read it into entries, and link the sheet's entry from the
         collection (`derived_entries`). The work upload stays apart: it can
@@ -215,7 +215,7 @@ class SendingService:
                 ) from exc
             raise NomadAPIError(
                 getattr(exc, 'status_code', 0),
-                f'{exc}; upload {data_upload_id} may hold the sheet: delete it '
+                f'{exc}; upload {data_upload_id} may hold the Excel: delete it '
                 'before sending again',
                 step='send_sheet',
             ) from exc
@@ -239,7 +239,10 @@ class SendingService:
                 )
         except (NomadAPIError, httpx.HTTPError) as exc:
             await self._unsend(client, upload_id, mainfile, sent, exc)
-        return sent
+        # the upload is named as the batch (`create_upload` above)
+        return SentBatch(
+            sent.upload_id, sent.entry_id, posixpath.splitext(file_name)[0]
+        )
 
     async def take_back_left(
         self, client: httpx.AsyncClient, upload_id: str, collection_entry_id: str
@@ -252,7 +255,7 @@ class SendingService:
         if left and not await self._take_back(client, left):
             raise NomadAPIError(
                 HTTPStatus.CONFLICT,
-                f'an earlier send left upload {left}, not linked to this sheet: '
+                f'an earlier send left upload {left}, not linked to this draft: '
                 'delete it before sending again',
                 step='send_sheet',
             )
@@ -277,8 +280,8 @@ class SendingService:
             # deleting a linked upload would leave a link to nothing
             raise NomadAPIError(
                 status,
-                f'{error}; the sheet is in upload {sent.upload_id}, maybe not '
-                'linked to this sheet: open this sheet again to see. If it is '
+                f'{error}; the Excel is in upload {sent.upload_id}, maybe not '
+                'linked to this draft: open this draft again to see. If it is '
                 'not, try again: that upload is deleted first',
                 step='link_sent_sheet',
             ) from error
@@ -290,8 +293,8 @@ class SendingService:
             ) from error
         raise NomadAPIError(
             status,
-            f'{error}; the sheet is in upload {sent.upload_id} but not linked '
-            'to this sheet: try again, that upload is deleted first',
+            f'{error}; the Excel is in upload {sent.upload_id} but not linked '
+            'to this draft: try again, that upload is deleted first',
             step='link_sent_sheet',
         ) from error
 
@@ -408,7 +411,7 @@ class SendingService:
         collection_entry_id: str,
         *,
         wait: bool = False,
-    ) -> EntryHandle | None:
+    ) -> SentBatch | None:
         """Where the sheet was sent (`send_sheet`), None if not yet, or if
         that upload was deleted in NOMAD since: the sheet can go again.
         `wait`: once the upload is idle, so a link written by a send that
@@ -426,4 +429,5 @@ class SendingService:
         if response.status_code == HTTPStatus.NOT_FOUND:
             return None
         check_response(response, step='sent_sheet')
-        return sent
+        name = response.json().get('data', {}).get('upload_name') or ''
+        return SentBatch(sent.upload_id, sent.entry_id, name)

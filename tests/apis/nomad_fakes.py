@@ -12,6 +12,7 @@ from sand.apis.routers.input_collections import router
 from sand.services.input_collections import EntryHandle, InputCollectionSummary
 from sand.services.inputs import CollectedInput
 from sand.services.nomad_api import NomadAPIError
+from sand.services.sending import SentBatch
 
 UPLOAD = 'upload-1'
 COLLECTION = 'collection-1'
@@ -125,7 +126,7 @@ class FakeServices:
     renamed: list[str] = field(default_factory=list)
     undeletable: bool = False
     unrenamable: bool = False
-    sent: EntryHandle | None = None  # where the sheet was sent
+    sent: SentBatch | None = None  # where the sheet was sent
     sends: list[tuple[str, bytes]] = field(default_factory=list)  # (file name, sheet)
     batches: list = field(default_factory=list)  # BatchSummary, in NOMAD
     in_nomad: set[str] = field(default_factory=set)  # Nomad IDs NOMAD has already
@@ -153,7 +154,9 @@ class FakeServices:
     ):
         assert (upload_id, collection_entry_id) == (UPLOAD, COLLECTION)
         self.sends.append((file_name, sheet))
-        self.sent = EntryHandle(upload_id='data-upload', entry_id='sheet-entry')
+        self.sent = SentBatch(
+            'data-upload', 'sheet-entry', file_name.removesuffix('.xlsx')
+        )
         self.writer.elsewhere['data-upload'] = {file_name: sheet}
         return self.sent
 

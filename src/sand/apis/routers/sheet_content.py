@@ -52,10 +52,10 @@ async def sheet_view(
     warning = None
     if final is not None and log is None:
         warning = (
-            'an edit job is writing the sheet; this is the uploaded sheet'
+            'an edit job is writing the draft; this is the Excel as copied'
             if job_running(status)
-            else 'the edited sheet stored with this upload does not match '
-            'its changelog; this is the uploaded sheet'
+            else "the draft's edited Excel does not match its changelog; "
+            'this is the Excel as copied'
         )
     elif (
         log is not None
@@ -66,8 +66,8 @@ async def sheet_view(
         # collection's updates, so they are not this sheet's
         sheet, log = original, None
         warning = (
-            "another sheet's job wrote this upload's edited sheet; "
-            'this is the uploaded sheet'
+            "another draft's job wrote this draft's edited Excel; "
+            'this is the Excel as copied'
         )
     built = await asyncio.to_thread(lambda: view.sheet_view(catalog.build(sheet), log))
     if warning:
@@ -100,7 +100,7 @@ async def download_original_sheet(
             if sheet is None:
                 raise HTTPException(
                     status_code=404,
-                    detail='no sheet was uploaded here',
+                    detail='this draft has no Excel',
                 )
             file_name = await collections.input_collection_description(
                 client, upload_id, collection_entry_id, wait=False

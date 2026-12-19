@@ -43,6 +43,8 @@ let locked = false; // a recording runs: no switching, no new draft
 let uploading = false; // a new draft is being made
 let renaming = false; // a rename request is on its way
 let originFor = null; // entry id of the sheet whose origin is shown or loading
+// the shown draft's batch, and which Excel its sheet view was built from
+let batchOf = { entryId: null, shown: null };
 
 export function selectedExperiment() {
   return experimentsById[selectedId] || null;
@@ -89,6 +91,10 @@ function renderParts(el, parts) {
 export function showSheet(experiment, view) {
   header.classList.toggle("no-sheet", !experiment);
   header.classList.toggle("sheet-missing", view === null);
+  batchOf = {
+    entryId: experiment?.entry_id ?? null,
+    shown: view ? { batch: view.info?.batch ?? null, sha256: view.sha256, source: view.source } : null,
+  };
   if (!experiment) {
     sheetNameEl.textContent = "";
     sheetLink.hidden = true;
@@ -107,7 +113,7 @@ export function showSheet(experiment, view) {
   if (view && experiment.entry_id !== originFor) loadOrigin(experiment);
   else if (!view && experiment.entry_id !== originFor) hideOrigin();
   if (!view) {
-    renderParts(sheetMeta, view === null ? ["Made without a sheet: nothing to update here."] : []);
+    renderParts(sheetMeta, view === null ? ["Made without an Excel: nothing to update here."] : []);
     renderParts(sheetStack, []);
     return;
   }
@@ -124,7 +130,7 @@ async function loadOrigin(experiment) {
     const res = await fetch(experimentUrl(experiment, "origin"));
     const origin = res.ok ? await res.json() : null;
     if (originFor !== experiment.entry_id || !origin) return;
-    sheetOrigin.textContent = "Copied from " + origin.name;
+    sheetOrigin.textContent = "Started from batch " + origin.name;
     sheetOrigin.href = origin.upload_url;
     sheetOrigin.hidden = false;
     // what the check showed when the copy was made
@@ -148,6 +154,11 @@ async function loadOrigin(experiment) {
 function hideOrigin() {
   sheetOrigin.hidden = true;
   sheetOriginCheck.hidden = true;
+}
+
+// the shown draft's batch and the Excel it was read from (`batchToSend`)
+export function nextBatch(experiment) {
+  return batchOf.entryId === experiment.entry_id ? batchOf.shown : null;
 }
 
 // --- rename ------------------------------------------------------------------
@@ -191,7 +202,7 @@ async function saveRename(leaving = false) {
     return;
   }
   if (choice.action === "refuse") {
-    showError("Give the sheet a name.");
+    showError("Give the draft a name.");
     return;
   }
   clearError();
@@ -204,7 +215,7 @@ async function saveRename(leaving = false) {
       body: JSON.stringify({ name: choice.name }),
     });
     if (!res.ok) {
-      showError("Could not rename the sheet: " + await errorDetail(res));
+      showError("Could not rename the draft: " + await errorDetail(res));
       return;
     }
     const renamed = await res.json();

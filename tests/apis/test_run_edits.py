@@ -169,7 +169,7 @@ async def test_no_uploaded_sheet(services, starter):
     response = await start(services)
 
     assert response.status_code == HTTPStatus.NOT_FOUND
-    assert response.json()['detail'] == 'no sheet was uploaded here'
+    assert response.json()['detail'] == 'this draft has no Excel'
     assert starter.started == []
     assert STATUS_FILE not in services.writer.files
 

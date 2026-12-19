@@ -119,7 +119,7 @@ onExperimentSelected(async (experiment) => {
     }
   } catch (err) {
     if (generation !== selectionGeneration) return;
-    showError("Could not read the sheet: " + err.message);
+    showError("Could not read the draft's Excel: " + err.message);
     showSheet(experiment); // unknown whether there is a sheet: no claim
     showLab(experiment);
     showEdit(null, null);

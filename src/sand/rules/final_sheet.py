@@ -11,7 +11,7 @@ def busy(status: Status | None, collection_entry_id: str) -> str | None:
     """Why the upload's sheet is not to be looked at now, or None."""
     if status is not None and not is_of(status, collection_entry_id):
         # the upload's sheet files are another collection's now
-        return "another sheet's job wrote this upload's sheet; run the job again"
+        return "another draft's job wrote this draft's Excel; run the job again"
     if job_running(status):
         return 'the updates are being read; wait for it'
     return None

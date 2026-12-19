@@ -2,7 +2,7 @@
 read from the synthetic sheet (and the real one when it is there)."""
 
 import pytest
-from synthetic_sheet import SAMPLE_LABELS, edited, letter
+from synthetic_sheet import SAMPLE_LABELS, edited, letter, with_formula_results
 from test_changelog import SOLVENT, SPEED_4000, VARIATION_SAID, logged
 
 from sand.sheet_edit.catalog import build
@@ -331,3 +331,12 @@ def test_the_real_sheet(real_kit_xlsx):
         (TEMPERATURE, 2),
         ('Deposition Time [s]', 7),
     ]
+
+
+def test_the_batch_nomad_makes_of_it(synthetic_xlsx):
+    sheet = with_formula_results(
+        synthetic_xlsx, {f'{letter("Experiment Info", "Nomad ID")}3': 'KIT_Synth_0_1'}
+    )
+    assert sheet_view(build(sheet))['info']['batch'] == 'KIT_Synth_0'
+    # without a stored Nomad ID, NOMAD would name no batch
+    assert sheet_view(build(synthetic_xlsx))['info']['batch'] is None
