@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  batchText, fieldKey, formatDay, madeText, metaLines, renameChoice, withRenamed,
+  batchAbout, batchText, fieldKey, formatDay, madeText, metaLines, renameChoice, withRenamed,
 } from "../../src/sand/apis/static/sheet-header-logic.js";
 
 function field(name, value, unit = null) {
@@ -107,19 +107,24 @@ test("the renamed sheet keeps its place in the list and what the response left o
   assert.equal(list[1].name, "old");
 });
 
-test("a batch in NOMAD is told by its samples, day and state", () => {
-  const now = new Date("2026-12-14T12:00:00");
+test("a batch in NOMAD is told by its samples, what varies and state", () => {
   const read = { state: "read", samples: 43, created: "2026-09-14T10:00:00", published: false };
-  assert.equal(batchText(read, now), "43 samples, first added 14 Sep, not published");
-  assert.equal(
-    batchText({ ...read, samples: 1, created: "2025-08-02T10:00:00", published: true }, now),
-    "1 sample, first added 2 Aug 2025, published");
-  assert.equal(batchText({ ...read, created: null, published: true }, now),
-    "43 samples, published");
+  assert.equal(batchText(read), "43 samples · not published");
+  assert.equal(batchText({ ...read, samples: 1, published: true }), "1 sample · published");
+  assert.equal(batchText(read, ["substrate T", "deposition time"]),
+    "43 samples · varies: substrate T, deposition time · not published");
+  assert.equal(batchText(read, ["a", "b", "c", "d", "e"]),
+    "43 samples · varies: a, b, c, +2 more · not published");
   // two sheets in one upload: whose samples is not known
-  assert.equal(batchText({ ...read, samples: null }, now),
-    "first added 14 Sep, not published");
-  assert.equal(batchText({ ...read, state: "reading", samples: 0 }, now),
-    "being read by NOMAD, first added 14 Sep, not published");
-  assert.equal(batchText({ ...read, state: "failed" }, now), "NOMAD could not read this sheet");
+  assert.equal(batchText({ ...read, samples: null }), "not published");
+  assert.equal(batchText({ ...read, state: "reading", samples: 0 }),
+    "being read by NOMAD · not published");
+  assert.equal(batchText({ ...read, state: "failed" }), "NOMAD could not read this sheet");
+});
+
+test("a batch is told apart by its project, its batch column and its stack", () => {
+  const info = { fields: [field("Project_Name", "Stability series"), field("Batch", "275nmPbI2"), field("Date", "20260914")] };
+  assert.equal(batchAbout(info, "ITO / PbI2 / Ag"), "Stability series · 275nmPbI2 · ITO / PbI2 / Ag");
+  assert.equal(batchAbout({ fields: [field("Batch", "")] }, "ITO / Ag"), "ITO / Ag");
+  assert.equal(batchAbout(undefined, ""), "");
 });

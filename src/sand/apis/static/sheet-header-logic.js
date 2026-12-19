@@ -100,17 +100,30 @@ export function withRenamed(list, renamed) {
   return list.map((e) => (e.entry_id === renamed.entry_id ? { ...e, ...given } : e));
 }
 
-// a batch in NOMAD, after its name: "43 samples, first added 14 Sep,
-// published".
-export function batchText(batch, now = new Date()) {
+const SHOWN_VARIES = 3; // the rest are counted
+
+// a batch in NOMAD, under its name: "42 samples · varies: substrate T,
+// deposition time · published". `varies`: from its Excel, once read.
+export function batchText(batch, varies = []) {
   if (batch.state === "failed") return "NOMAD could not read this sheet";
   const parts = [];
   if (batch.state === "reading") parts.push("being read by NOMAD");
   else if (batch.samples !== null) {
     parts.push(batch.samples === 1 ? "1 sample" : batch.samples + " samples");
   }
-  const added = dayText(batch.created, now);
-  if (added) parts.push("first added " + added);
+  if (varies.length) {
+    const more = varies.length - SHOWN_VARIES;
+    parts.push("varies: " + varies.slice(0, SHOWN_VARIES).join(", ") + (more > 0 ? ", +" + more + " more" : ""));
+  }
   parts.push(batch.published ? "published" : "not published");
-  return parts.join(", ");
+  return parts.join(" · ");
+}
+
+// What tells a batch from the others, from its Excel: "Stability series
+// · 275nmPbI2 · ITO / MeO-2PACz / PbI2 / C60 / Ag" (the project, the
+// sheet's batch column, the layer stack). `stack`: `layerStack`'s.
+export function batchAbout(info, stack) {
+  const fields = (info?.fields || []).filter((f) => f.value !== "");
+  const value = (key) => fields.find((f) => fieldKey(f.name || f.header) === key)?.value;
+  return [value("project_name"), value("batch"), stack].filter(Boolean).join(" · ");
 }

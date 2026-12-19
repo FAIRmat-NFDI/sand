@@ -408,6 +408,18 @@ a.btn {
   margin-left: auto;
 }
 
+/* under the name: what tells the batch apart, then its numbers */
+.batch-about,
+#batch-list .batch-meta {
+  flex-basis: 100%;
+}
+
+.batch-about {
+  color: #333;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
 .batch-item.is-current .batch-name {
   color: #1f2430;
 }
