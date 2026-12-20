@@ -1,8 +1,9 @@
 // The sheet header: the open draft's name, what tells it from the other
 // drafts and its layer stack (from the sheet view), "Open draft" (a menu
 // of the drafts made) and "New draft" (the batches a draft starts from).
-// With no draft open, the start panel lists both in place of the header. Other parts react to the selection through the handler
-// set with onExperimentSelected. In code a draft is still an experiment
+// With no draft open, the start panel lists both in place of the header.
+// Other parts react to the selection through the handler set with
+// onExperimentSelected. In code a draft is still an experiment
 // (an InputCollection entry in NOMAD). A sent draft is done: it opens no
 // more, only right after its send it stays shown, read-only.
 
@@ -250,7 +251,7 @@ function select(entryId) {
   closeMenu();
   showStart(!selectedId);
   // no draft open: the start panel lists the drafts and the batches
-  sheetsBtn.hidden = !selectedId || experiments.length < 2;
+  sheetsBtn.hidden = !selectedId || experiments.filter((e) => !e.sent).length < 2;
   newDraftBtn.hidden = !selectedId;
   selectionHandler(selectedExperiment());
 }
@@ -386,7 +387,7 @@ function draftItem(experiment) {
       return;
     }
     select(experiment.entry_id);
-    sheetsBtn.focus();
+    newDraftBtn.focus(); // shown with any draft open; "Open draft" may not be
   });
   li.append(open);
   return li;
@@ -429,6 +430,7 @@ async function newFromBatch(batch, button) {
     const created = await res.json();
     setExperiments([created, ...experiments]);
     select(created.entry_id);
+    newDraftBtn.focus(); // the panel, and the button clicked, are gone
   } catch (err) {
     showError("Network error: " + err.message);
   } finally {
@@ -463,9 +465,15 @@ export function initExperiments() {
     if (!sheetsMenu.hidden && !event.target.closest(".sheet-switch")) closeMenu();
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !sheetsMenu.hidden) {
+    if (event.key !== "Escape") return;
+    if (!sheetsMenu.hidden) {
       closeMenu();
       sheetsBtn.focus();
+    } else if (selectedId && !startPanel.hidden && !event.target.closest("dialog")) {
+      // like Cancel; in a search with words, Escape first clears them
+      if (event.target.type === "search" && event.target.value) return;
+      showStart(false);
+      newDraftBtn.focus();
     }
   });
   renameBtn.addEventListener("click", startRename);

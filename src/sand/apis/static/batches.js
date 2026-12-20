@@ -29,7 +29,8 @@ export function stopBatches() {
 // `copy(batch, button)`: makes a new draft from the batch
 export async function loadBatches(copy) {
   const load = ++loads;
-  statusEl.textContent = "Looking for your batches...";
+  listedText = "Looking for your batches...";
+  statusEl.textContent = listedText;
   statusEl.hidden = false;
   // shown while loading: "New draft" puts the focus in it
   searchEl.value = "";
@@ -53,6 +54,9 @@ export async function loadBatches(copy) {
   const rows = batches.map((batch) => batchItem(batch, copy));
   shownRows = rows;
   listEl.replaceChildren(...rows.map((row) => row.li));
+  if (!rows.length && document.activeElement === searchEl) {
+    document.getElementById("close-start-btn").focus();
+  }
   searchEl.hidden = rows.length === 0;
   // words typed while the list loaded
   filterRows();
@@ -64,7 +68,7 @@ function filterRows() {
   const query = searchEl.value.trim();
   let shown = 0;
   for (const row of shownRows) {
-    row.li.hidden = !batchMatches(row.li.textContent, query);
+    row.li.hidden = !batchMatches(row.text(), query);
     if (!row.li.hidden) shown += 1;
   }
   const text = shownRows.length && !shown ? "No batch matches \u201c" + query + "\u201d." : listedText;
@@ -151,5 +155,8 @@ function batchItem(batch, copy) {
     // the Excel's words can be searched for now
     if (searchEl.value.trim()) filterRows();
   };
-  return { li, batch, show };
+  // what is shown: not the screen reader's words nor the button's, which
+  // every row has
+  const text = () => [batch.name, about.textContent, meta.textContent].join(" ");
+  return { li, batch, show, text };
 }
