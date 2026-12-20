@@ -1,14 +1,14 @@
 // The sheet header: the open draft's name, what tells it from the other
-// drafts and its layer stack (from the sheet view), the "Other drafts"
-// list, and the start panel: the batches a draft starts from, and the
-// drafts made. Other parts react to the selection through the handler
+// drafts and its layer stack (from the sheet view), "Open draft" (a menu
+// of the drafts made) and "New draft" (the batches a draft starts from).
+// With no draft open, the start panel lists both in place of the header. Other parts react to the selection through the handler
 // set with onExperimentSelected. In code a draft is still an experiment
 // (an InputCollection entry in NOMAD). A sent draft is done: it opens no
 // more, only right after its send it stays shown, read-only.
 
 import { errorDetail, experimentUrl } from "./api.js";
 import { differenceLine, originCheckText } from "./batch-check-logic.js";
-import { loadBatches, stopBatches } from "./batches.js";
+import { initBatches, loadBatches, stopBatches } from "./batches.js";
 import { askCopy } from "./copy-dialog.js";
 import { madeText, metaLines, originText, renameChoice, withRenamed } from "./sheet-header-logic.js";
 import { layerStack } from "./overview-logic.js";
@@ -26,7 +26,7 @@ const sheetOriginCheckList = document.getElementById("sheet-origin-check-list");
 const sheetMeta = document.getElementById("sheet-meta");
 const sheetStack = document.getElementById("sheet-stack");
 const sheetsBtn = document.getElementById("sheets-btn");
-const sheetsBtnLabel = document.getElementById("sheets-btn-label");
+const newDraftBtn = document.getElementById("new-draft-btn");
 const sheetsMenu = document.getElementById("sheets-menu");
 const startPanel = document.getElementById("sheet-start");
 const closeStartBtn = document.getElementById("close-start-btn");
@@ -68,7 +68,11 @@ export function onExperimentSelected(handler) {
 export function lockExperimentSelect(on) {
   locked = on;
   sheetsBtn.disabled = on;
-  if (on) closeMenu();
+  newDraftBtn.disabled = on;
+  if (on) {
+    closeMenu();
+    if (selectedId) showStart(false);
+  }
 }
 
 // --- the header's texts ------------------------------------------------------
@@ -245,8 +249,9 @@ function select(entryId) {
   } catch { /* ignore */ }
   closeMenu();
   showStart(!selectedId);
-  sheetsBtnLabel.textContent = selectedId ? "Other drafts" : "Your drafts";
-  sheetsBtn.hidden = experiments.length === 0;
+  // no draft open: the start panel lists the drafts and the batches
+  sheetsBtn.hidden = !selectedId || experiments.length < 2;
+  newDraftBtn.hidden = !selectedId;
   selectionHandler(selectedExperiment());
 }
 
@@ -283,7 +288,7 @@ export async function loadExperiments() {
   select(remembered || "");
 }
 
-// --- the Other drafts menu ---------------------------------------------------
+// --- the Open draft menu -----------------------------------------------------
 
 function menuItem(experiment) {
   const li = document.createElement("li");
@@ -310,22 +315,6 @@ function menuItem(experiment) {
 
 function openMenu() {
   sheetsMenu.replaceChildren(...experiments.map(menuItem));
-  const li = document.createElement("li");
-  li.className = "sheet-menu-new";
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "sheet-menu-item";
-  const icon = document.createElement("span");
-  icon.className = "material-icons";
-  icon.textContent = "add";
-  btn.append(icon, "Start a new draft");
-  btn.addEventListener("click", () => {
-    closeMenu();
-    showStart(true);
-    startPanel.querySelector("button:not([hidden])")?.focus();
-  });
-  li.append(btn);
-  sheetsMenu.append(li);
   sheetsMenu.hidden = false;
   sheetsBtn.setAttribute("aria-expanded", "true");
   (sheetsMenu.querySelector("[aria-current]:not(:disabled)")
@@ -343,11 +332,13 @@ function sentText(sent) {
 
 // --- start a draft ---------------------------------------------------------
 
-// The start panel stands in for the header while no draft is open; it
-// can be closed only when there is a draft to go back to.
+// The start panel stands in for the header while no draft is open: the
+// drafts to continue, the batches to start one from. With a draft open
+// it is "New draft": the batches only, closed again by Cancel.
 function showStart(on) {
   startPanel.hidden = !on;
   closeStartBtn.hidden = !selectedId;
+  newDraftBtn.setAttribute("aria-expanded", String(on && Boolean(selectedId)));
   sheetProblems.replaceChildren();
   sheetProblems.hidden = true;
   if (!on) {
@@ -355,7 +346,7 @@ function showStart(on) {
     return;
   }
   loadBatches(newFromBatch);
-  draftsSection.hidden = experiments.length === 0;
+  draftsSection.hidden = Boolean(selectedId) || experiments.length === 0;
   draftList.replaceChildren(...experiments.map(draftItem));
 }
 
@@ -493,5 +484,18 @@ export function initExperiments() {
   renameInput.addEventListener("blur", () => {
     if (!renameInput.hidden && !renameInput.disabled) saveRename(true);
   });
-  closeStartBtn.addEventListener("click", () => showStart(false));
+  newDraftBtn.addEventListener("click", () => {
+    if (!startPanel.hidden) {
+      showStart(false);
+      return;
+    }
+    closeMenu();
+    showStart(true);
+    document.getElementById("batch-search").focus();
+  });
+  closeStartBtn.addEventListener("click", () => {
+    showStart(false);
+    newDraftBtn.focus();
+  });
+  initBatches();
 }

@@ -319,47 +319,46 @@ a.btn {
   color: #888;
 }
 
-/* always in reach, however long the list */
-.sheet-menu-new {
-  position: sticky;
-  bottom: 0;
-  background: #fff;
-  border-top: 1px solid #e3e6eb;
-  margin-top: 4px;
-  padding: 4px 0;
-}
-
-.sheet-menu-new .sheet-menu-item {
-  justify-content: flex-start;
-  align-items: center;
-  gap: 8px;
-  color: #2A4CDF;
-}
-
-.sheet-menu-new .material-icons {
-  font-size: 18px;
-}
-
-/* start a draft: the batches to start from, the drafts made; its own
-   heading only while it stands in for the header */
+/* no draft open: the drafts to continue, then the batches to start
+   one from. A draft open: "New draft" shows only the batches, under it */
 .sheet-header:not(.no-sheet) .sheet-start {
   margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid #e3e6eb;
 }
 
-.sheet-start-head {
+.sheet-header:not(.no-sheet) .sheet-start-intro {
+  display: none;
+}
+
+.start-list-head {
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
-.sheet-start-head .btn {
+.start-list-head .btn {
   margin-left: auto;
 }
 
-.sheet-header:not(.no-sheet) .sheet-start-intro {
-  display: none;
+.batch-search {
+  width: 100%;
+  max-width: 480px;
+  margin: 4px 0 8px;
+  padding: 8px 12px;
+  font: inherit;
+  border: 1px solid #c9ced6;
+  border-radius: 4px;
+}
+
+.batch-search:focus-visible {
+  outline: 2px solid #2A4CDF;
+  outline-offset: 1px;
+}
+
+/* many batches: the list scrolls, the search above it stays in view */
+.batch-scroll {
+  max-height: min(60vh, 520px);
+  overflow-y: auto;
+  padding-right: 8px;
 }
 
 /* read by screen readers, not shown */

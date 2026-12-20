@@ -120,6 +120,13 @@ export function batchText(batch, varies = []) {
   return parts.join(" · ");
 }
 
+// Whether a batch row's text has every word searched for, in any order
+// and case: "b2 pbi2" finds "KIT_S_…_B2_0 · … / PbI2 / …"
+export function batchMatches(text, query) {
+  const haystack = text.toLowerCase();
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => haystack.includes(word));
+}
+
 // The batch's upload name, the project in NOMAD's GUI; "" when it only
 // repeats the batch's own name: NOMAD names an upload of one file after
 // the file ("X.xlsx", "X.XLSX", "X.zip")
