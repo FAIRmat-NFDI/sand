@@ -3,6 +3,7 @@
 import json
 from http import HTTPStatus
 
+import httpx
 import pytest
 from nomad_fakes import UPLOAD, FakeServices, api
 from synthetic_sheet import edited
@@ -23,7 +24,11 @@ def services(monkeypatch) -> FakeServices:
         assert (upload_id, entry_id) == (BATCH_UPLOAD, 'batch-entry')
         return BATCH_FILE
 
+    async def project(client, upload_id):
+        return {BATCH_UPLOAD: 'Stability series'}.get(upload_id)
+
     monkeypatch.setattr(sheets, 'entry_mainfile', mainfile)
+    monkeypatch.setattr(sheets, 'upload_name', project)
     return FakeServices()
 
 
@@ -100,8 +105,33 @@ async def test_a_copy_says_where_it_came_from(services, synthetic_xlsx):
         'entry_id': 'batch-entry',
         'name': 'KIT_S_20250802_B2_0',
         'upload_url': f'http://nomad/{BATCH_UPLOAD}',
+        # the batch's upload, the project in NOMAD's GUI
+        'project': 'Stability series',
         'check': None,
     }
+
+
+@pytest.mark.parametrize(
+    'error',
+    [
+        NomadAPIError(503, 'NOMAD is down', step='upload_name'),
+        httpx.ReadTimeout('timed out'),
+    ],
+)
+async def test_an_origin_whose_project_cannot_be_read_is_still_shown(
+    services, synthetic_xlsx, monkeypatch, error
+):
+    services.writer.elsewhere[BATCH_UPLOAD] = {BATCH_FILE: synthetic_xlsx}
+    await copy(services)
+
+    async def down(client, upload_id):
+        raise error
+
+    monkeypatch.setattr(sheets, 'upload_name', down)
+    body = (await origin(services)).json()
+
+    assert body['name'] == 'KIT_S_20250802_B2_0'
+    assert body['project'] == ''
 
 
 async def test_an_uploaded_sheet_came_from_no_batch(services):

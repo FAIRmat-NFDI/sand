@@ -269,7 +269,7 @@ a.btn {
 .sheet-menu {
   position: absolute;
   top: calc(100% + 4px);
-  right: 0;
+  left: 0; /* the button is the first in the row: open under it, inward */
   z-index: 20;
   min-width: 300px;
   max-width: min(420px, 90vw);

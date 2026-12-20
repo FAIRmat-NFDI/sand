@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  batchAbout, batchText, fieldKey, formatDay, madeText, metaLines, renameChoice, withRenamed,
+  batchAbout, batchText, fieldKey, formatDay, madeText, metaLines, originText, renameChoice, withRenamed,
 } from "../../src/sand/apis/static/sheet-header-logic.js";
 
 function field(name, value, unit = null) {
@@ -127,4 +127,29 @@ test("a batch is told apart by its project, its batch column and its stack", () 
   assert.equal(batchAbout(info, "ITO / PbI2 / Ag"), "Stability series · 275nmPbI2 · ITO / PbI2 / Ag");
   assert.equal(batchAbout({ fields: [field("Batch", "")] }, "ITO / Ag"), "ITO / Ag");
   assert.equal(batchAbout(undefined, ""), "");
+});
+
+test("a batch names its NOMAD project, unless it only repeats the batch", () => {
+  const batch = { name: "KIT_B2_0", samples: 42, published: true, state: "read" };
+  assert.equal(
+    batchText({ ...batch, project: "Stability series" }),
+    "NOMAD project: Stability series · 42 samples · published",
+  );
+  assert.equal(batchText({ ...batch, project: "KIT_B2_0.xlsx" }), "42 samples · published");
+  assert.equal(batchText({ ...batch, project: "kit_b2_0.XLSX" }), "42 samples · published");
+  assert.equal(batchText({ ...batch, project: "KIT_B2_0.zip" }), "42 samples · published");
+  assert.equal(batchText({ ...batch, project: "" }), "42 samples · published");
+  assert.equal(
+    batchText({ ...batch, project: "Stability series", state: "failed" }),
+    "NOMAD project: Stability series · NOMAD could not read this Excel",
+  );
+});
+
+test("the header says the batch and project a draft started from", () => {
+  assert.equal(
+    originText({ name: "KIT_B2_0", project: "Stability series" }),
+    "Started from batch KIT_B2_0 (NOMAD project Stability series)",
+  );
+  assert.equal(originText({ name: "tiny_sheet", project: "tiny_sheet.xlsx" }), "Started from batch tiny_sheet");
+  assert.equal(originText({ name: "tiny_sheet" }), "Started from batch tiny_sheet");
 });

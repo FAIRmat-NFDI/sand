@@ -26,6 +26,7 @@ from sand.services.nomad_api import (
     entry_id_from_ref,
     entry_ref,
     upload_id_from_ref,
+    upload_name,
 )
 
 # The lab's batch sheets in NOMAD: the Excel files its parser reads into a
@@ -51,6 +52,7 @@ class BatchSummary:
     # sheet there, whose samples can't be told apart
     samples: int | None
     state: str  # 'read', 'reading', or 'failed': NOMAD's parser could not
+    project: str = ''  # the upload's name: NOMAD's GUI calls uploads projects
 
 
 @dataclass
@@ -119,6 +121,7 @@ class SendingService:
                             'published',
                             'process_status',
                             'processed',
+                            'upload_name',
                         ]
                     },
                     'pagination': pagination,
@@ -148,6 +151,7 @@ class SendingService:
                     else None
                 ),
                 state=_batch_state(e),
+                project=e.get('upload_name') or '',
             )
             for e in entries
         ]
@@ -430,9 +434,7 @@ class SendingService:
         sent = _sent_in(archive)
         if sent is None:
             return None
-        response = await client.get(f'/uploads/{sent.upload_id}')
-        if response.status_code == HTTPStatus.NOT_FOUND:
+        name = await upload_name(client, sent.upload_id)
+        if name is None:
             return None
-        check_response(response, step='sent_sheet')
-        name = response.json().get('data', {}).get('upload_name') or ''
         return SentBatch(sent.upload_id, sent.entry_id, name)

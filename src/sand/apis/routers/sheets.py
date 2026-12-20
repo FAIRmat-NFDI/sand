@@ -31,7 +31,7 @@ from sand.models.input_collections import (
 )
 from sand.services.batch_check import differences, expected_files, nomad_files
 from sand.services.input_collections import EntryHandle, InputCollectionsService
-from sand.services.nomad_api import NomadAPIError, entry_mainfile
+from sand.services.nomad_api import NomadAPIError, entry_mainfile, upload_name
 from sand.sheet_edit import catalog, view
 from sand.sheet_edit.workbook import ingest_problems
 from sand.sheet_store import SheetStore
@@ -65,6 +65,7 @@ async def list_batches(request: Request) -> BatchListResponse:
                 samples=b.samples,
                 state=b.state,
                 upload_url=collections.upload_url(b.upload_id),
+                project=b.project,
             )
             for b in batches
         ]
@@ -329,10 +330,18 @@ async def sheet_origin(upload_id: str, request: Request) -> OriginModel | None:
     except (KeyError, ValidationError):
         # copied before the check, or a damaged record of it
         check = None
+    # read now: the project may be renamed in NOMAD since the copy. Only
+    # a hint, the origin is shown without it
+    try:
+        async with collections.build_client(token) as client:
+            project = await upload_name(client, origin['upload_id'])
+    except (NomadAPIError, httpx.HTTPError):
+        project = None
     return OriginModel(
         upload_id=origin['upload_id'],
         entry_id=origin['entry_id'],
         name=origin['name'],
         upload_url=collections.upload_url(origin['upload_id']),
+        project=project or '',
         check=check,
     )

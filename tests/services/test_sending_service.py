@@ -405,6 +405,7 @@ async def test_the_batches_are_the_sheets_the_lab_parser_read():
                 'up-a',
                 'KIT_S_20260914_B1_0.xlsx',
                 entry_create_time='2026-09-14T10:00:00',
+                upload_name='Stability series',
             ),
             _sheet('e-b', 'up-b', 'sheets/B2_0.xlsx', published=True),
         ],
@@ -429,6 +430,7 @@ async def test_the_batches_are_the_sheets_the_lab_parser_read():
         ('E', False, 0, 'failed'),
     ]
     assert batches[0].created == '2026-09-14T10:00:00'
+    assert [b.project for b in batches[:2]] == ['Stability series', '']
     # the user's own, published ones too
     assert queries[0]['owner'] == 'user'
     assert queries[0]['query'] == {

@@ -21,6 +21,7 @@ async def test_the_batches_in_nomad_are_listed():
             False,
             43,
             'read',
+            'Stability series',
         ),
         BatchSummary('up-b', 'e-b', 'KIT_S_20260802_B2_0', None, True, None, 'failed'),
     ]
@@ -39,6 +40,7 @@ async def test_the_batches_in_nomad_are_listed():
             'samples': 43,
             'state': 'read',
             'upload_url': 'http://nomad/up-a',
+            'project': 'Stability series',
         },
         {
             'upload_id': 'up-b',
@@ -49,6 +51,7 @@ async def test_the_batches_in_nomad_are_listed():
             'samples': None,
             'state': 'failed',
             'upload_url': 'http://nomad/up-b',
+            'project': '',
         },
     ]
 
