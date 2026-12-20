@@ -146,6 +146,7 @@ class BatchModel(BaseModel):
     samples: int | None  # None: more than one sheet in its upload
     state: str  # 'read', 'reading', or 'failed'
     upload_url: str
+    project: str = ''  # its upload's name, the project in NOMAD's GUI
 
 
 class BatchListResponse(BaseModel):
@@ -189,4 +190,5 @@ class OriginModel(BaseModel):
     entry_id: str
     name: str
     upload_url: str
+    project: str = ''  # its upload's name, the project in NOMAD's GUI
     check: BatchCheckModel | None = None

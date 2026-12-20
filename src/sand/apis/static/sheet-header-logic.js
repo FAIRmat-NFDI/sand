@@ -105,8 +105,9 @@ const SHOWN_VARIES = 3; // the rest are counted
 // a batch in NOMAD, under its name: "42 samples · varies: substrate T,
 // deposition time · published". `varies`: from its Excel, once read.
 export function batchText(batch, varies = []) {
-  if (batch.state === "failed") return "NOMAD could not read this Excel";
-  const parts = [];
+  const project = projectOf(batch);
+  const parts = project ? ["NOMAD project: " + project] : [];
+  if (batch.state === "failed") return [...parts, "NOMAD could not read this Excel"].join(" · ");
   if (batch.state === "reading") parts.push("being read by NOMAD");
   else if (batch.samples !== null) {
     parts.push(batch.samples === 1 ? "1 sample" : batch.samples + " samples");
@@ -122,6 +123,18 @@ export function batchText(batch, varies = []) {
 // What tells a batch from the others, from its Excel: "Stability series
 // · 275nmPbI2 · ITO / MeO-2PACz / PbI2 / C60 / Ag" (the project, the
 // sheet's batch column, the layer stack). `stack`: `layerStack`'s.
+// The batch's upload name, the project in NOMAD's GUI; "" when it only
+// repeats the batch's own name, as an upload of a single Excel often does
+export function projectOf(batch) {
+  const project = (batch.project || "").trim();
+  return project === batch.name || project === batch.name + ".xlsx" ? "" : project;
+}
+
+export function originText(origin) {
+  const project = projectOf(origin);
+  return "Started from batch " + origin.name + (project ? " (NOMAD project " + project + ")" : "");
+}
+
 export function batchAbout(info, stack) {
   const fields = (info?.fields || []).filter((f) => f.value !== "");
   const value = (key) => fields.find((f) => fieldKey(f.name || f.header) === key)?.value;

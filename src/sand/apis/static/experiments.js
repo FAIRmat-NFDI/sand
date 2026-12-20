@@ -10,7 +10,7 @@ import { errorDetail, experimentUrl } from "./api.js";
 import { differenceLine, originCheckText } from "./batch-check-logic.js";
 import { loadBatches, stopBatches } from "./batches.js";
 import { askCopy } from "./copy-dialog.js";
-import { madeText, metaLines, renameChoice, withRenamed } from "./sheet-header-logic.js";
+import { madeText, metaLines, originText, renameChoice, withRenamed } from "./sheet-header-logic.js";
 import { layerStack } from "./overview-logic.js";
 import { clearError, showError } from "./ui.js";
 
@@ -130,7 +130,7 @@ async function loadOrigin(experiment) {
     const res = await fetch(experimentUrl(experiment, "origin"));
     const origin = res.ok ? await res.json() : null;
     if (originFor !== experiment.entry_id || !origin) return;
-    sheetOrigin.textContent = "Started from batch " + origin.name;
+    sheetOrigin.textContent = originText(origin);
     sheetOrigin.href = origin.upload_url;
     sheetOrigin.hidden = false;
     // what the check showed when the copy was made

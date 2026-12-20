@@ -96,6 +96,16 @@ def check_response(response: httpx.Response, step: str) -> None:
         raise NomadAPIError(response.status_code, response.text, step=step)
 
 
+async def upload_name(client: httpx.AsyncClient, upload_id: str) -> str | None:
+    """The upload's name, the project name in NOMAD's GUI; None if the
+    upload is gone."""
+    response = await client.get(f'/uploads/{upload_id}')
+    if response.status_code == HTTPStatus.NOT_FOUND:
+        return None
+    check_response(response, step='upload_name')
+    return response.json().get('data', {}).get('upload_name') or ''
+
+
 async def create_upload(
     client: httpx.AsyncClient, upload_name: str | None = None
 ) -> str:
