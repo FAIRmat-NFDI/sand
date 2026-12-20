@@ -3,6 +3,7 @@
 import json
 from http import HTTPStatus
 
+import httpx
 import pytest
 from nomad_fakes import UPLOAD, FakeServices, api
 from synthetic_sheet import edited
@@ -110,14 +111,21 @@ async def test_a_copy_says_where_it_came_from(services, synthetic_xlsx):
     }
 
 
+@pytest.mark.parametrize(
+    'error',
+    [
+        NomadAPIError(503, 'NOMAD is down', step='upload_name'),
+        httpx.ReadTimeout('timed out'),
+    ],
+)
 async def test_an_origin_whose_project_cannot_be_read_is_still_shown(
-    services, synthetic_xlsx, monkeypatch
+    services, synthetic_xlsx, monkeypatch, error
 ):
     services.writer.elsewhere[BATCH_UPLOAD] = {BATCH_FILE: synthetic_xlsx}
     await copy(services)
 
     async def down(client, upload_id):
-        raise NomadAPIError(503, 'NOMAD is down', step='upload_name')
+        raise error
 
     monkeypatch.setattr(sheets, 'upload_name', down)
     body = (await origin(services)).json()

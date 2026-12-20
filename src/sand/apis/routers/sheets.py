@@ -335,7 +335,7 @@ async def sheet_origin(upload_id: str, request: Request) -> OriginModel | None:
     try:
         async with collections.build_client(token) as client:
             project = await upload_name(client, origin['upload_id'])
-    except NomadAPIError:
+    except (NomadAPIError, httpx.HTTPError):
         project = None
     return OriginModel(
         upload_id=origin['upload_id'],

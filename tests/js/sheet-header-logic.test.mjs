@@ -136,6 +136,8 @@ test("a batch names its NOMAD project, unless it only repeats the batch", () => 
     "NOMAD project: Stability series · 42 samples · published",
   );
   assert.equal(batchText({ ...batch, project: "KIT_B2_0.xlsx" }), "42 samples · published");
+  assert.equal(batchText({ ...batch, project: "kit_b2_0.XLSX" }), "42 samples · published");
+  assert.equal(batchText({ ...batch, project: "KIT_B2_0.zip" }), "42 samples · published");
   assert.equal(batchText({ ...batch, project: "" }), "42 samples · published");
   assert.equal(
     batchText({ ...batch, project: "Stability series", state: "failed" }),

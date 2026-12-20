@@ -120,14 +120,13 @@ export function batchText(batch, varies = []) {
   return parts.join(" · ");
 }
 
-// What tells a batch from the others, from its Excel: "Stability series
-// · 275nmPbI2 · ITO / MeO-2PACz / PbI2 / C60 / Ag" (the project, the
-// sheet's batch column, the layer stack). `stack`: `layerStack`'s.
 // The batch's upload name, the project in NOMAD's GUI; "" when it only
-// repeats the batch's own name, as an upload of a single Excel often does
+// repeats the batch's own name: NOMAD names an upload of one file after
+// the file ("X.xlsx", "X.XLSX", "X.zip")
 export function projectOf(batch) {
   const project = (batch.project || "").trim();
-  return project === batch.name || project === batch.name + ".xlsx" ? "" : project;
+  const bare = project.replace(/\.[a-z0-9]+$/i, "").toLowerCase();
+  return bare === String(batch.name ?? "").toLowerCase() ? "" : project;
 }
 
 export function originText(origin) {
@@ -135,6 +134,9 @@ export function originText(origin) {
   return "Started from batch " + origin.name + (project ? " (NOMAD project " + project + ")" : "");
 }
 
+// What tells a batch from the others, from its Excel: "Stability series
+// · 275nmPbI2 · ITO / MeO-2PACz / PbI2 / C60 / Ag" (the project, the
+// sheet's batch column, the layer stack). `stack`: `layerStack`'s.
 export function batchAbout(info, stack) {
   const fields = (info?.fields || []).filter((f) => f.value !== "");
   const value = (key) => fields.find((f) => fieldKey(f.name || f.header) === key)?.value;
