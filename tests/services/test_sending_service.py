@@ -390,6 +390,7 @@ def _sheet(entry_id, upload_id, mainfile, status='SUCCESS', **more):
         'upload_id': upload_id,
         'mainfile': mainfile,
         'process_status': status,
+        'processed': status == 'SUCCESS',
         **more,
     }
 
@@ -411,6 +412,8 @@ async def test_the_batches_are_the_sheets_the_lab_parser_read():
         [
             _sheet('e-c', 'up-c', 'C.xlsx', status='FAILURE'),
             _sheet('e-d', 'up-d', 'D.xlsx', status='RUNNING'),
+            # how NOMAD indexes an entry its parser failed on
+            _sheet('e-e', 'up-e', 'E.xlsx', status=None),
         ],
     ]
     handler = _batches_nomad(pages, {'up-a': 43, 'up-b': 40}, queries)
@@ -423,6 +426,7 @@ async def test_the_batches_are_the_sheets_the_lab_parser_read():
         ('B2_0', True, 40, 'read'),
         ('C', False, 0, 'failed'),
         ('D', False, 0, 'reading'),
+        ('E', False, 0, 'failed'),
     ]
     assert batches[0].created == '2026-09-14T10:00:00'
     # the user's own, published ones too
@@ -436,11 +440,11 @@ async def test_the_batches_are_the_sheets_the_lab_parser_read():
         'section_defs.definition_qualified_name': (
             'nomad_perotf.schema_packages.perotf_package.peroTF_Sample'
         ),
-        'upload_id:any': ['up-a', 'up-b', 'up-c', 'up-d'],
+        'upload_id:any': ['up-a', 'up-b', 'up-c', 'up-d', 'up-e'],
     }
     assert count['aggregations']['per_upload']['terms'] == {
         'quantity': 'upload_id',
-        'size': 4,
+        'size': 5,
     }
 
 

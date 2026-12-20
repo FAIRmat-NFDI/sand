@@ -62,12 +62,16 @@ class SentBatch:
     name: str  # the upload's, the batch's name
 
 
-def _batch_state(process_status: str | None) -> str:
-    if process_status == 'SUCCESS':
+def _batch_state(entry: dict) -> str:
+    """From NOMAD's search index. An entry the parser failed on is indexed
+    without a status, only `processed` false; one not processed yet is
+    not indexed at all."""
+    status = entry.get('process_status')
+    if status == 'SUCCESS' or entry.get('processed'):
         return 'read'
-    if process_status == 'FAILURE':
-        return 'failed'
-    return 'reading'
+    if status in ('PENDING', 'RUNNING', 'WAITING_FOR_RESULT'):
+        return 'reading'
+    return 'failed'
 
 
 def _sent_in(archive: dict) -> EntryHandle | None:
@@ -114,6 +118,7 @@ class SendingService:
                             'entry_create_time',
                             'published',
                             'process_status',
+                            'processed',
                         ]
                     },
                     'pagination': pagination,
@@ -142,7 +147,7 @@ class SendingService:
                     if sheets[e['upload_id']] == 1
                     else None
                 ),
-                state=_batch_state(e.get('process_status')),
+                state=_batch_state(e),
             )
             for e in entries
         ]
