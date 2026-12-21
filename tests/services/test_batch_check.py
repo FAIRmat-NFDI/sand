@@ -74,7 +74,7 @@ def test_a_field_edited_in_nomad():
     assert found.kind == 'differs'
     assert found.path == 'cleaning[0].time'
     assert (found.excel, found.nomad) == (15.0, 100)
-    assert found.entry == 'Step 1, cleaning'
+    assert found.entry == 'Step 1 cleaning'
 
 
 def test_a_field_the_sheet_sets_but_nomad_lacks():
@@ -177,7 +177,7 @@ def test_an_entry_of_the_parser_s_kinds_only_in_nomad():
 
     assert (found.kind, found.entry) == (
         'entry_only_in_nomad',
-        'Step 3, spin coating PbI2',
+        'Step 3 spin coating PbI2',
     )
 
 
@@ -207,11 +207,11 @@ def test_an_entry_nomad_cannot_read():
         ('KIT_x_0_1.archive.json', {'m_def': SAMPLE}, 'Sample KIT_x_0_1'),
         ('KIT_x_0.archive.json', {'m_def': PACKAGE + 'peroTF_Batch'}, 'Batch KIT_x_0'),
         ('2_substrate.archive.json', {}, 'Substrate, Excel row 5'),
-        ('6_0_annealing.archive.json', {}, 'Step 6, annealing'),
+        ('6_0_annealing.archive.json', {}, 'Step 6 annealing'),
         (
             '5_12_close_space_subimation_MAI+MABr.archive.json',
             {'samples': [{'lab_id': 'KIT_x_0_13'}, {'lab_id': 'KIT_x_0_14'}]},
-            'Step 5, close space subimation MAI+MABr (from KIT_x_0_13)',
+            'Step 5 close space subimation MAI+MABr (from KIT_x_0_13)',
         ),
         ('odd.archive.json', {}, 'odd'),
     ],
@@ -221,9 +221,9 @@ def test_entry_labels(name, data, label):
 
 
 def test_field_labels_with_and_without_a_unit():
-    assert field_label('cleaning[0].time', Cleaning.m_def) == 'cleaning 1, time [s]'
-    assert field_label('cleaning[1].solvent', Cleaning.m_def) == 'cleaning 2, solvent'
-    assert field_label('cleaning[0].time') == 'cleaning 1, time'
+    assert field_label('cleaning[0].time', Cleaning.m_def) == 'cleaning 1 · time [s]'
+    assert field_label('cleaning[1].solvent', Cleaning.m_def) == 'cleaning 2 · solvent'
+    assert field_label('cleaning[0].time') == 'cleaning 1 · time'
     assert field_label('positon_in_experimental_plan') == 'positon in experimental plan'
 
 
@@ -236,7 +236,7 @@ def test_the_unit_comes_from_the_entry_s_schema(monkeypatch):
 
     (found,) = differences({STEP: excel}, {STEP: raw(nomad)})
 
-    assert found.field == 'cleaning 1, time [s]'
+    assert found.field == 'cleaning 1 · time [s]'
 
 
 # running the parser in memory

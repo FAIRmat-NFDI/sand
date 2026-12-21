@@ -136,11 +136,6 @@ export function projectOf(batch) {
   return bare === String(batch.name ?? "").toLowerCase() ? "" : project;
 }
 
-export function originText(origin) {
-  const project = projectOf(origin);
-  return "Started from batch " + origin.name + (project ? " (NOMAD project " + project + ")" : "");
-}
-
 // What tells a batch from the others, from its Excel: "Stability series
 // · 275nmPbI2 · ITO / MeO-2PACz / PbI2 / C60 / Ag" (the project, the
 // sheet's batch column, the layer stack). `stack`: `layerStack`'s.

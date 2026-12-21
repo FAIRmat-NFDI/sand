@@ -4,9 +4,9 @@
 
 import { errorDetail, experimentUrl } from "./api.js";
 import {
-  batchToSend, downloadFilename, sendBlock, sendQuestion, sentTexts, sheetAnswerOld, sheetBlock,
+  downloadFilename, SEND_QUESTION, sendBlock, sentTexts, sheetAnswerOld, sheetBlock,
 } from "./edit-logic.js";
-import { markSent, nextBatch, requireExperiment } from "./experiments.js";
+import { markSent, requireExperiment } from "./experiments.js";
 import { onSheetAnswer, reloadInputs, setInputsReadOnly } from "./inputs.js";
 import { holdRecordings, recordingBusy } from "./record.js";
 import { onRoundChange, roundSize } from "./round.js";
@@ -20,6 +20,8 @@ const sendLabel = document.getElementById("send-label");
 const sentLink = document.getElementById("sent-link");
 const sentLinkLabel = document.getElementById("sent-link-label");
 const sentNote = document.getElementById("sent-note");
+const sendNote = document.getElementById("send-note");
+const header = document.getElementById("sheet-header");
 // what a sent sheet can't do any more: record, note, apply. Not the
 // unsent recordings' list: a recording must still be saved as a file
 const sentLocked = [
@@ -99,6 +101,9 @@ export function showFinalSheetButtons() {
   sendBtn.title = why
     || "A new batch in NOMAD, read from this draft's Excel. After that the draft can't be changed";
   sendLabel.textContent = onItsWay ? "Sending..." : "Send as a new batch";
+  // step 3 says why not yet; the sent note above the cards says the rest
+  sendNote.textContent = why || "Puts your edited Excel into a new upload in NOMAD. After that, this draft can't be changed.";
+  sendNote.hidden = isSent;
 }
 
 function sendShown(experiment) {
@@ -121,6 +126,7 @@ function sendWhyNot() {
 // sheet from that batch.
 function showSent(sent) {
   isSent = Boolean(sent);
+  header.classList.toggle("is-sent", isSent);
   sentLink.hidden = !sent;
   sentNote.hidden = !sent;
   if (sent) {
@@ -174,8 +180,7 @@ async function sendSheet() {
     showError(waitForRecording);
     return;
   }
-  const batch = batchToSend(nextBatch(experiment), jobNow().status);
-  const ok = await confirmDialog(sendQuestion(batch), "Send");
+  const ok = await confirmDialog(SEND_QUESTION, "Send");
   // by entry id: a rename replaces the sheet's object
   if (!ok || !sendShown(experiment)) return;
   const id = experiment.entry_id;
