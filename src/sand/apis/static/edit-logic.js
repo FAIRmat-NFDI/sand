@@ -368,25 +368,8 @@ export function sheetBlock({ running, answer }) {
   return why.charAt(0).toUpperCase() + why.slice(1);
 }
 
-// The Send dialog's question, naming the batch NOMAD will make: the
-// first Nomad ID without its sample number (`batch`, null if not known).
-export function sendQuestion(batch) {
-  return (batch ? "Send this draft to NOMAD as the new batch " + batch + "?" : "Send this draft to NOMAD as a new batch?")
-    + " NOMAD reads its Excel into the batch's entries; the recordings and notes stay here."
-    + " After that the draft can't be changed: for a changed batch, start a new draft"
-    + " from it, with new Nomad IDs for its samples.";
-}
-
-// The batch the Send dialog names, from the sheet view shown (`shown`:
-// {batch, sha256, source}), only if that view is of the Excel Send
-// sends: the last completed job's final, or the copied Excel before any
-// job. Otherwise null: an edit may have changed the Nomad IDs since.
-export function batchToSend(shown, status) {
-  if (!shown) return null;
-  const final = status?.phase === "completed" ? status.final : null;
-  if (final) return shown.sha256 === final ? shown.batch : null;
-  return !status && shown.source === "uploaded" ? shown.batch : null;
-}
+export const SEND_QUESTION = "After sending to NOMAD, the draft can't be changed: for a changed batch,"
+  + " start a new draft from it, with new Nomad IDs for its samples.";
 
 // The sent draft's link and note; `sent.name` is the batch's, "" if not known.
 export function sentTexts(sent) {

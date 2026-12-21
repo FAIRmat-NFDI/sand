@@ -54,8 +54,6 @@ let locked = false; // a recording runs: no switching, no new draft
 let uploading = false; // a new draft is being made
 let renaming = false; // a rename request is on its way
 let originFor = null; // entry id of the sheet whose origin is shown or loading
-// the shown draft's batch, and which Excel its sheet view was built from
-let batchOf = { entryId: null, shown: null };
 
 export function selectedExperiment() {
   return experimentsById[selectedId] || null;
@@ -107,10 +105,6 @@ function renderParts(el, parts) {
 export function showSheet(experiment, view) {
   header.classList.toggle("no-sheet", !experiment);
   header.classList.toggle("sheet-missing", view === null);
-  batchOf = {
-    entryId: experiment?.entry_id ?? null,
-    shown: view ? { batch: view.info?.batch ?? null, sha256: view.sha256, source: view.source } : null,
-  };
   if (!experiment) {
     sheetNameEl.textContent = "";
     sheetLink.hidden = true;
@@ -209,11 +203,6 @@ function differenceTr(row) {
 
 function withBreaks(text) {
   return text.split(/(?<=[./])/).flatMap((part, i) => (i ? [document.createElement("wbr"), part] : [part]));
-}
-
-// the shown draft's batch and the Excel it was read from (`batchToSend`)
-export function nextBatch(experiment) {
-  return batchOf.entryId === experiment.entry_id ? batchOf.shown : null;
 }
 
 // --- rename ------------------------------------------------------------------
