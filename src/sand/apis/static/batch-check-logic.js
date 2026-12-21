@@ -83,17 +83,16 @@ function fullText(value) {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-function places(n) {
-  return n === 1 ? "1 place" : n + " places";
+function discrepancies(n) {
+  return (n === 1 ? "1 discrepancy" : n + " discrepancies") + " between the Excel and the NOMAD entries";
 }
 
 // `check` null: still checking
 export function checkHeading(check) {
-  if (!check) return "Checking NOMAD against this Excel...";
-  if (!check.checked) return "Not checked: " + check.reason + ". The draft uses the Excel's values.";
+  if (!check) return "Comparing the Excel with the NOMAD entries...";
+  if (!check.checked) return "Not checked: " + check.reason;
   const n = check.differences.length;
-  if (!n) return "NOMAD matches this Excel.";
-  return "NOMAD differs from this Excel in " + places(n) + ". The draft uses the Excel's values.";
+  return n ? discrepancies(n) : "The Excel and the NOMAD entries match";
 }
 
 // What is kept with the copy: the check on screen, or that there was none
@@ -112,5 +111,5 @@ export function originCheckText(check) {
   // a snapshot: the check is not run again
   const n = check.differences.length;
   if (!n) return "The Excel and the NOMAD entries matched (when copied)";
-  return (n === 1 ? "1 discrepancy" : n + " discrepancies") + " between the Excel and the NOMAD entries (when copied)";
+  return discrepancies(n) + " (when copied)";
 }
