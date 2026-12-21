@@ -105,3 +105,11 @@ export function pageIndex(pages, position) {
   const index = pages.findIndex((p) => p.position === position);
   return index < 0 ? 0 : index;
 }
+
+// Under the timer while recording. The label is the step shown at the
+// start; the words still decide which step is edited.
+export function recordingStepText(stepLabel) {
+  return stepLabel
+    ? 'Step label: "' + stepLabel + '". Naming another step in your words updates that step.'
+    : "No step label: say the step in your words.";
+}

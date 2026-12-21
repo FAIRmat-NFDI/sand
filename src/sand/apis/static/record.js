@@ -5,6 +5,7 @@ import { experimentUrl, loginRefused, sessionState } from "./api.js";
 import { lockExperimentSelect, requireExperiment } from "./experiments.js";
 import { reportNewInput } from "./inputs.js";
 import { labStepLabel } from "./lab.js";
+import { recordingStepText } from "./lab-logic.js";
 import {
   clearLivePanel,
   clearLiveTranscript,
@@ -20,6 +21,7 @@ const discardBtn = document.getElementById("discard-btn");
 const uploadBtn = document.getElementById("upload-btn");
 const uploadInput = document.getElementById("upload-input");
 const statusEl = document.getElementById("status");
+const recordingStepEl = document.getElementById("recording-step");
 const labelInput = document.getElementById("record-label");
 const audioEntryEl = document.getElementById("audio-entry");
 const unsentEl = document.getElementById("unsent-recordings");
@@ -210,6 +212,10 @@ export async function startRecording(stillWanted = () => true) {
   recordBtn.classList.add("btn-recording");
   uploadBtn.disabled = true;
   sectionEl.classList.add("is-recording"); // the lab view's indicator
+  recordingStepEl.textContent = recordingStepText(stepLabel);
+  // without a step the line matters only in the lab view
+  recordingStepEl.classList.toggle("lab-only", !stepLabel);
+  recordingStepEl.hidden = false;
   startTimer();
   return "started";
 }
@@ -226,6 +232,7 @@ export function stopRecording() {
   }
   discardBtn.hidden = true;
   sectionEl.classList.remove("is-recording");
+  recordingStepEl.hidden = true;
   stopTimer();
   recordBtn.innerHTML = '<span class="material-icons">mic</span> Record';
   recordBtn.classList.remove("btn-recording");

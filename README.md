@@ -197,6 +197,29 @@ code, restart `poe start` and `poe cpuworker`.
 > (`/gui/v2/`). The classic GUI removes the new GUI's login. This may be
 > a bug.
 
+## Lab view
+
+**Lab view** (under "Edit") shows one step of the draft, big, beside the
+recording: for work at the glove box. Pick the step with Prev and Next
+before your hands go in.
+
+**A recording is labelled with the step on the screen when you start
+it**, e.g. "2: Spin Coating". While it records, the line under the timer
+shows the label.
+
+- **The label is only a reference.** What you say is what counts: "step
+  3, rotation speed 4000" changes step 3, even if the label says step 2.
+  Without a step in your words ("rotation speed 4000"), the labelled
+  step is used.
+- **Moving around while recording is fine.** You can go to other steps
+  to look something up, or back to the full view: the label stays the
+  step you started on. So start on the step you will talk about, or say
+  the step you mean.
+- **A recording started in the full view has no step label**, unless you
+  type the step's name (e.g. "2: Spin Coating") in its Label field. Say
+  the step in your words.
+- Every proposed change shows its step before you confirm it.
+
 ## Voice mode
 
 Optional. Click **Turn voice mode on** and, when asked, say **"hey

@@ -2546,7 +2546,8 @@ body.lab-mode .record-header { grid-area: 1 / 1; margin-bottom: 0; justify-conte
 body.lab-mode .record-main { grid-area: 1 / 2; margin: 0; }
 body.lab-mode .voice-checks { grid-row: 2; }
 body.lab-mode .record-status { grid-row: 3; }
-body.lab-mode .lab-idle { grid-row: 4; }
+body.lab-mode .lab-idle,
+body.lab-mode .recording-step { grid-row: 4; }
 body.lab-mode .lab-label { grid-row: 5; }
 body.lab-mode .live-transcript { grid-row: 6; }
 body.lab-mode .lab-notes { grid-row: 7; align-self: end; }
@@ -2706,4 +2707,16 @@ body.lab-mode .section-record:not(.is-recording) #live-final:empty::before {
 .lab-note-pending .lab-note-text {
   color: #6b7079;
   font-style: italic;
+}
+
+/* the recording's label, under the timer */
+.recording-step {
+  margin-top: 4px;
+  font-size: 13px;
+  color: #3c4452;
+}
+
+body.lab-mode .recording-step {
+  font-size: clamp(13px, 1.05vw, 16px);
+  color: #14181f;
 }
