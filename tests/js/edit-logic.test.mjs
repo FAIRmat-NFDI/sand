@@ -554,6 +554,8 @@ test("a sent draft names its batch, or says a batch", () => {
   const named = sentTexts({ name: "KIT_Synth_0", upload_url: "u" });
   assert.equal(named.link, "Sent as KIT_Synth_0: open in NOMAD");
   assert.match(named.note, /^This draft was sent to NOMAD as batch KIT_Synth_0 and can't be changed/);
+  // points at the button that starts one
+  assert.match(named.note, /"New draft"/);
   const unnamed = sentTexts({ name: "", upload_url: "u" });
   assert.equal(unnamed.link, "Sent: open the batch in NOMAD");
   assert.match(unnamed.note, /as a batch and/);

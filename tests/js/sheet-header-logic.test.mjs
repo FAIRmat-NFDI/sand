@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  batchAbout, batchText, fieldKey, formatDay, madeText, metaLines, originText, renameChoice, withRenamed,
+  batchAbout, batchMatches, batchText, fieldKey, formatDay, madeText, metaLines, originText, renameChoice, withRenamed,
 } from "../../src/sand/apis/static/sheet-header-logic.js";
 
 function field(name, value, unit = null) {
@@ -152,4 +152,11 @@ test("the header says the batch and project a draft started from", () => {
   );
   assert.equal(originText({ name: "tiny_sheet", project: "tiny_sheet.xlsx" }), "Started from batch tiny_sheet");
   assert.equal(originText({ name: "tiny_sheet" }), "Started from batch tiny_sheet");
+});
+
+test("a batch is found by every word searched for, in any order and case", () => {
+  const row = "KIT_S_20250802_B2_0 Stability series · ITO / PbI2 / C60 NOMAD project: Stability Aug";
+  assert.equal(batchMatches(row, "pbi2 b2"), true);
+  assert.equal(batchMatches(row, "  "), true);
+  assert.equal(batchMatches(row, "stability nio"), false);
 });

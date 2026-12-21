@@ -54,10 +54,14 @@
             <div class="sheet-switch">
               <button class="btn btn-outlined" id="sheets-btn" type="button" aria-expanded="false" aria-controls="sheets-menu" hidden>
                 <span class="material-icons">expand_more</span>
-                <span id="sheets-btn-label">Other drafts</span>
+                Open draft
               </button>
               <ul class="sheet-menu" id="sheets-menu" aria-label="Your drafts" hidden></ul>
             </div>
+            <button class="btn btn-outlined" id="new-draft-btn" type="button" aria-expanded="false" aria-controls="sheet-start" title="A new draft from one of your batches in NOMAD" hidden>
+              <span class="material-icons">add</span>
+              New draft
+            </button>
             <button class="btn btn-outlined" id="lab-btn" type="button" title="One step and the recording, for work at the glove box" hidden>
               <span class="material-icons">science</span>
               Lab view
@@ -84,20 +88,24 @@
         <p class="sheet-stack" id="sheet-stack" hidden></p>
 
         <div class="sheet-start" id="sheet-start" hidden>
-          <div class="sheet-start-head">
-            <h2 class="sheet-name sheet-start-intro">Start a draft</h2>
-            <button class="btn btn-quiet" id="close-start-btn" type="button" hidden>Back to the draft</button>
+          <div class="sheet-start-intro">
+            <h2 class="sheet-name">Drafts</h2>
+            <p class="section-hint">A draft is your copy of a batch's Excel. Speak or type the changes, confirm the edits, then send the draft to NOMAD once, as a new batch. The batch you started from stays as it is.</p>
           </div>
-          <p class="section-hint">A draft is your copy of a batch's Excel. Speak or type the changes, confirm the edits, then send the draft to NOMAD once, as a new batch. The batch you started from stays as it is.</p>
-          <ul class="problem-text sheet-problems" id="sheet-problems" role="alert" hidden></ul>
-          <section class="start-list" aria-labelledby="nomad-batches-title">
-            <h3 class="start-list-title" id="nomad-batches-title">Your batches in NOMAD</h3>
-            <p class="section-hint" id="nomad-batches-status" role="status"></p>
-            <ul class="batch-list" id="batch-list"></ul>
-          </section>
           <section class="start-list" id="start-drafts" aria-labelledby="start-drafts-title" hidden>
-            <h3 class="start-list-title" id="start-drafts-title">Your drafts</h3>
+            <h3 class="start-list-title" id="start-drafts-title">Continue a draft</h3>
             <ul class="batch-list" id="draft-list"></ul>
+          </section>
+          <section class="start-list" aria-labelledby="nomad-batches-title">
+            <div class="start-list-head">
+              <h3 class="start-list-title" id="nomad-batches-title">New draft from a batch</h3>
+              <button class="btn btn-quiet" id="close-start-btn" type="button" hidden>Cancel</button>
+            </div>
+            <p class="section-hint">Your batches in NOMAD. The draft gets a copy of the batch's Excel; the batch stays as it is.</p>
+            <input class="batch-search" id="batch-search" type="search" placeholder="Search by name, project, layer stack..." aria-label="Search your batches" aria-controls="batch-list" autocomplete="off">
+            <ul class="problem-text sheet-problems" id="sheet-problems" role="alert" hidden></ul>
+            <p class="section-hint" id="nomad-batches-status" role="status"></p>
+            <ul class="batch-list batch-scroll" id="batch-list"></ul>
           </section>
         </div>
       </header>

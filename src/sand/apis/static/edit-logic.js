@@ -394,8 +394,8 @@ export function sentTexts(sent) {
   return {
     link: sent.name ? "Sent as " + sent.name + ": open in NOMAD" : "Sent: open the batch in NOMAD",
     note: "This draft was sent to NOMAD as " + batch + " and can't be changed any more."
-      + " For a changed batch, start a new draft from it (\"Other drafts\", then"
-      + " \"Start a new draft\"); its samples need new Nomad IDs.",
+      + " For a changed batch, start a new draft from that batch (\"New draft\");"
+      + " its samples need new Nomad IDs.",
   };
 }
 
