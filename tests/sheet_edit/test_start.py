@@ -102,3 +102,37 @@ def test_a_field_kept_says_why(sheet, value, why):
 
 def test_the_same_number_written_otherwise_is_no_change(sheet):
     assert with_start_fields(sheet, {'Subbatch': '0.0'}) == (sheet, {})
+
+
+def test_nomad_ids_typed_in_keep_every_field(sheet):
+    def typed(ws):
+        for i, label in enumerate(SAMPLE_LABELS):
+            ws[f'{NOMAD_ID}{3 + i}'] = f'KIT_Synth_20250101_B1_0_{label}'
+
+    fields = start_fields(edited(sheet, typed))
+
+    assert {f.why_kept for f in fields} == {
+        'the Nomad IDs are typed in, not made from it'
+    }
+
+
+def test_a_field_the_nomad_id_formula_leaves_out_is_kept(sheet):
+    # the IDs without the subbatch: changing it would not change them
+    project, date, batch, sample = (
+        letter(INFO, h) for h in ('Project_Name', 'Date', 'Batch', 'Sample')
+    )
+
+    def without_subbatch(ws):
+        for i in range(len(SAMPLE_LABELS)):
+            r = 3 + i
+            ws[f'{NOMAD_ID}{r}'] = (
+                f'=CONCATENATE("KIT_",{project}{r},"_",{date}{r},"_",{batch}{r},"_",{sample}{r})'
+            )
+
+    fields = {
+        f.header: f.why_kept for f in start_fields(edited(sheet, without_subbatch))
+    }
+
+    assert fields['Subbatch'] == 'the Nomad IDs are not made from it'
+    # the others are, though Excel's results are gone with openpyxl's save
+    assert fields['Batch'] != 'the Nomad IDs are not made from it'

@@ -12,7 +12,9 @@ import re
 from dataclasses import dataclass
 
 from sand.sheet_edit.workbook import (
+    NOMAD_ID_HEADER,
     SUBBATCH_HEADER,
+    coord,
     first_sheet,
     info_column,
     sample_label,
@@ -24,6 +26,8 @@ DATE_HEADER = 'Date'
 START_HEADERS = (DATE_HEADER, 'Project_Name', 'Batch', SUBBATCH_HEADER)
 
 _DATE_RE = re.compile(r'\d{8}')
+_TEXT_RE = re.compile(r'"(?:[^"]|"")*"')
+_REF_RE = re.compile(r'\$?([A-Za-z]{1,3})\$?(\d+)(?![A-Za-z0-9_(])')
 
 
 @dataclass(frozen=True)
@@ -48,7 +52,7 @@ def start_fields(xlsx: bytes) -> list[StartField]:
             continue
         cells = [ws.cell(s.row, column).value for s in structure.samples]
         values = list(dict.fromkeys(sample_label(v) or '' for v in cells))
-        why = _why_kept(cells, values)
+        why = _why_kept(cells, values) or _not_in_nomad_ids(ws, structure, column)
         fields.append(StartField(header, values, why))
         if not why:
             probe += [Write(s.row, column, _other(cells[0])) for s in structure.samples]
@@ -62,6 +66,24 @@ def start_fields(xlsx: bytes) -> list[StartField]:
             f if f.why_kept else StartField(f.header, f.values, why) for f in fields
         ]
     return fields
+
+
+def _not_in_nomad_ids(ws, structure, column: int) -> str:
+    """Why the samples' Nomad IDs would not follow the field: each must
+    be a formula reading the field's cell on its row."""
+    nomad_id = info_column(structure.columns, NOMAD_ID_HEADER)
+    if nomad_id is None:
+        return 'this Excel has no Nomad ID column'
+    for s in structure.samples:
+        formula = ws.cell(s.row, nomad_id).value
+        if not (isinstance(formula, str) and formula.startswith('=')):
+            return 'the Nomad IDs are typed in, not made from it'
+        refs = {
+            f'{a.upper()}{r}' for a, r in _REF_RE.findall(_TEXT_RE.sub('', formula))
+        }
+        if coord(s.row, column) not in refs:
+            return 'the Nomad IDs are not made from it'
+    return ''
 
 
 def _why_kept(cells: list, values: list[str]) -> str:
