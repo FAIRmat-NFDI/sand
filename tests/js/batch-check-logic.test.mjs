@@ -55,20 +55,20 @@ test("a check kept with an older draft reads as the new labels", () => {
   assert.equal(differenceRow(nested).field, "solvent mix 2 · solute name");
 });
 
-test("the heading says what the check found, and that the Excel's values are copied", () => {
-  assert.equal(checkHeading(null), "Checking NOMAD against this Excel...");
-  assert.equal(checkHeading({ checked: true, differences: [] }), "NOMAD matches this Excel.");
+test("the dialog's heading says what the check found", () => {
+  assert.equal(checkHeading(null), "Comparing the Excel with the NOMAD entries...");
+  assert.equal(checkHeading({ checked: true, differences: [] }), "The Excel and the NOMAD entries match");
   assert.equal(
     checkHeading({ checked: true, differences: [differs] }),
-    "NOMAD differs from this Excel in 1 place. The draft uses the Excel's values.",
+    "1 discrepancy between the Excel and the NOMAD entries",
   );
   assert.equal(
-    checkHeading({ checked: true, differences: [differs, differs] }),
-    "NOMAD differs from this Excel in 2 places. The draft uses the Excel's values.",
+    checkHeading({ checked: true, differences: [differs, differs, differs] }),
+    "3 discrepancies between the Excel and the NOMAD entries",
   );
   assert.equal(
     checkHeading({ checked: false, reason: "the lab's parser could not read this Excel", differences: [] }),
-    "Not checked: the lab's parser could not read this Excel. The draft uses the Excel's values.",
+    "Not checked: the lab's parser could not read this Excel",
   );
 });
 
