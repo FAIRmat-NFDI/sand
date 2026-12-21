@@ -24,6 +24,7 @@ const moreBtn = document.getElementById("more-btn");
 const moreMenu = document.getElementById("more-menu");
 const renameInput = document.getElementById("sheet-name-edit");
 const sheetLink = document.getElementById("sheet-link");
+const stepOrigin = document.getElementById("step-origin");
 const originLine = document.getElementById("origin-line");
 const sheetOrigin = document.getElementById("sheet-origin");
 const sheetOriginProject = document.getElementById("sheet-origin-project");
@@ -149,6 +150,7 @@ async function loadOrigin(experiment) {
     const project = projectOf(origin);
     sheetOriginProject.textContent = project ? " · NOMAD project " + project : "";
     originLine.hidden = false;
+    stepOrigin.classList.add("is-done");
     // what the check showed when the copy was made
     const text = originCheckText(origin.check);
     const lines = (origin.check?.differences || []).map(differenceLine);
@@ -168,6 +170,7 @@ async function loadOrigin(experiment) {
 }
 
 function hideOrigin() {
+  stepOrigin.classList.remove("is-done");
   originLine.hidden = true;
   sheetOriginCheck.hidden = true;
 }
@@ -213,7 +216,7 @@ async function saveRename(leaving = false) {
   const choice = renameChoice(experiment.name, renameInput.value);
   if (choice.action === "keep" || (choice.action === "refuse" && leaving)) {
     endRename();
-    if (!leaving) sheetsBtn.focus();
+    if (!leaving) focusName();
     return;
   }
   if (choice.action === "refuse") {
@@ -245,7 +248,7 @@ async function saveRename(leaving = false) {
     renaming = false;
     renameInput.disabled = false;
     endRename();
-    if (!leaving) sheetsBtn.focus();
+    if (!leaving) focusName();
   }
 }
 
@@ -317,7 +320,7 @@ function menuItem(experiment) {
   if (experiment.sent) btn.title = "Sent to NOMAD: it opens no more";
   btn.addEventListener("click", () => {
     select(experiment.entry_id);
-    sheetsBtn.focus();
+    focusName();
   });
   li.append(btn);
   return li;
@@ -348,6 +351,11 @@ function fillMenu() {
 function closeMenu() {
   sheetsMenu.hidden = true;
   sheetsBtn.setAttribute("aria-expanded", "false");
+}
+
+// the name, or ⋯ while a recording locks it
+function focusName() {
+  (sheetsBtn.disabled ? moreBtn : sheetsBtn).focus();
 }
 
 function openMore() {
@@ -421,7 +429,7 @@ function draftItem(experiment) {
       return;
     }
     select(experiment.entry_id);
-    sheetsBtn.focus();
+    focusName();
   });
   li.append(open);
   return li;
@@ -464,7 +472,7 @@ async function newFromBatch(batch, button) {
     const created = await res.json();
     setExperiments([created, ...experiments]);
     select(created.entry_id);
-    sheetsBtn.focus(); // the panel, and the button clicked, are gone
+    focusName(); // the panel, and the button clicked, are gone
   } catch (err) {
     showError("Network error: " + err.message);
   } finally {
@@ -510,7 +518,7 @@ export function initExperiments() {
       // in the search, Escape first clears the words
       if (event.target === sheetsSearch && sheetsSearch.value) return;
       closeMenu();
-      sheetsBtn.focus();
+      focusName();
     } else if (!moreMenu.hidden) {
       closeMore();
       moreBtn.focus();
@@ -518,7 +526,7 @@ export function initExperiments() {
       // like Cancel; in a search with words, Escape first clears them
       if (event.target.type === "search" && event.target.value) return;
       showStart(false);
-      sheetsBtn.focus();
+      focusName();
     }
   });
   renameBtn.addEventListener("click", startRename);
@@ -529,8 +537,9 @@ export function initExperiments() {
       saveRename();
     } else if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation(); // not also closing the New draft panel
       endRename();
-      sheetsBtn.focus();
+      focusName();
     }
   });
   // hiding the field blurs it too: only a field still shown saves
@@ -544,7 +553,7 @@ export function initExperiments() {
   });
   closeStartBtn.addEventListener("click", () => {
     showStart(false);
-    sheetsBtn.focus();
+    focusName();
   });
   initBatches();
 }

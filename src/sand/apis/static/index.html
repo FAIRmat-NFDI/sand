@@ -39,7 +39,7 @@
             <span class="sheet-crumb-sep" aria-hidden="true">/</span>
             <div class="sheet-switch" id="sheet-switch">
               <h2 class="sheet-name">
-                <button class="sheet-name-btn" id="sheets-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="sheets-menu" title="Switch draft, or start a new one">
+                <button class="sheet-name-btn" id="sheets-btn" type="button" aria-expanded="false" aria-controls="sheets-menu" title="Switch draft, or start a new one">
                   <span id="sheet-name"></span>
                   <span class="material-icons" aria-hidden="true">expand_more</span>
                 </button>
@@ -57,7 +57,7 @@
             <input class="sheet-name sheet-name-edit" id="sheet-name-edit" aria-label="New name of the draft" maxlength="200" hidden>
           </div>
           <div class="sheet-more sheet-title">
-            <button class="btn btn-icon" id="more-btn" type="button" title="More" aria-label="More" aria-haspopup="true" aria-expanded="false" aria-controls="more-menu">
+            <button class="btn btn-icon" id="more-btn" type="button" title="More" aria-label="More" aria-expanded="false" aria-controls="more-menu">
               <span class="material-icons">more_horiz</span>
             </button>
             <div class="sheet-menu sheet-menu-right" id="more-menu" hidden>
@@ -74,8 +74,8 @@
         </div>
 
         <ol class="draft-steps sheet-title" id="draft-steps">
-          <li class="draft-step is-done">
-            <h3 class="draft-step-title"><span class="draft-step-num" aria-hidden="true"><span class="material-icons">check</span></span>Started from a batch</h3>
+          <li class="draft-step" id="step-origin">
+            <h3 class="draft-step-title"><span class="draft-step-num" aria-hidden="true"><span class="draft-step-n">1</span><span class="material-icons">check</span></span>Started from a batch</h3>
             <p class="draft-step-text" id="origin-line" hidden>
               <a id="sheet-origin" target="_blank" rel="noopener noreferrer" title="The batch in NOMAD this draft was started from; it stays as it is"></a>
               <span id="sheet-origin-project"></span>
@@ -108,7 +108,7 @@
           </li>
           <li class="draft-step draft-step-send">
             <h3 class="draft-step-title"><span class="draft-step-num" aria-hidden="true"><span class="draft-step-n">3</span><span class="material-icons">check</span></span>Send to NOMAD</h3>
-            <p class="draft-step-text" id="send-note"></p>
+            <p class="draft-step-text sheet-only" id="send-note"></p>
             <div class="draft-step-actions">
               <button class="btn btn-primary sheet-only" id="send-btn" type="button">
                 <span class="material-icons">cloud_upload</span>

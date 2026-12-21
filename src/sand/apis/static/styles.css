@@ -321,6 +321,7 @@ a.btn {
 }
 
 .draft-step-num .material-icons,
+.draft-step.is-done .draft-step-n,
 .sheet-header.is-sent .draft-step-n {
   display: none;
 }
@@ -431,7 +432,15 @@ a.btn {
   min-width: 240px;
 }
 
+/* the drafts menu: only the list scrolls, the search and New draft stay */
+#sheets-menu {
+  max-height: none;
+  overflow: visible;
+}
+
 .sheet-menu-list {
+  max-height: 300px;
+  overflow-y: auto;
   list-style: none;
 }
 
@@ -464,9 +473,14 @@ a.btn {
 }
 
 /* menu entries with an icon: "New draft from a batch...", "Rename" */
-a.sheet-menu-item,
-.sheet-menu-item .material-icons {
+#more-menu .sheet-menu-item,
+.sheet-menu-new {
+  justify-content: flex-start;
   align-items: center;
+}
+
+a.sheet-menu-item {
+  text-decoration: none;
 }
 
 .sheet-menu-item .material-icons {
@@ -474,22 +488,10 @@ a.sheet-menu-item,
   color: #5f6673;
 }
 
-a.sheet-menu-item {
-  justify-content: flex-start;
-  text-decoration: none;
-}
-
-#more-menu .sheet-menu-item {
-  justify-content: flex-start;
-  align-items: center;
-}
-
 .sheet-menu-new,
 .sheet-menu-new .material-icons {
   color: #2A4CDF;
   font-weight: 600;
-  justify-content: flex-start;
-  align-items: center;
 }
 
 .sheet-menu-name {
