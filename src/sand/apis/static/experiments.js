@@ -173,7 +173,7 @@ function showCheckTable(on) {
   checkToggle.textContent = on ? "Hide" : "Show";
 }
 
-// Where ("Step 1 cleaning: cleaning 1 . time [minute]"), then the two sides. A path
+// Where ("Step 1 cleaning: cleaning 1 · time [minute]"), then the two sides. A path
 // breaks only after a "." or "/", a value not at all (cut, the whole of
 // it in the tooltip).
 function differenceTr(row) {

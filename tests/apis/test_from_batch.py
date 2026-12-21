@@ -248,7 +248,7 @@ async def test_the_check_lists_what_differs(services, nomad_has, synthetic_xlsx)
                 'file': STEP,
                 'path': 'cleaning[0].time',
                 'entry': 'Step 1 cleaning',
-                'field': 'cleaning 1 . time',
+                'field': 'cleaning 1 · time',
                 'excel': 15.0,
                 'nomad': 100,
             }

@@ -221,9 +221,9 @@ def test_entry_labels(name, data, label):
 
 
 def test_field_labels_with_and_without_a_unit():
-    assert field_label('cleaning[0].time', Cleaning.m_def) == 'cleaning 1 . time [s]'
-    assert field_label('cleaning[1].solvent', Cleaning.m_def) == 'cleaning 2 . solvent'
-    assert field_label('cleaning[0].time') == 'cleaning 1 . time'
+    assert field_label('cleaning[0].time', Cleaning.m_def) == 'cleaning 1 · time [s]'
+    assert field_label('cleaning[1].solvent', Cleaning.m_def) == 'cleaning 2 · solvent'
+    assert field_label('cleaning[0].time') == 'cleaning 1 · time'
     assert field_label('positon_in_experimental_plan') == 'positon in experimental plan'
 
 
@@ -236,7 +236,7 @@ def test_the_unit_comes_from_the_entry_s_schema(monkeypatch):
 
     (found,) = differences({STEP: excel}, {STEP: raw(nomad)})
 
-    assert found.field == 'cleaning 1 . time [s]'
+    assert found.field == 'cleaning 1 · time [s]'
 
 
 # running the parser in memory

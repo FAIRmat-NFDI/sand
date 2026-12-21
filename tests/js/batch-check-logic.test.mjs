@@ -6,7 +6,7 @@ import {
 } from "../../src/sand/apis/static/batch-check-logic.js";
 
 const differs = {
-  kind: "differs", entry: "Step 1 cleaning", field: "cleaning 1 . time [minute]", excel: 15.0, nomad: 100,
+  kind: "differs", entry: "Step 1 cleaning", field: "cleaning 1 · time [minute]", excel: 15.0, nomad: 100,
 };
 
 test("values: numbers as they are, text quoted, a long section cut", () => {
@@ -21,27 +21,38 @@ test("values: numbers as they are, text quoted, a long section cut", () => {
 });
 
 test("one line per difference", () => {
-  assert.equal(differenceLine(differs), "Step 1 cleaning · cleaning 1 . time [minute]: Excel 15, NOMAD 100");
+  assert.equal(differenceLine(differs), "Step 1 cleaning: cleaning 1 · time [minute] — Excel 15, NOMAD 100");
   assert.equal(
     differenceLine({ kind: "only_in_nomad", entry: "Sample A_1", field: "description", nomad: "hazy" }),
-    'Sample A_1 · description: only in NOMAD, "hazy"',
+    'Sample A_1: description — only in NOMAD, "hazy"',
   );
   assert.equal(
     differenceLine({ kind: "differs", entry: "Sample A_1", field: "description", excel: "x", nomad: null }),
-    'Sample A_1 · description: Excel "x", NOMAD not set',
+    'Sample A_1: description — Excel "x", NOMAD not set',
   );
   assert.equal(
     differenceLine({ kind: "entry_only_in_nomad", entry: "Step 3, spin coating PbI2", field: "" }),
-    "Step 3, spin coating PbI2: in NOMAD, not made from this Excel",
+    "Step 3 spin coating PbI2 — in NOMAD, not made from this Excel",
   );
   assert.equal(
     differenceLine({ kind: "entry_missing", entry: "Sample A_2", field: "" }),
-    "Sample A_2: made from this Excel, not in NOMAD",
+    "Sample A_2 — made from this Excel, not in NOMAD",
   );
   assert.equal(
     differenceLine({ kind: "entry_unreadable", entry: "Sample A_2", field: "" }),
-    "Sample A_2: its file in NOMAD can't be read",
+    "Sample A_2 — its file in NOMAD can't be read",
   );
+});
+
+test("a check kept with an older draft reads as the new labels", () => {
+  const old = {
+    kind: "differs", entry: "Step 1, cleaning", field: "cleaning 1, time [minute]",
+    path: "cleaning[0].time", excel: 15, nomad: 100,
+  };
+  assert.equal(differenceRow(old).entry, "Step 1 cleaning");
+  assert.equal(differenceRow(old).field, "cleaning 1 · time [minute]");
+  const nested = { ...old, path: "solvent_mix[1].solute_name", field: "solvent mix 2, solute name" };
+  assert.equal(differenceRow(nested).field, "solvent mix 2 · solute name");
 });
 
 test("the heading says what the check found, and that the Excel's values are copied", () => {
@@ -89,7 +100,7 @@ test("a check NOMAD failed says why, or at least its status", () => {
 
 test("a difference as a table row: where, and the two sides", () => {
   assert.deepEqual(differenceRow(differs), {
-    entry: "Step 1 cleaning", field: "cleaning 1 . time [minute]",
+    entry: "Step 1 cleaning", field: "cleaning 1 · time [minute]",
     excel: "15", nomad: "100", full: "Excel: 15\nNOMAD: 100",
   });
   const missing = differenceRow({ kind: "entry_missing", entry: "Sample 3", field: "" });

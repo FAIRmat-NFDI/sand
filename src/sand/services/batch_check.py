@@ -279,7 +279,7 @@ def _first_sample(data) -> str | None:
 
 
 def field_label(path: str, definition=None) -> str:
-    """'cleaning[0].time' -> 'cleaning 1 . time [s]', a path; the unit from the
+    """'cleaning[0].time' -> 'cleaning 1 · time [s]', a path; the unit from the
     schema when its definition is known."""
     words = []
     for part in path.split('.'):
@@ -288,7 +288,7 @@ def field_label(path: str, definition=None) -> str:
         item = f' {int(match[2]) + 1}' if match else ''
         words.append(name.replace('_', ' ') + item)
     unit = _unit(definition, path)
-    return ' . '.join(words) + (f' [{unit}]' if unit else '')
+    return ' · '.join(words) + (f' [{unit}]' if unit else '')
 
 
 def _definition(m_def: str | None):

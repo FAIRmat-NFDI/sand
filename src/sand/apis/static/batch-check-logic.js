@@ -10,28 +10,46 @@ export function valueText(value) {
   return text.length > SHOWN ? text.slice(0, SHOWN - 1) + "…" : text;
 }
 
+// "Step 1 cleaning", "cleaning 1 · time [minute]": the field is a path.
+// A check kept with an older draft has "Step 1, cleaning" and "cleaning 1,
+// time [minute]"; the path it also kept gives the field anew.
+function entryLabel(d) {
+  return d.entry.replace(/^Step (\d+), /, "Step $1 ");
+}
+
+function fieldLabel(d) {
+  if (!d.path) return d.field || "";
+  const unit = / \[[^\]]*\]$/.exec(d.field || "")?.[0] || "";
+  const parts = d.path.split(".").map((part) => {
+    const item = /^(.*)\[(\d+)\]$/.exec(part);
+    return item ? item[1].replaceAll("_", " ") + " " + (Number(item[2]) + 1) : part.replaceAll("_", " ");
+  });
+  return parts.join(" · ") + unit;
+}
+
 export function differenceLine(d) {
-  const where = d.field ? d.entry + " · " + d.field : d.entry;
+  const field = fieldLabel(d);
+  const where = field ? entryLabel(d) + ": " + field : entryLabel(d);
   switch (d.kind) {
     case "differs":
-      return where + ": Excel " + valueText(d.excel) + ", NOMAD " + valueText(d.nomad);
+      return where + " — Excel " + valueText(d.excel) + ", NOMAD " + valueText(d.nomad);
     case "only_in_nomad":
-      return where + ": only in NOMAD, " + valueText(d.nomad);
+      return where + " — only in NOMAD, " + valueText(d.nomad);
     case "entry_only_in_nomad":
-      return where + ": in NOMAD, not made from this Excel";
+      return where + " — in NOMAD, not made from this Excel";
     case "entry_missing":
-      return where + ": made from this Excel, not in NOMAD";
+      return where + " — made from this Excel, not in NOMAD";
     case "entry_unreadable":
-      return where + ": its file in NOMAD can't be read";
+      return where + " — its file in NOMAD can't be read";
     default:
-      return where + ": differs";
+      return where + " — differs";
   }
 }
 
 // A difference as a table row: where (the entry, then the field), and
 // what the Excel and NOMAD hold. `full`: the values uncut, for a tooltip.
 export function differenceRow(d) {
-  const row = { entry: d.entry, field: d.field || "", excel: "", nomad: "", full: "" };
+  const row = { entry: entryLabel(d), field: fieldLabel(d), excel: "", nomad: "", full: "" };
   switch (d.kind) {
     case "differs":
       row.excel = valueText(d.excel);
