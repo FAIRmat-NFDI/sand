@@ -6,7 +6,7 @@ import {
 } from "../../src/sand/apis/static/batch-check-logic.js";
 
 const differs = {
-  kind: "differs", entry: "Step 1, cleaning", field: "cleaning 1, time [minute]", excel: 15.0, nomad: 100,
+  kind: "differs", entry: "Step 1 cleaning", field: "cleaning 1 . time [minute]", excel: 15.0, nomad: 100,
 };
 
 test("values: numbers as they are, text quoted, a long section cut", () => {
@@ -21,7 +21,7 @@ test("values: numbers as they are, text quoted, a long section cut", () => {
 });
 
 test("one line per difference", () => {
-  assert.equal(differenceLine(differs), "Step 1, cleaning · cleaning 1, time [minute]: Excel 15, NOMAD 100");
+  assert.equal(differenceLine(differs), "Step 1 cleaning · cleaning 1 . time [minute]: Excel 15, NOMAD 100");
   assert.equal(
     differenceLine({ kind: "only_in_nomad", entry: "Sample A_1", field: "description", nomad: "hazy" }),
     'Sample A_1 · description: only in NOMAD, "hazy"',
@@ -89,7 +89,7 @@ test("a check NOMAD failed says why, or at least its status", () => {
 
 test("a difference as a table row: where, and the two sides", () => {
   assert.deepEqual(differenceRow(differs), {
-    entry: "Step 1, cleaning", field: "cleaning 1, time [minute]",
+    entry: "Step 1 cleaning", field: "cleaning 1 . time [minute]",
     excel: "15", nomad: "100", full: "Excel: 15\nNOMAD: 100",
   });
   const missing = differenceRow({ kind: "entry_missing", entry: "Sample 3", field: "" });
