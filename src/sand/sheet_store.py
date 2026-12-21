@@ -3,6 +3,7 @@ method per file: its name and its format are known here, and what reads
 or writes a file asks here."""
 
 import json
+from collections.abc import Sequence
 
 from sand.services.nomad_api import XLSX_CONTENT_TYPE, RawFileWriter
 from sand.sheet_edit.session import (
@@ -144,10 +145,13 @@ class SheetStore:
         job_cache: tuple[str, dict] | None = None,
         confirmations: dict | None = None,
         checkpoint: dict | None = None,
+        rejections: dict | None = None,
+        events: Sequence[tuple[str, dict]] = (),
         check: bool = False,
     ) -> None:
         """The files given, in one request: one NOMAD run, and none stored
-        without the others. `job_cache`: the job's id and its answers.
+        without the others. `job_cache`: the job's id and its answers;
+        `events`: as `sheet_edit.events` makes them.
         `check`: read the JSON files back, NotStored if one differs:
         NOMAD's PUT only queues the update (the reads wait until it is
         done)."""
@@ -168,6 +172,8 @@ class SheetStore:
             (COPIED_FROM_FILE, copied_from),
             (CONFIRMATIONS_FILE, confirmations),
             (CHECKPOINT_FILE, checkpoint),
+            (REJECTIONS_FILE, rejections),
+            *events,
         ):
             if payload is not None:
                 files.append((path, json_bytes(payload), JSON_TYPE))
