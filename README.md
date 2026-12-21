@@ -220,6 +220,17 @@ shows the label.
   the step in your words.
 - Every proposed change shows its step before you confirm it.
 
+## What kit-sand records
+
+To find out how well kit-sand works in the lab, every draft keeps a log
+in its NOMAD upload (`sheet_edit/event-*.json`): each time the model
+read an update, each finished run (the changes it proposed, with their
+warnings), and each decision (reject with its reason, tick again,
+Confirm all, Reset all), with your NOMAD user name or id and the time.
+Entries are only added, never changed. They hold your words, so they
+stay in the draft's upload: sending a batch to NOMAD sends the Excel
+only.
+
 ## Voice mode
 
 Optional. Click **Turn voice mode on** and, when asked, say **"hey

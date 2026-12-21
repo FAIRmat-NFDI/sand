@@ -41,6 +41,7 @@ from sand.rules.decisions import (
 from sand.rules.job_status import ShownReport, Status, reports
 from sand.services.inputs import InputsService
 from sand.services.nomad_api import NomadAPIError
+from sand.sheet_edit.events import Event, decision_event
 from sand.sheet_edit.session import (
     Confirmation,
     confirmations_json,
@@ -154,6 +155,7 @@ async def confirm_edits(
             rejected = await stored_rejections(store, strict=True)
             by = user_name(await who_am_i(client))
             now = datetime.now(timezone.utc)
+            new = [key for key in dict.fromkeys(body.keys) if key not in confirmed]
             for key in body.keys:
                 confirmed.setdefault(
                     key,
@@ -165,12 +167,22 @@ async def confirm_edits(
                 by_key[key]['entry_id']: ready_keys(by_key[key]) for key in body.keys
             }
             confirmed = still_matching(confirmed, ready)
+            event = decision_event(
+                'confirm_all',
+                by,
+                now,
+                job_id=status.get('job_id'),
+                confirmed=[
+                    {'key': key, 'input': by_key[key].get('entry_id')} for key in new
+                ],
+            )
             await _write_with_checkpoint(
                 store,
                 status=status,
                 confirmed=confirmed,
                 by=by,
                 now=now,
+                event=event,
             )
             await _drop_lost_rejections(store, rejected, ready)
     except NomadAPIError as exc:
@@ -179,13 +191,14 @@ async def confirm_edits(
     return ConfirmEditsResponse(confirmed=sorted(confirmed))
 
 
-async def _write_with_checkpoint(
+async def _write_with_checkpoint(  # noqa: PLR0913
     store: SheetStore,
     *,
     status: Status,
     confirmed: dict[str, Confirmation],
     by: str,
     now: datetime,
+    event: Event,
 ) -> None:
     """Confirm all: the confirmations and the inputs it covered (every
     reported one, skipped ones too: #208), locked from now on; one
@@ -199,6 +212,7 @@ async def _write_with_checkpoint(
         await store.write(
             confirmations=confirmations_json(confirmed),
             checkpoint=checkpoint,
+            events=[event],
             check=True,
         )
     except NotStored as why:
@@ -277,7 +291,28 @@ async def decide_round(
             if any(i in locked for i in inputs):
                 raise HTTPException(status_code=409, detail=LOCKED)
             by = user_name(await who_am_i(client))
-            at = datetime.now(timezone.utc).isoformat()
+            now = datetime.now(timezone.utc)
+            at = now.isoformat()
+            event = decision_event(
+                'round',
+                by,
+                now,
+                job_id=status.get('job_id'),
+                rejected=[
+                    {
+                        'key': u.key,
+                        'input': by_key[u.key].get('entry_id'),
+                        'reason': u.reason,
+                        'meant': u.meant.strip(),
+                    }
+                    for u in body.reject
+                    if u.key not in rejected
+                ],
+                restored=[
+                    {'key': key, 'input': rejected[key].get('input')}
+                    for key in dict.fromkeys(body.restore)
+                ],
+            )
             for key in dict.fromkeys(body.restore):
                 del rejected[key]
             for untick in body.reject:
@@ -293,7 +328,7 @@ async def decide_round(
                     },
                 )
             rejected = rejections_still_matching(rejected, status)
-            await store.write_rejections(rejected)
+            await store.write(rejections=rejected, events=[event])
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
@@ -309,7 +344,7 @@ async def reset_decisions(
     """Take back every confirmation and rejection, as if none was made,
     and unlock the inputs behind Confirm all (#203): the confirmations
     and the checkpoint are deleted (absent is none); the rejections are
-    emptied, not deleted, until a log keeps them (#201). The original,
+    emptied. The event log keeps what was taken back. The original,
     the cache, the status, the final sheet and its changelog stay: the
     job after the reset rewrites the last three."""
     collections = collections_service(request)
@@ -324,11 +359,26 @@ async def reset_decisions(
             await _idle(store)
             # damaged files are refused, not wiped: they need a look. All
             # are read before any is changed: one damaged changes nothing
-            await stored_confirmations(store, strict=True)
+            confirmed = await stored_confirmations(store, strict=True)
             rejected = await stored_rejections(store, strict=True)
-            await stored_checkpoint(store, strict=True)
-            if rejected:
-                await store.write_rejections({})
+            locked = await stored_checkpoint(store, strict=True)
+            # who, before anything is deleted: a failure there changes nothing
+            by = (
+                user_name(await who_am_i(client))
+                if confirmed or rejected or locked
+                else ''
+            )
             await store.delete_confirmations_and_checkpoint()
+            # after the deletes: a failed one leaves no false event. The
+            # rejections are written even when there were none: they carry it
+            if by:
+                event = decision_event(
+                    'reset',
+                    by,
+                    datetime.now(timezone.utc),
+                    confirmed=sorted(confirmed),
+                    rejected=sorted(rejected),
+                )
+                await store.write(rejections={}, events=[event])
     except NomadAPIError as exc:
         raise http_error(exc) from exc

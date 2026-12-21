@@ -26,6 +26,7 @@ from sand.services.inputs import CollectedInput
 from sand.sheet_edit import changelog
 from sand.sheet_edit.catalog import build
 from sand.sheet_edit.edits import proposed_edits_schema
+from sand.sheet_edit.events import is_event_file
 from sand.sheet_edit.resolve import CACHE_VERSION, system_prompt
 from sand.sheet_edit.session import (
     CACHE_FILE,
@@ -351,8 +352,21 @@ async def test_apply_caches_the_agreed_proposal_and_reports_the_edit(upload):
         'samples': 'samples 1–3',
     }
 
-    # the job's own cache, not the shared, with the status
-    assert upload.writer.written == [JOB_CACHE, STATUS_FILE]
+    # the job's own cache, not the shared, with the status and the
+    # model's read as an event: one request
+    (event_file,) = [f for f in upload.writer.written if is_event_file(f)]
+    assert upload.writer.written == [JOB_CACHE, STATUS_FILE, event_file]
+    assert upload.writer.requests == 1
+    event = json.loads(upload.writer.files[event_file])
+    assert (event['kind'], event['job_id'], event['model']) == ('read', 'job-1', MODEL)
+    assert event['text'] == report['text']
+    assert [e['key'] for e in event['ready']] == [ready['key']]
+    assert (event['ready'][0]['notes'], event['ready'][0]['doubts']) == ([], [])
+    assert (event['unresolved_items'], event['refused_edits'], event['dropped']) == (
+        [],
+        [],
+        [],
+    )
     data = cache_file(upload)
     assert (data['model'], data['prompt_version']) == (MODEL, CACHE_VERSION)
     (entry,) = data['proposals'].values()
@@ -364,8 +378,15 @@ async def test_apply_caches_the_agreed_proposal_and_reports_the_edit(upload):
     assert prepared == {'prompts': []}
     again = await activities.agree_cache_and_apply_input(apply(upload, 1, []))
     assert again == {**report, 'from_cache': True}
-    # the cache is not rewritten; the status is, with the report
-    assert upload.writer.written == [JOB_CACHE, STATUS_FILE, STATUS_FILE]
+    # the cache is not rewritten; the status is, with the report. A cached
+    # read is no new event: it was logged when it was asked
+    written = upload.writer.written
+    assert [f for f in written if not is_event_file(f)] == [
+        JOB_CACHE,
+        STATUS_FILE,
+        STATUS_FILE,
+    ]
+    assert sum(map(is_event_file, written)) == 1
 
 
 async def test_the_report_counts_refused_and_unchanged_edits(upload):
@@ -786,6 +807,13 @@ async def test_the_end_of_a_job_is_one_request(upload):
     assert stored['inputs'] == [{'input': 1}]
     for name in (FINAL_FILE, CHANGELOG_FILE, CACHE_FILE):
         assert name in upload.writer.files
+    # with the run as an event, cached inputs too
+    (run,) = [
+        json.loads(content)
+        for name, content in upload.writer.files.items()
+        if is_event_file(name) and json.loads(content)['kind'] == 'run'
+    ]
+    assert (run['job_id'], [i['input'] for i in run['inputs']]) == ('job-1', [1])
 
 
 async def test_the_stored_status_and_its_reports_have_the_defined_fields(upload):

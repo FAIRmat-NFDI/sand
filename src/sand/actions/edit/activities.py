@@ -193,14 +193,18 @@ async def agree_cache_and_apply_input(data: ApplyInput) -> dict:
         set(data.rejections),
         from_cache=not data.answers,
     )
-    await _write_input(files, data, report)
+    await _write_input(files, data, report, step)
     return report
 
 
-async def _write_input(files: '_Files', data: ApplyInput, report: Report) -> None:
+async def _write_input(
+    files: '_Files', data: ApplyInput, report: Report, step: Step
+) -> None:
     """The job's own cache file (with a new answer) and its status with
-    this report: one request, one NOMAD run (#202)."""
-    from sand.sheet_edit.resolve import CACHE_VERSION
+    this report: one request, one NOMAD run (#202). With the model's read
+    as an event; a cached one was logged when it was asked."""
+    from sand.sheet_edit.events import read_event
+    from sand.sheet_edit.resolve import CACHE_VERSION, PROMPT_VERSION
 
     own = None
     if data.answers:
@@ -208,7 +212,21 @@ async def _write_input(files: '_Files', data: ApplyInput, report: Report) -> Non
         own = llm_cache_json(
             files.cache.of_job(data.job_id), data.llm_model_name, CACHE_VERSION
         )
-    status = with_report(data.status, report, datetime.now(timezone.utc))
+    now = datetime.now(timezone.utc)
+    status = with_report(data.status, report, now)
+    events = []
+    if data.answers:
+        events.append(
+            read_event(
+                report,
+                step,
+                job_id=data.job_id,
+                user_id=data.user_id,
+                model=data.llm_model_name,
+                prompt_version=PROMPT_VERSION,
+                at=now,
+            )
+        )
     collections = common.collections_service()
     async with collections.build_client(common.user_token(data.user_id)) as client:
         store = SheetStore(collections.writer, client, data.upload_id)
@@ -217,6 +235,7 @@ async def _write_input(files: '_Files', data: ApplyInput, report: Report) -> Non
             await store.write(
                 job_cache=(data.job_id, own) if own is not None else None,
                 status=status,
+                events=events,
                 check=True,
             )
         except NotStored as why:
@@ -269,7 +288,20 @@ async def _store(
         # Sample column is in it, a step's catalog is of the sheet before
         'written': written_now(log, build(final)),
     }
-    status = completed(job, done, datetime.now(timezone.utc))
+    from sand.sheet_edit.events import run_event
+    from sand.sheet_edit.resolve import PROMPT_VERSION
+
+    now = datetime.now(timezone.utc)
+    status = completed(job, done, now)
+    event = run_event(
+        reports(status),
+        steps,
+        job_id=data.job_id,
+        user_id=data.user_id,
+        model=data.llm_model_name,
+        prompt_version=PROMPT_VERSION,
+        at=now,
+    )
     collections = common.collections_service()
     async with collections.build_client(common.user_token(data.user_id)) as client:
         store = SheetStore(collections.writer, client, data.upload_id)
@@ -283,6 +315,7 @@ async def _store(
             changelog=to_json(log),
             status=status,
             shared_cache=_published(shared, files, data, steps),
+            events=[event],
         )
         # the PUT only queues NOMAD's file update: read back (the reads
         # wait until it is done) before the job reports success
