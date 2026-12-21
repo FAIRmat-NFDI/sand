@@ -35,20 +35,41 @@ flowchart LR
 ### Drafts and batches
 
 A **batch** is a batch Excel in NOMAD, with the entries NOMAD read from
-it. A **draft** is kit-sand's working copy: "New draft" copies a batch's
-Excel, you edit the draft, and send it to NOMAD once, as a new batch.
-After that the draft is final; to change the batch again, start a new
-draft from it. The batch a draft started from stays as it is, and one
-batch can start any number of drafts.
+it. A **draft** is kit-sand's working copy: "New draft from a batch"
+copies a batch's Excel, you edit the draft, and send it to NOMAD once,
+as a new batch. After that the draft is final; to change the batch
+again, start a new draft from it. The batch a draft started from stays
+as it is, and one batch can start any number of drafts.
 
 When a draft is made, kit-sand checks whether NOMAD still matches the
 batch's Excel (a field edited in NOMAD's form, say). The draft shows the
-result next to "Started from batch ...", e.g. "NOMAD differed in 1
-place"; open it to see where. If the check could not run, it says "not
-checked" and why. **This check is a snapshot taken when the draft was
-made**: it is not run again, so edits made in NOMAD afterwards don't
-change it. The draft is a copy of the Excel, not of NOMAD's entries, so
-those later edits are not in the draft either.
+result under "Started from a batch", e.g. "1 discrepancy between the
+Excel and the NOMAD entries (when copied)"; "Show" lists where. If the
+check could not run, it says "not checked" and why. **This check is a
+snapshot taken when the draft was made**: it is not run again, so edits
+made in NOMAD afterwards don't change it. The draft is a copy of the
+Excel, not of NOMAD's entries, so those later edits are not in the draft
+either.
+
+### Nomad IDs
+
+Each sample's Nomad ID is made from the Excel's Date, Project_Name,
+Batch, Subbatch and Sample, e.g. `KIT_Stability_20261221_B1_0_1`.
+NOMAD's measurement parsers find a sample by it, so **two samples must
+never share a Nomad ID**.
+
+- **"New draft from it" offers today's date**, and you can change the
+  Date, Project_Name, Batch and Subbatch before the draft is made. The
+  samples get new Nomad IDs that way. A field kit-sand can't change
+  safely (for example its samples differ, or the Nomad IDs are typed in)
+  keeps the batch's value: it is greyed out, and hovering it says why.
+- **Sending checks every Nomad ID first.** If one is in NOMAD already,
+  e.g. a draft that kept the batch's own date, or two drafts made from
+  the same batch on the same day, nothing is sent: start a new draft
+  with another Date, Project_Name, Batch or Subbatch.
+- **The check sees what your NOMAD login sees**: published uploads, your
+  own, and those shared with you. Another person's unpublished upload is
+  not seen, so a clash with it can't be caught.
 
 ### The sheet
 
