@@ -93,5 +93,6 @@ export function originCheckText(check) {
   if (!check.checked) return "Not checked against NOMAD: " + check.reason;
   // a snapshot: the check is not run again
   const n = check.differences.length;
-  return (n ? "NOMAD differed in " + places(n) : "NOMAD matched") + " when copied";
+  if (!n) return "The Excel and the NOMAD entries matched (when copied)";
+  return (n === 1 ? "1 discrepancy" : n + " discrepancies") + " between the Excel and the NOMAD entries (when copied)";
 }

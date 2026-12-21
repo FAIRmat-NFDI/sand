@@ -63,8 +63,8 @@ test("the heading says what the check found, and that the Excel's values are cop
 
 test("the copy's origin line says what was shown", () => {
   assert.equal(originCheckText(null), "");
-  assert.equal(originCheckText({ checked: true, differences: [] }), "NOMAD matched when copied");
-  assert.equal(originCheckText({ checked: true, differences: [differs, differs] }), "NOMAD differed in 2 places when copied");
+  assert.equal(originCheckText({ checked: true, differences: [] }), "The Excel and the NOMAD entries matched (when copied)");
+  assert.equal(originCheckText({ checked: true, differences: [differs, differs] }), "2 discrepancies between the Excel and the NOMAD entries (when copied)");
   assert.equal(
     originCheckText({ checked: false, reason: "the lab's parser could not read this Excel", differences: [] }),
     "Not checked against NOMAD: the lab's parser could not read this Excel",
@@ -98,4 +98,11 @@ test("a difference as a table row: where, and the two sides", () => {
   assert.equal(missing.full, "");
   const long = "x".repeat(80);
   assert.equal(differenceRow({ ...differs, nomad: long }).full, "Excel: 15\nNOMAD: " + long);
+});
+
+test("one discrepancy is counted in the singular", () => {
+  assert.equal(
+    originCheckText({ checked: true, differences: [differs] }),
+    "1 discrepancy between the Excel and the NOMAD entries (when copied)",
+  );
 });
