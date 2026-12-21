@@ -43,8 +43,8 @@ function showApp(userName) {
 const SESSION_WARNINGS = {
   expiring: "Your NOMAD login is about to end: NOMAD is not renewing it. "
     + "Keep NOMAD open in this browser while you use SAND.",
-  lost: "Your NOMAD login has ended: nothing can be saved. "
-    + "Log in to NOMAD again before you stop a recording or save a note.",
+  lost: "Your NOMAD login has ended: SAND can't load or save anything until you log in to NOMAD again. "
+    + "This page picks the new login up by itself; then try again what failed.",
 };
 
 // The app stays visible: a recording may be running, a note half typed.

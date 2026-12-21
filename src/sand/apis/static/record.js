@@ -1,7 +1,7 @@
 // The Record card: recording (with live transcript), discard, uploading
 // an audio file, and keeping a recording whose upload failed.
 
-import { experimentUrl, sessionState } from "./api.js";
+import { experimentUrl, loginRefused, sessionState } from "./api.js";
 import { lockExperimentSelect, requireExperiment } from "./experiments.js";
 import { reportNewInput } from "./inputs.js";
 import { labStepLabel } from "./lab.js";
@@ -284,7 +284,10 @@ async function sendAudio(blobOrFile, experiment, transcript, label) {
 
   try {
     const res = await fetch(experimentUrl(experiment, "audio"), { method: "POST", body: form });
-    if (res.status === 401) return "login";
+    if (res.status === 401) {
+      loginRefused();
+      return "login";
+    }
     const saved = await reportNewInput(
       audioEntryEl,
       res,
