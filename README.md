@@ -32,6 +32,24 @@ flowchart LR
 - **Updates count in the order you made them.** With the speed at 3000,
   "speed 4000" then "speed 4500" shows 3000 → 4000, then 4000 → 4500.
 
+### Drafts and batches
+
+A **batch** is a batch Excel in NOMAD, with the entries NOMAD read from
+it. A **draft** is kit-sand's working copy: "New draft" copies a batch's
+Excel, you edit the draft, and send it to NOMAD once, as a new batch.
+After that the draft is final; to change the batch again, start a new
+draft from it. The batch a draft started from stays as it is, and one
+batch can start any number of drafts.
+
+When a draft is made, kit-sand checks whether NOMAD still matches the
+batch's Excel (a field edited in NOMAD's form, say). The draft shows the
+result next to "Started from batch ...", e.g. "NOMAD differed in 1
+place"; open it to see where. If the check could not run, it says "not
+checked" and why. **This check is a snapshot taken when the draft was
+made**: it is not run again, so edits made in NOMAD afterwards don't
+change it. The draft is a copy of the Excel, not of NOMAD's entries, so
+those later edits are not in the draft either.
+
 ### The sheet
 
 The sheet is the lab's perovskite solar cell batch sheet, in this
