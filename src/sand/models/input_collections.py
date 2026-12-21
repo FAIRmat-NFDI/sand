@@ -181,6 +181,22 @@ class FromBatchRequest(BaseModel):
     name: str = ''  # defaults to the batch's, marked as a copy
     # what the user was shown before copying, kept with the copy
     check: BatchCheckModel | None = None
+    # Experiment Info values the draft starts with (`sheet_edit.start`):
+    # {"Date": "20261221"}; the others stay as in the batch
+    fields: dict[str, str] = {}
+
+
+class StartFieldModel(BaseModel):
+    """An Experiment Info field a draft can start with another value."""
+
+    header: str
+    values: list[str]  # the samples' values, each once
+    editable: bool  # one value on every sample, and the Nomad IDs recomputable
+    why_kept: str = ''  # why it can't be changed
+
+
+class StartFieldsModel(BaseModel):
+    fields: list[StartFieldModel]
 
 
 class OriginModel(BaseModel):

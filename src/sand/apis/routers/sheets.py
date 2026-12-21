@@ -28,11 +28,13 @@ from sand.models.input_collections import (
     InputCollectionSummaryModel,
     OriginModel,
     RenameRequest,
+    StartFieldModel,
+    StartFieldsModel,
 )
 from sand.services.batch_check import differences, expected_files, nomad_files
 from sand.services.input_collections import EntryHandle, InputCollectionsService
 from sand.services.nomad_api import NomadAPIError, entry_mainfile, upload_name
-from sand.sheet_edit import catalog, view
+from sand.sheet_edit import catalog, start, view
 from sand.sheet_edit.workbook import ingest_problems
 from sand.sheet_store import SheetStore
 
@@ -166,6 +168,12 @@ async def create_sheet_from_batch(
             problems = await asyncio.to_thread(ingest_problems, xlsx)
             if problems:
                 raise HTTPException(status_code=422, detail={'problems': problems})
+            try:
+                xlsx, started = await asyncio.to_thread(
+                    start.with_start_fields, xlsx, body.fields
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
             file_name = PurePath(mainfile).name
             batch = PurePath(file_name).stem
             name = body.name.strip() or f'{batch} (draft)'
@@ -176,6 +184,8 @@ async def create_sheet_from_batch(
             }
             if body.check is not None:
                 origin['check'] = body.check.model_dump()
+            if started:
+                origin['started_with'] = started  # {header: [batch's, draft's]}
             result = await _new_sheet(
                 client, collections, name, file_name, xlsx, copied_from=origin
             )
@@ -203,6 +213,40 @@ async def batch_view(upload_id: str, entry_id: str, request: Request) -> dict:
     if problems:
         raise HTTPException(status_code=422, detail={'problems': problems})
     return built
+
+
+@router.get(
+    '/batches/{upload_id}/{entry_id}/start-fields', response_model=StartFieldsModel
+)
+async def batch_start_fields(
+    upload_id: str, entry_id: str, request: Request
+) -> StartFieldsModel:
+    """The batch's Date, Project_Name, Batch and Subbatch, which a new
+    draft can start with other values (`sheet_edit.start`)."""
+    collections = collections_service(request)
+    token = get_bearer_token(request)
+
+    try:
+        async with collections.build_client(token) as client:
+            _, xlsx = await _batch_sheet(client, collections, upload_id, entry_id)
+    except NomadAPIError as exc:
+        raise http_error(exc) from exc
+
+    problems = await asyncio.to_thread(ingest_problems, xlsx)
+    if problems:
+        raise HTTPException(status_code=422, detail={'problems': problems})
+    fields = await asyncio.to_thread(start.start_fields, xlsx)
+    return StartFieldsModel(
+        fields=[
+            StartFieldModel(
+                header=f.header,
+                values=f.values,
+                editable=f.editable,
+                why_kept=f.why_kept,
+            )
+            for f in fields
+        ]
+    )
 
 
 def _view_of(xlsx: bytes) -> tuple[list[str], dict | None]:

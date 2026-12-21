@@ -84,7 +84,7 @@
               <button class="link-btn" id="origin-check-toggle" type="button" aria-expanded="false" aria-controls="origin-check-table">Show</button>
             </p>
             <div class="draft-step-actions">
-              <button class="btn btn-quiet btn-small sheet-only" id="download-original-btn" type="button" title="The batch's Excel as it was copied">
+              <button class="btn btn-quiet btn-small sheet-only" id="download-original-btn" type="button" title="The Excel this draft started with: the batch's, with the values chosen when it was made">
                 <span class="material-icons">download</span>
                 Original Excel
               </button>
@@ -368,6 +368,12 @@
       <h2 class="feedback-title" id="copy-title"></h2>
       <label class="feedback-label" for="copy-name">Name of the draft</label>
       <input class="form-input copy-name" id="copy-name" maxlength="200">
+      <fieldset class="copy-fields">
+        <legend class="feedback-label">The draft's Excel starts with</legend>
+        <p class="section-hint">The samples' Nomad IDs are made from these; a new date gives them new IDs.</p>
+        <div class="copy-fields-grid" id="copy-fields-grid"></div>
+        <p class="section-hint" id="copy-fields-status" role="status"></p>
+      </fieldset>
       <p class="copy-check-heading">
         <span id="copy-check-status" role="status"></span>
         <button class="help-mark" id="copy-check-help-mark" type="button" aria-label="What is checked" aria-expanded="false" aria-controls="copy-check-help">?</button>
