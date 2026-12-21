@@ -75,15 +75,14 @@
 
         <ol class="draft-steps sheet-title" id="draft-steps">
           <li class="draft-step" id="step-origin">
-            <h3 class="draft-step-title"><span class="draft-step-num" aria-hidden="true"><span class="draft-step-n">1</span><span class="material-icons">check</span></span>Started from a batch</h3>
+            <h3 class="draft-step-title"><span class="draft-step-num" aria-hidden="true">1</span>Started from a batch</h3>
             <p class="draft-step-text" id="origin-line" hidden>
-              <a id="sheet-origin" target="_blank" rel="noopener noreferrer" title="The batch in NOMAD this draft was started from; it stays as it is"></a>
-              <span id="sheet-origin-project"></span>
+              <a id="sheet-origin" target="_blank" rel="noopener noreferrer" title="The batch in NOMAD this draft was started from (NOMAD project / Excel); it stays as it is"></a>
             </p>
-            <details class="sheet-origin-check" id="sheet-origin-check" hidden>
-              <summary id="sheet-origin-check-text"></summary>
-              <ul id="sheet-origin-check-list"></ul>
-            </details>
+            <p class="draft-step-text" id="sheet-origin-check" hidden>
+              <span id="sheet-origin-check-text"></span>
+              <button class="link-btn" id="origin-check-toggle" type="button" aria-expanded="false" aria-controls="origin-check-table">Show</button>
+            </p>
             <div class="draft-step-actions">
               <button class="btn btn-quiet btn-small sheet-only" id="download-original-btn" type="button" title="The batch's Excel as it was copied">
                 <span class="material-icons">download</span>
@@ -92,7 +91,7 @@
             </div>
           </li>
           <li class="draft-step draft-step-edit">
-            <h3 class="draft-step-title"><span class="draft-step-num" aria-hidden="true"><span class="draft-step-n">2</span><span class="material-icons">check</span></span>Edit</h3>
+            <h3 class="draft-step-title"><span class="draft-step-num" aria-hidden="true">2</span>Edit</h3>
             <p class="draft-step-text sheet-meta" id="sheet-meta" hidden></p>
             <p class="draft-step-text sheet-stack" id="sheet-stack" hidden></p>
             <div class="draft-step-actions">
@@ -107,7 +106,7 @@
             </div>
           </li>
           <li class="draft-step draft-step-send">
-            <h3 class="draft-step-title"><span class="draft-step-num" aria-hidden="true"><span class="draft-step-n">3</span><span class="material-icons">check</span></span>Send to NOMAD</h3>
+            <h3 class="draft-step-title"><span class="draft-step-num" aria-hidden="true">3</span>Send to NOMAD</h3>
             <p class="draft-step-text sheet-only" id="send-note"></p>
             <div class="draft-step-actions">
               <button class="btn btn-primary sheet-only" id="send-btn" type="button">
@@ -121,6 +120,13 @@
             </div>
           </li>
         </ol>
+        <div class="origin-check-table" id="origin-check-table" hidden>
+          <table>
+            <caption class="visually-hidden">Where NOMAD differed from the batch's Excel when the draft was copied</caption>
+            <thead><tr><th scope="col">Where</th><th scope="col">Excel</th><th scope="col">NOMAD</th></tr></thead>
+            <tbody id="origin-check-rows"></tbody>
+          </table>
+        </div>
 
         <div class="sheet-start" id="sheet-start" hidden>
           <div class="sheet-start-intro">

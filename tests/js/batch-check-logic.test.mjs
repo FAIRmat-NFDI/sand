@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  checkHeading, checkToKeep, differenceLine, failedCheck, originCheckText, valueText,
+  checkHeading, checkToKeep, differenceLine, differenceRow, failedCheck, originCheckText, valueText,
 } from "../../src/sand/apis/static/batch-check-logic.js";
 
 const differs = {
@@ -85,4 +85,17 @@ test("a check NOMAD failed says why, or at least its status", () => {
   });
   // an HTML error page over HTTP/2 has no status text
   assert.equal(failedCheck("", 502).reason, "NOMAD answered 502");
+});
+
+test("a difference as a table row: where, and the two sides", () => {
+  assert.deepEqual(differenceRow(differs), {
+    entry: "Step 1, cleaning", field: "cleaning 1, time [minute]",
+    excel: "15", nomad: "100", full: "Excel: 15\nNOMAD: 100",
+  });
+  const missing = differenceRow({ kind: "entry_missing", entry: "Sample 3", field: "" });
+  assert.equal(missing.excel, "makes the entry");
+  assert.equal(missing.nomad, "no such entry");
+  assert.equal(missing.full, "");
+  const long = "x".repeat(80);
+  assert.equal(differenceRow({ ...differs, nomad: long }).full, "Excel: 15\nNOMAD: " + long);
 });

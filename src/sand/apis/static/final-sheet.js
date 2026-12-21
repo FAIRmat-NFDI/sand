@@ -102,7 +102,7 @@ export function showFinalSheetButtons() {
     || "A new batch in NOMAD, read from this draft's Excel. After that the draft can't be changed";
   sendLabel.textContent = onItsWay ? "Sending..." : "Send as a new batch";
   // step 3 says why not yet; the sent note above the cards says the rest
-  sendNote.textContent = why || "Once, as a new batch. The draft is final after that.";
+  sendNote.textContent = why || "Puts your edited Excel into a new upload in NOMAD. After that, this draft can't be changed.";
   sendNote.hidden = isSent;
 }
 

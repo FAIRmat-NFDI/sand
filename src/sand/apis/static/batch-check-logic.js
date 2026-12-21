@@ -28,6 +28,43 @@ export function differenceLine(d) {
   }
 }
 
+// A difference as a table row: where (the entry, then the field), and
+// what the Excel and NOMAD hold. `full`: the values uncut, for a tooltip.
+export function differenceRow(d) {
+  const row = { entry: d.entry, field: d.field || "", excel: "", nomad: "", full: "" };
+  switch (d.kind) {
+    case "differs":
+      row.excel = valueText(d.excel);
+      row.nomad = valueText(d.nomad);
+      row.full = "Excel: " + fullText(d.excel) + "\nNOMAD: " + fullText(d.nomad);
+      break;
+    case "only_in_nomad":
+      row.excel = "not set";
+      row.nomad = valueText(d.nomad);
+      row.full = "NOMAD: " + fullText(d.nomad);
+      break;
+    case "entry_only_in_nomad":
+      row.excel = "no such entry";
+      row.nomad = "has the entry";
+      break;
+    case "entry_missing":
+      row.excel = "makes the entry";
+      row.nomad = "no such entry";
+      break;
+    case "entry_unreadable":
+      row.nomad = "its file can't be read";
+      break;
+    default:
+      row.nomad = "differs";
+  }
+  return row;
+}
+
+function fullText(value) {
+  if (value === null || value === undefined) return "not set";
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
 function places(n) {
   return n === 1 ? "1 place" : n + " places";
 }

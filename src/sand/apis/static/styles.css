@@ -260,7 +260,7 @@ a.btn {
 /* the draft's three steps: started from a batch, edit, send */
 .draft-steps {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); /* edit holds the most */
   margin-top: 16px;
   list-style: none;
   border: 1px solid #e3e6ec;
@@ -300,10 +300,6 @@ a.btn {
   font-size: 0.8rem;
 }
 
-.draft-step-num .material-icons {
-  font-size: 15px;
-}
-
 /* the step at hand: edit until sent, then all three are done */
 .sheet-header:not(.is-sent) .draft-step-edit {
   background: #fafbff;
@@ -318,17 +314,6 @@ a.btn {
 .sheet-header.is-sent .draft-step-num {
   background: #e6f4ea;
   color: #1e6b34;
-}
-
-.draft-step-num .material-icons,
-.draft-step.is-done .draft-step-n,
-.sheet-header.is-sent .draft-step-n {
-  display: none;
-}
-
-.draft-step.is-done .draft-step-num .material-icons,
-.sheet-header.is-sent .draft-step-num .material-icons {
-  display: inline;
 }
 
 .draft-step-text {
@@ -634,24 +619,67 @@ a.sheet-menu-item {
   opacity: 0.55;
 }
 
-.sheet-origin-check {
-  color: #5f6673;
-  font-size: 0.875rem;
-}
-
-.sheet-origin-check summary {
+.link-btn {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: #2A4CDF;
   cursor: pointer;
 }
 
-.sheet-origin-check.no-list summary {
-  cursor: default;
-  list-style: none;
-  pointer-events: none;
+.link-btn:hover {
+  text-decoration: underline;
 }
 
-.sheet-origin-check ul {
-  padding-left: 20px;
-  overflow-wrap: anywhere;
+/* the check's differences, under the steps; a value is never broken */
+.origin-check-table {
+  margin-top: 12px;
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid #e3e6ec;
+  border-radius: 6px;
+}
+
+.origin-check-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.origin-check-table th {
+  position: sticky;
+  top: 0;
+  padding: 6px 12px;
+  background: #f5f6f8;
+  color: #5f6673;
+  font-weight: 600;
+  text-align: left;
+}
+
+.origin-check-table td {
+  padding: 6px 12px;
+  border-top: 1px solid #eceef2;
+  vertical-align: top;
+}
+
+.diff-entry,
+.diff-field {
+  display: block;
+  overflow-wrap: normal;
+}
+
+.diff-field {
+  color: #5f6673;
+}
+
+.diff-value {
+  width: 24%;
+  max-width: 24ch;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
 }
 
 /* "New draft from it": the name, then what the check of NOMAD found */

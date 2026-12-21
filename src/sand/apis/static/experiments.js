@@ -9,7 +9,7 @@
 // more, only right after its send it stays shown, read-only.
 
 import { errorDetail, experimentUrl } from "./api.js";
-import { differenceLine, originCheckText } from "./batch-check-logic.js";
+import { differenceRow, originCheckText } from "./batch-check-logic.js";
 import { initBatches, loadBatches, stopBatches } from "./batches.js";
 import { askCopy } from "./copy-dialog.js";
 import { batchMatches, madeText, metaLines, projectOf, renameChoice, withRenamed } from "./sheet-header-logic.js";
@@ -27,10 +27,11 @@ const sheetLink = document.getElementById("sheet-link");
 const stepOrigin = document.getElementById("step-origin");
 const originLine = document.getElementById("origin-line");
 const sheetOrigin = document.getElementById("sheet-origin");
-const sheetOriginProject = document.getElementById("sheet-origin-project");
 const sheetOriginCheck = document.getElementById("sheet-origin-check");
 const sheetOriginCheckText = document.getElementById("sheet-origin-check-text");
-const sheetOriginCheckList = document.getElementById("sheet-origin-check-list");
+const checkToggle = document.getElementById("origin-check-toggle");
+const checkTable = document.getElementById("origin-check-table");
+const checkRows = document.getElementById("origin-check-rows");
 const sheetMeta = document.getElementById("sheet-meta");
 const sheetStack = document.getElementById("sheet-stack");
 const sheetsBtn = document.getElementById("sheets-btn");
@@ -145,24 +146,18 @@ async function loadOrigin(experiment) {
     const res = await fetch(experimentUrl(experiment, "origin"));
     const origin = res.ok ? await res.json() : null;
     if (originFor !== experiment.entry_id || !origin) return;
-    sheetOrigin.textContent = origin.name;
-    sheetOrigin.href = origin.upload_url;
     const project = projectOf(origin);
-    sheetOriginProject.textContent = project ? " · NOMAD project " + project : "";
+    sheetOrigin.textContent = project ? project + " / " + origin.name : origin.name;
+    sheetOrigin.href = origin.upload_url;
     originLine.hidden = false;
     stepOrigin.classList.add("is-done");
     // what the check showed when the copy was made
     const text = originCheckText(origin.check);
-    const lines = (origin.check?.differences || []).map(differenceLine);
+    const rows = (origin.check?.differences || []).map(differenceRow);
     sheetOriginCheckText.textContent = text;
-    sheetOriginCheckList.replaceChildren(...lines.map((line) => {
-      const li = document.createElement("li");
-      li.textContent = line;
-      return li;
-    }));
-    // nothing to open without a list
-    sheetOriginCheck.classList.toggle("no-list", !lines.length);
-    sheetOriginCheck.open = false;
+    checkRows.replaceChildren(...rows.map(differenceTr));
+    checkToggle.hidden = !rows.length; // nothing to show without a list
+    showCheckTable(false);
     sheetOriginCheck.hidden = !text;
   } catch {
     // only a hint: the sheet works without it
@@ -173,6 +168,46 @@ function hideOrigin() {
   stepOrigin.classList.remove("is-done");
   originLine.hidden = true;
   sheetOriginCheck.hidden = true;
+  showCheckTable(false);
+}
+
+// the differences under the three steps, the whole header wide: long
+// paths and values don't fit step 1
+function showCheckTable(on) {
+  checkTable.hidden = !on;
+  checkToggle.setAttribute("aria-expanded", String(on));
+  checkToggle.textContent = on ? "Hide" : "Show";
+}
+
+// Where (the entry, its field under it), then the two sides. A path
+// breaks only after a "." or "/", a value not at all (cut, the whole of
+// it in the tooltip).
+function differenceTr(row) {
+  const tr = document.createElement("tr");
+  const where = document.createElement("td");
+  const entry = document.createElement("span");
+  entry.className = "diff-entry";
+  entry.append(...withBreaks(row.entry));
+  where.append(entry);
+  if (row.field) {
+    const field = document.createElement("span");
+    field.className = "diff-field";
+    field.append(...withBreaks(row.field));
+    where.append(field);
+  }
+  tr.append(where);
+  for (const value of [row.excel, row.nomad]) {
+    const td = document.createElement("td");
+    td.className = "diff-value";
+    td.textContent = value;
+    if (row.full) td.title = row.full;
+    tr.append(td);
+  }
+  return tr;
+}
+
+function withBreaks(text) {
+  return text.split(/(?<=[./])/).flatMap((part, i) => (i ? [document.createElement("wbr"), part] : [part]));
 }
 
 // the shown draft's batch and the Excel it was read from (`batchToSend`)
@@ -504,6 +539,7 @@ export function initExperiments() {
     else closeMenu();
   });
   sheetsSearch.addEventListener("input", fillMenu);
+  checkToggle.addEventListener("click", () => showCheckTable(checkTable.hidden));
   moreBtn.addEventListener("click", () => {
     if (moreMenu.hidden) openMore();
     else closeMore();
