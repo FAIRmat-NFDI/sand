@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  batchAbout, batchMatches, batchText, fieldKey, formatDay, madeText, metaLines, originText, renameChoice, withRenamed,
+  batchAbout, batchMatches, batchText, fieldKey, formatDay, madeText, metaLines, projectOf, renameChoice, withRenamed,
 } from "../../src/sand/apis/static/sheet-header-logic.js";
 
 function field(name, value, unit = null) {
@@ -145,13 +145,10 @@ test("a batch names its NOMAD project, unless it only repeats the batch", () => 
   );
 });
 
-test("the header says the batch and project a draft started from", () => {
-  assert.equal(
-    originText({ name: "KIT_B2_0", project: "Stability series" }),
-    "Started from batch KIT_B2_0 (NOMAD project Stability series)",
-  );
-  assert.equal(originText({ name: "tiny_sheet", project: "tiny_sheet.xlsx" }), "Started from batch tiny_sheet");
-  assert.equal(originText({ name: "tiny_sheet" }), "Started from batch tiny_sheet");
+test("the project a draft started from, unless it only repeats the batch's name", () => {
+  assert.equal(projectOf({ name: "KIT_B2_0", project: "Stability series" }), "Stability series");
+  assert.equal(projectOf({ name: "tiny_sheet", project: "tiny_sheet.xlsx" }), "");
+  assert.equal(projectOf({ name: "tiny_sheet" }), "");
 });
 
 test("a batch is found by every word searched for, in any order and case", () => {

@@ -63,11 +63,11 @@ test("the heading says what the check found, and that the Excel's values are cop
 
 test("the copy's origin line says what was shown", () => {
   assert.equal(originCheckText(null), "");
-  assert.equal(originCheckText({ checked: true, differences: [] }), "NOMAD matched");
-  assert.equal(originCheckText({ checked: true, differences: [differs, differs] }), "NOMAD differed in 2 places");
+  assert.equal(originCheckText({ checked: true, differences: [] }), "NOMAD matched when copied");
+  assert.equal(originCheckText({ checked: true, differences: [differs, differs] }), "NOMAD differed in 2 places when copied");
   assert.equal(
     originCheckText({ checked: false, reason: "the lab's parser could not read this Excel", differences: [] }),
-    "not checked against NOMAD: the lab's parser could not read this Excel",
+    "Not checked against NOMAD: the lab's parser could not read this Excel",
   );
 });
 

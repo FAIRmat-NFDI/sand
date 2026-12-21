@@ -175,35 +175,12 @@ a.btn {
   flex-wrap: wrap;
 }
 
-.sheet-kicker {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: #555;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-}
-
 .sheet-name {
   font-size: 1.5rem;
   font-weight: 600;
   line-height: 1.25;
   color: #1f2430;
   overflow-wrap: anywhere;
-}
-
-.sheet-name-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.sheet-rename-btn {
-  flex: 0 0 auto;
-}
-
-.sheet-rename-btn .material-icons {
-  font-size: 18px;
 }
 
 /* the name edited in place: the heading's type on a line */
@@ -224,34 +201,173 @@ a.btn {
   border-bottom-color: #bbb;
 }
 
-.sheet-title a {
-  font-size: 0.875rem;
+/* "Drafts / <name> ▾": the name opens the drafts menu */
+.sheet-crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sheet-crumb-root,
+.sheet-crumb-sep {
+  color: #5f6673;
+  font-size: 0.95rem;
+}
+
+.sheet-crumb-sep {
+  color: #b8bdc6;
+}
+
+.sheet-name-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: -6px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sheet-name-btn:hover:not(:disabled),
+.sheet-name-btn[aria-expanded="true"] {
+  background: #eef1fb;
+}
+
+.sheet-name-btn:focus-visible {
+  outline: 2px solid #2A4CDF;
+  outline-offset: 1px;
+}
+
+/* a recording runs: the draft can't be switched */
+.sheet-name-btn:disabled {
+  cursor: default;
+}
+
+.sheet-name-btn:disabled .material-icons {
+  visibility: hidden;
+}
+
+.sheet-more {
+  position: relative;
+}
+
+/* the draft's three steps: started from a batch, edit, send */
+.draft-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 16px;
+  list-style: none;
+  border: 1px solid #e3e6ec;
+  border-radius: 6px;
+}
+
+.draft-step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 16px;
+}
+
+.draft-step + .draft-step {
+  border-left: 1px solid #e3e6ec;
+}
+
+.draft-step-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1rem;
+  font-weight: 600;
+  color: #1f2430;
+}
+
+.draft-step-num {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #eef1fb;
+  color: #2A4CDF;
+  font-size: 0.8rem;
+}
+
+.draft-step-num .material-icons {
+  font-size: 15px;
+}
+
+/* the step at hand: edit until sent, then all three are done */
+.sheet-header:not(.is-sent) .draft-step-edit {
+  background: #fafbff;
+}
+
+.sheet-header:not(.is-sent) .draft-step-edit .draft-step-num {
+  background: #2A4CDF;
+  color: #fff;
+}
+
+.draft-step.is-done .draft-step-num,
+.sheet-header.is-sent .draft-step-num {
+  background: #e6f4ea;
+  color: #1e6b34;
+}
+
+.draft-step-num .material-icons,
+.sheet-header.is-sent .draft-step-n {
+  display: none;
+}
+
+.draft-step.is-done .draft-step-num .material-icons,
+.sheet-header.is-sent .draft-step-num .material-icons {
+  display: inline;
+}
+
+.draft-step-text {
+  font-size: 0.9rem;
+  color: #5f6673;
+  overflow-wrap: anywhere;
+}
+
+.draft-step-text a {
   color: #2A4CDF;
   text-decoration: none;
 }
 
-.sheet-title a:hover {
+.draft-step-text a:hover {
   text-decoration: underline;
 }
 
-.sheet-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.sheet-meta {
-  margin-top: 10px;
-  font-size: 1rem;
+/* what tells the draft apart: "Stability series · 1 Dec 2025 · 5 samples" */
+.draft-step-text.sheet-meta {
   color: #3a3f48;
 }
 
-/* the layer stack: "ITO / NiOx / PbI2 / C60 / Cu" */
-.sheet-stack {
-  margin-top: 4px;
-  font-size: 0.9rem;
-  color: #555;
+.draft-step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+@media (max-width: 760px) {
+  .draft-steps {
+    grid-template-columns: 1fr;
+  }
+
+  .draft-step + .draft-step {
+    border-left: none;
+    border-top: 1px solid #e3e6ec;
+  }
 }
 
 /* no sheet open: the drop zone stands where the header will be; a
@@ -307,6 +423,73 @@ a.btn {
 .sheet-menu-item[aria-current] {
   color: #2A4CDF;
   font-weight: 600;
+}
+
+.sheet-menu-right {
+  left: auto;
+  right: 0;
+  min-width: 240px;
+}
+
+.sheet-menu-list {
+  list-style: none;
+}
+
+.sheet-menu-search {
+  display: block;
+  width: calc(100% - 20px);
+  margin: 6px 10px;
+  padding: 6px 10px;
+  border: 1px solid #d5d9e0;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 0.9rem;
+}
+
+.sheet-menu-search:focus {
+  outline: none;
+  border-color: #2A4CDF;
+}
+
+.sheet-menu-none {
+  padding: 8px 14px;
+  font-size: 0.9rem;
+  color: #888;
+}
+
+.sheet-menu-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: #eceef2;
+}
+
+/* menu entries with an icon: "New draft from a batch...", "Rename" */
+a.sheet-menu-item,
+.sheet-menu-item .material-icons {
+  align-items: center;
+}
+
+.sheet-menu-item .material-icons {
+  font-size: 18px;
+  color: #5f6673;
+}
+
+a.sheet-menu-item {
+  justify-content: flex-start;
+  text-decoration: none;
+}
+
+#more-menu .sheet-menu-item {
+  justify-content: flex-start;
+  align-items: center;
+}
+
+.sheet-menu-new,
+.sheet-menu-new .material-icons {
+  color: #2A4CDF;
+  font-weight: 600;
+  justify-content: flex-start;
+  align-items: center;
 }
 
 .sheet-menu-name {
@@ -435,11 +618,6 @@ a.btn {
   background: none;
 }
 
-.sheet-origin {
-  margin-left: 12px;
-  overflow-wrap: anywhere;
-}
-
 /* a sent sheet: its batch is in NOMAD, the work here is done */
 .sent-note {
   margin: 0 0 16px;
@@ -455,7 +633,6 @@ a.btn {
 }
 
 .sheet-origin-check {
-  margin-left: 12px;
   color: #5f6673;
   font-size: 0.875rem;
 }

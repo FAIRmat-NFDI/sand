@@ -53,7 +53,8 @@ export function failedCheck(reason, status) {
 
 export function originCheckText(check) {
   if (!check) return "";
-  if (!check.checked) return "not checked against NOMAD: " + check.reason;
+  if (!check.checked) return "Not checked against NOMAD: " + check.reason;
+  // a snapshot: the check is not run again
   const n = check.differences.length;
-  return n ? "NOMAD differed in " + places(n) : "NOMAD matched";
+  return (n ? "NOMAD differed in " + places(n) : "NOMAD matched") + " when copied";
 }

@@ -34,58 +34,93 @@
     <div id="app-content">
       <header class="card sheet-header" id="sheet-header">
         <div class="sheet-header-top">
-          <div class="sheet-title">
-            <p class="sheet-kicker">Draft</p>
-            <div class="sheet-name-row">
-              <h2 class="sheet-name" id="sheet-name"></h2>
-              <button class="btn btn-icon sheet-rename-btn" id="rename-btn" type="button" title="Rename the draft" aria-label="Rename the draft">
-                <span class="material-icons">edit</span>
-              </button>
-              <input class="sheet-name sheet-name-edit" id="sheet-name-edit" aria-label="New name of the draft" maxlength="200" hidden>
+          <div class="sheet-crumb sheet-title">
+            <span class="sheet-crumb-root">Drafts</span>
+            <span class="sheet-crumb-sep" aria-hidden="true">/</span>
+            <div class="sheet-switch" id="sheet-switch">
+              <h2 class="sheet-name">
+                <button class="sheet-name-btn" id="sheets-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="sheets-menu" title="Switch draft, or start a new one">
+                  <span id="sheet-name"></span>
+                  <span class="material-icons" aria-hidden="true">expand_more</span>
+                </button>
+              </h2>
+              <div class="sheet-menu" id="sheets-menu" hidden>
+                <input class="sheet-menu-search" id="sheets-search" type="search" placeholder="Search drafts" aria-label="Search your drafts" autocomplete="off">
+                <ul class="sheet-menu-list" id="sheets-list" aria-label="Your drafts"></ul>
+                <div class="sheet-menu-sep"></div>
+                <button class="sheet-menu-item sheet-menu-new" id="new-draft-btn" type="button" aria-controls="sheet-start">
+                  <span class="material-icons" aria-hidden="true">add</span>
+                  New draft from a batch...
+                </button>
+              </div>
             </div>
-            <a id="sheet-link" target="_blank" rel="noopener noreferrer" hidden>View in NOMAD</a>
-            <a class="sheet-origin" id="sheet-origin" target="_blank" rel="noopener noreferrer" title="The batch in NOMAD this draft was started from; it stays as it is" hidden></a>
+            <input class="sheet-name sheet-name-edit" id="sheet-name-edit" aria-label="New name of the draft" maxlength="200" hidden>
+          </div>
+          <div class="sheet-more sheet-title">
+            <button class="btn btn-icon" id="more-btn" type="button" title="More" aria-label="More" aria-haspopup="true" aria-expanded="false" aria-controls="more-menu">
+              <span class="material-icons">more_horiz</span>
+            </button>
+            <div class="sheet-menu sheet-menu-right" id="more-menu" hidden>
+              <button class="sheet-menu-item" id="rename-btn" type="button">
+                <span class="material-icons" aria-hidden="true">edit</span>
+                Rename
+              </button>
+              <a class="sheet-menu-item" id="sheet-link" target="_blank" rel="noopener noreferrer" hidden>
+                <span class="material-icons" aria-hidden="true">open_in_new</span>
+                View this draft in NOMAD
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <ol class="draft-steps sheet-title" id="draft-steps">
+          <li class="draft-step is-done">
+            <h3 class="draft-step-title"><span class="draft-step-num" aria-hidden="true"><span class="material-icons">check</span></span>Started from a batch</h3>
+            <p class="draft-step-text" id="origin-line" hidden>
+              <a id="sheet-origin" target="_blank" rel="noopener noreferrer" title="The batch in NOMAD this draft was started from; it stays as it is"></a>
+              <span id="sheet-origin-project"></span>
+            </p>
             <details class="sheet-origin-check" id="sheet-origin-check" hidden>
               <summary id="sheet-origin-check-text"></summary>
               <ul id="sheet-origin-check-list"></ul>
             </details>
-          </div>
-          <div class="sheet-actions">
-            <div class="sheet-switch">
-              <button class="btn btn-outlined" id="sheets-btn" type="button" aria-expanded="false" aria-controls="sheets-menu" hidden>
-                <span class="material-icons">expand_more</span>
-                Open draft
+            <div class="draft-step-actions">
+              <button class="btn btn-quiet btn-small sheet-only" id="download-original-btn" type="button" title="The batch's Excel as it was copied">
+                <span class="material-icons">download</span>
+                Original Excel
               </button>
-              <ul class="sheet-menu" id="sheets-menu" aria-label="Your drafts" hidden></ul>
             </div>
-            <button class="btn btn-outlined" id="new-draft-btn" type="button" aria-expanded="false" aria-controls="sheet-start" title="A new draft from one of your batches in NOMAD" hidden>
-              <span class="material-icons">add</span>
-              New draft
-            </button>
-            <button class="btn btn-outlined" id="lab-btn" type="button" title="One step and the recording, for work at the glove box" hidden>
-              <span class="material-icons">science</span>
-              Lab view
-            </button>
-            <button class="btn btn-primary sheet-only" id="send-btn" type="button">
-              <span class="material-icons">cloud_upload</span>
-              <span id="send-label">Send as a new batch</span>
-            </button>
-            <a class="btn btn-outlined sheet-only" id="sent-link" target="_blank" rel="noopener noreferrer" title="The batch this draft was sent as, in NOMAD" hidden>
-              <span class="material-icons">check</span>
-              <span id="sent-link-label">Sent: open the batch in NOMAD</span>
-            </a>
-            <button class="btn btn-outlined sheet-only" id="download-final-btn" type="button">
-              <span class="material-icons">download</span>
-              Download edited
-            </button>
-            <button class="btn btn-quiet sheet-only" id="download-original-btn" type="button" title="The batch's Excel as it was copied">
-              <span class="material-icons">download</span>
-              Download original
-            </button>
-          </div>
-        </div>
-        <p class="sheet-meta" id="sheet-meta" hidden></p>
-        <p class="sheet-stack" id="sheet-stack" hidden></p>
+          </li>
+          <li class="draft-step draft-step-edit">
+            <h3 class="draft-step-title"><span class="draft-step-num" aria-hidden="true"><span class="draft-step-n">2</span><span class="material-icons">check</span></span>Edit</h3>
+            <p class="draft-step-text sheet-meta" id="sheet-meta" hidden></p>
+            <p class="draft-step-text sheet-stack" id="sheet-stack" hidden></p>
+            <div class="draft-step-actions">
+              <button class="btn btn-outlined btn-small" id="lab-btn" type="button" title="One step and the recording, for work at the glove box" hidden>
+                <span class="material-icons">science</span>
+                Lab view
+              </button>
+              <button class="btn btn-quiet btn-small sheet-only" id="download-final-btn" type="button">
+                <span class="material-icons">download</span>
+                Edited Excel
+              </button>
+            </div>
+          </li>
+          <li class="draft-step draft-step-send">
+            <h3 class="draft-step-title"><span class="draft-step-num" aria-hidden="true"><span class="draft-step-n">3</span><span class="material-icons">check</span></span>Send to NOMAD</h3>
+            <p class="draft-step-text" id="send-note"></p>
+            <div class="draft-step-actions">
+              <button class="btn btn-primary sheet-only" id="send-btn" type="button">
+                <span class="material-icons">cloud_upload</span>
+                <span id="send-label">Send as a new batch</span>
+              </button>
+              <a class="btn btn-outlined btn-small sheet-only" id="sent-link" target="_blank" rel="noopener noreferrer" title="The batch this draft was sent as, in NOMAD" hidden>
+                <span class="material-icons">check</span>
+                <span id="sent-link-label">Sent: open the batch in NOMAD</span>
+              </a>
+            </div>
+          </li>
+        </ol>
 
         <div class="sheet-start" id="sheet-start" hidden>
           <div class="sheet-start-intro">

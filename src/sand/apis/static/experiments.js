@@ -1,7 +1,8 @@
-// The sheet header: the open draft's name, what tells it from the other
-// drafts and its layer stack (from the sheet view), "Open draft" (a menu
-// of the drafts made) and "New draft" (the batches a draft starts from).
-// With no draft open, the start panel lists both in place of the header.
+// The sheet header: "Drafts / <name>", the name a menu of the drafts
+// made and "New draft from a batch"; ⋯ holds rename and the link to
+// NOMAD. Under it the draft's three steps: the batch it started from, the
+// edit (what tells it from other drafts, its layer stack), the send.
+// With no draft open, the start panel lists drafts and batches instead.
 // Other parts react to the selection through the handler set with
 // onExperimentSelected. In code a draft is still an experiment
 // (an InputCollection entry in NOMAD). A sent draft is done: it opens no
@@ -11,16 +12,21 @@ import { errorDetail, experimentUrl } from "./api.js";
 import { differenceLine, originCheckText } from "./batch-check-logic.js";
 import { initBatches, loadBatches, stopBatches } from "./batches.js";
 import { askCopy } from "./copy-dialog.js";
-import { madeText, metaLines, originText, renameChoice, withRenamed } from "./sheet-header-logic.js";
+import { batchMatches, madeText, metaLines, projectOf, renameChoice, withRenamed } from "./sheet-header-logic.js";
 import { layerStack } from "./overview-logic.js";
 import { clearError, showError } from "./ui.js";
 
 const header = document.getElementById("sheet-header");
 const sheetNameEl = document.getElementById("sheet-name");
+const switchEl = document.getElementById("sheet-switch");
 const renameBtn = document.getElementById("rename-btn");
+const moreBtn = document.getElementById("more-btn");
+const moreMenu = document.getElementById("more-menu");
 const renameInput = document.getElementById("sheet-name-edit");
 const sheetLink = document.getElementById("sheet-link");
+const originLine = document.getElementById("origin-line");
 const sheetOrigin = document.getElementById("sheet-origin");
+const sheetOriginProject = document.getElementById("sheet-origin-project");
 const sheetOriginCheck = document.getElementById("sheet-origin-check");
 const sheetOriginCheckText = document.getElementById("sheet-origin-check-text");
 const sheetOriginCheckList = document.getElementById("sheet-origin-check-list");
@@ -29,6 +35,8 @@ const sheetStack = document.getElementById("sheet-stack");
 const sheetsBtn = document.getElementById("sheets-btn");
 const newDraftBtn = document.getElementById("new-draft-btn");
 const sheetsMenu = document.getElementById("sheets-menu");
+const sheetsSearch = document.getElementById("sheets-search");
+const sheetsList = document.getElementById("sheets-list");
 const startPanel = document.getElementById("sheet-start");
 const closeStartBtn = document.getElementById("close-start-btn");
 const draftsSection = document.getElementById("start-drafts");
@@ -72,6 +80,7 @@ export function lockExperimentSelect(on) {
   newDraftBtn.disabled = on;
   if (on) {
     closeMenu();
+    closeMore();
     if (selectedId) showStart(false);
   }
 }
@@ -103,7 +112,7 @@ export function showSheet(experiment, view) {
   if (!experiment) {
     sheetNameEl.textContent = "";
     sheetLink.hidden = true;
-    sheetOrigin.hidden = true;
+    hideOrigin();
     originFor = null;
     renderParts(sheetMeta, []);
     renderParts(sheetStack, []);
@@ -135,13 +144,15 @@ async function loadOrigin(experiment) {
     const res = await fetch(experimentUrl(experiment, "origin"));
     const origin = res.ok ? await res.json() : null;
     if (originFor !== experiment.entry_id || !origin) return;
-    sheetOrigin.textContent = originText(origin);
+    sheetOrigin.textContent = origin.name;
     sheetOrigin.href = origin.upload_url;
-    sheetOrigin.hidden = false;
+    const project = projectOf(origin);
+    sheetOriginProject.textContent = project ? " · NOMAD project " + project : "";
+    originLine.hidden = false;
     // what the check showed when the copy was made
     const text = originCheckText(origin.check);
     const lines = (origin.check?.differences || []).map(differenceLine);
-    sheetOriginCheckText.textContent = "(" + text + ")";
+    sheetOriginCheckText.textContent = text;
     sheetOriginCheckList.replaceChildren(...lines.map((line) => {
       const li = document.createElement("li");
       li.textContent = line;
@@ -157,7 +168,7 @@ async function loadOrigin(experiment) {
 }
 
 function hideOrigin() {
-  sheetOrigin.hidden = true;
+  originLine.hidden = true;
   sheetOriginCheck.hidden = true;
 }
 
@@ -175,10 +186,10 @@ export function nextBatch(experiment) {
 function startRename() {
   const experiment = selectedExperiment();
   if (!experiment || renaming) return;
+  closeMore();
   renameInput.value = experiment.name || "";
   fitRename();
-  sheetNameEl.hidden = true;
-  renameBtn.hidden = true;
+  switchEl.hidden = true;
   renameInput.hidden = false;
   renameInput.focus();
   renameInput.select();
@@ -191,8 +202,7 @@ function fitRename() {
 
 function endRename() {
   renameInput.hidden = true;
-  sheetNameEl.hidden = false;
-  renameBtn.hidden = false;
+  switchEl.hidden = false;
 }
 
 // `leaving`: the field lost focus, so a blank cancels instead of holding
@@ -203,7 +213,7 @@ async function saveRename(leaving = false) {
   const choice = renameChoice(experiment.name, renameInput.value);
   if (choice.action === "keep" || (choice.action === "refuse" && leaving)) {
     endRename();
-    if (!leaving) renameBtn.focus();
+    if (!leaving) sheetsBtn.focus();
     return;
   }
   if (choice.action === "refuse") {
@@ -235,7 +245,7 @@ async function saveRename(leaving = false) {
     renaming = false;
     renameInput.disabled = false;
     endRename();
-    if (!leaving) renameBtn.focus();
+    if (!leaving) sheetsBtn.focus();
   }
 }
 
@@ -249,10 +259,9 @@ function select(entryId) {
     localStorage.setItem(SELECTED_EXPERIMENT_KEY, selectedId);
   } catch { /* ignore */ }
   closeMenu();
-  showStart(!selectedId);
+  closeMore();
   // no draft open: the start panel lists the drafts and the batches
-  sheetsBtn.hidden = !selectedId || experiments.filter((e) => !e.sent).length < 2;
-  newDraftBtn.hidden = !selectedId;
+  showStart(!selectedId);
   selectionHandler(selectedExperiment());
 }
 
@@ -289,7 +298,7 @@ export async function loadExperiments() {
   select(remembered || "");
 }
 
-// --- the Open draft menu -----------------------------------------------------
+// --- the drafts menu, under the name ----------------------------------------
 
 function menuItem(experiment) {
   const li = document.createElement("li");
@@ -315,16 +324,42 @@ function menuItem(experiment) {
 }
 
 function openMenu() {
-  sheetsMenu.replaceChildren(...experiments.map(menuItem));
+  closeMore();
+  sheetsSearch.value = "";
+  fillMenu();
   sheetsMenu.hidden = false;
   sheetsBtn.setAttribute("aria-expanded", "true");
-  (sheetsMenu.querySelector("[aria-current]:not(:disabled)")
-    || sheetsMenu.querySelector("button:not(:disabled)"))?.focus();
+  sheetsSearch.focus();
+}
+
+// the drafts with every word searched for
+function fillMenu() {
+  const query = sheetsSearch.value;
+  const shown = experiments.filter((e) => batchMatches(e.name || e.upload_id, query));
+  sheetsList.replaceChildren(...shown.map(menuItem));
+  if (!shown.length) {
+    const li = document.createElement("li");
+    li.className = "sheet-menu-none";
+    li.textContent = experiments.length ? "No draft matches." : "No drafts yet.";
+    sheetsList.append(li);
+  }
 }
 
 function closeMenu() {
   sheetsMenu.hidden = true;
   sheetsBtn.setAttribute("aria-expanded", "false");
+}
+
+function openMore() {
+  closeMenu();
+  moreMenu.hidden = false;
+  moreBtn.setAttribute("aria-expanded", "true");
+  moreMenu.querySelector(".sheet-menu-item:not([hidden])")?.focus();
+}
+
+function closeMore() {
+  moreMenu.hidden = true;
+  moreBtn.setAttribute("aria-expanded", "false");
 }
 
 function sentText(sent) {
@@ -339,7 +374,6 @@ function sentText(sent) {
 function showStart(on) {
   startPanel.hidden = !on;
   closeStartBtn.hidden = !selectedId;
-  newDraftBtn.setAttribute("aria-expanded", String(on && Boolean(selectedId)));
   sheetProblems.replaceChildren();
   sheetProblems.hidden = true;
   if (!on) {
@@ -387,7 +421,7 @@ function draftItem(experiment) {
       return;
     }
     select(experiment.entry_id);
-    newDraftBtn.focus(); // shown with any draft open; "Open draft" may not be
+    sheetsBtn.focus();
   });
   li.append(open);
   return li;
@@ -430,7 +464,7 @@ async function newFromBatch(batch, button) {
     const created = await res.json();
     setExperiments([created, ...experiments]);
     select(created.entry_id);
-    newDraftBtn.focus(); // the panel, and the button clicked, are gone
+    sheetsBtn.focus(); // the panel, and the button clicked, are gone
   } catch (err) {
     showError("Network error: " + err.message);
   } finally {
@@ -461,19 +495,30 @@ export function initExperiments() {
     if (sheetsMenu.hidden) openMenu();
     else closeMenu();
   });
+  sheetsSearch.addEventListener("input", fillMenu);
+  moreBtn.addEventListener("click", () => {
+    if (moreMenu.hidden) openMore();
+    else closeMore();
+  });
   document.addEventListener("click", (event) => {
     if (!sheetsMenu.hidden && !event.target.closest(".sheet-switch")) closeMenu();
+    if (!moreMenu.hidden && !event.target.closest(".sheet-more")) closeMore();
   });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     if (!sheetsMenu.hidden) {
+      // in the search, Escape first clears the words
+      if (event.target === sheetsSearch && sheetsSearch.value) return;
       closeMenu();
       sheetsBtn.focus();
+    } else if (!moreMenu.hidden) {
+      closeMore();
+      moreBtn.focus();
     } else if (selectedId && !startPanel.hidden && !event.target.closest("dialog")) {
       // like Cancel; in a search with words, Escape first clears them
       if (event.target.type === "search" && event.target.value) return;
       showStart(false);
-      newDraftBtn.focus();
+      sheetsBtn.focus();
     }
   });
   renameBtn.addEventListener("click", startRename);
@@ -485,7 +530,7 @@ export function initExperiments() {
     } else if (event.key === "Escape") {
       event.preventDefault();
       endRename();
-      renameBtn.focus();
+      sheetsBtn.focus();
     }
   });
   // hiding the field blurs it too: only a field still shown saves
@@ -493,17 +538,13 @@ export function initExperiments() {
     if (!renameInput.hidden && !renameInput.disabled) saveRename(true);
   });
   newDraftBtn.addEventListener("click", () => {
-    if (!startPanel.hidden) {
-      showStart(false);
-      return;
-    }
     closeMenu();
-    showStart(true);
+    if (startPanel.hidden) showStart(true);
     document.getElementById("batch-search").focus();
   });
   closeStartBtn.addEventListener("click", () => {
     showStart(false);
-    newDraftBtn.focus();
+    sheetsBtn.focus();
   });
   initBatches();
 }
