@@ -171,6 +171,7 @@ async def confirm_edits(
                 'confirm_all',
                 by,
                 now,
+                job_id=status.get('job_id'),
                 confirmed=[
                     {'key': key, 'input': by_key[key].get('entry_id')} for key in new
                 ],
@@ -296,6 +297,7 @@ async def decide_round(
                 'round',
                 by,
                 now,
+                job_id=status.get('job_id'),
                 rejected=[
                     {
                         'key': u.key,
@@ -360,8 +362,10 @@ async def reset_decisions(
             confirmed = await stored_confirmations(store, strict=True)
             rejected = await stored_rejections(store, strict=True)
             locked = await stored_checkpoint(store, strict=True)
+            await store.delete_confirmations_and_checkpoint()
+            # after the deletes: a failed one leaves no false event. The
+            # rejections are written even when there were none: they carry it
             if confirmed or rejected or locked:
-                # written even when empty: it carries the event
                 event = decision_event(
                     'reset',
                     user_name(await who_am_i(client)),
@@ -370,6 +374,5 @@ async def reset_decisions(
                     rejected=sorted(rejected),
                 )
                 await store.write(rejections={}, events=[event])
-            await store.delete_confirmations_and_checkpoint()
     except NomadAPIError as exc:
         raise http_error(exc) from exc

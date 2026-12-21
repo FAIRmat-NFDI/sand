@@ -17,6 +17,7 @@ Event = tuple[str, dict]  # path, content
 
 
 def is_event_file(path: str) -> bool:
+    """For whatever reads the log (tests, the report script)."""
     return path.startswith(_PREFIX) and path.endswith('.json')
 
 
@@ -28,11 +29,45 @@ def _event(name: str, kind: str, at: datetime, fields: dict) -> Event:
 
 
 def decision_event(kind: str, by: str, at: datetime, **fields) -> Event:
-    """A user's decision: 'round', 'confirm_all' or 'reset'."""
+    """A user's decision: 'round', 'confirm_all' or 'reset'. Decisions
+    a changed update makes lost (it is read again) are not logged: the
+    next read shows them."""
     stamp = at.strftime('%Y%m%dT%H%M%S%f')
     return _event(
         f'{kind}-{stamp}-{uuid.uuid4().hex[:8]}', kind, at, {'by': by, **fields}
     )
+
+
+def _job(job_id: str) -> str:
+    # Temporal's ids hold characters a file name should not
+    return uuid.uuid5(uuid.NAMESPACE_URL, job_id).hex[:16]
+
+
+def _detailed(report: dict, step: Step) -> dict:
+    """The report with what the status leaves out: each edit's notes and
+    doubts, what was not settled, refused or dropped."""
+    interpretation = step.interpretation
+    found = coverage(step.text, interpretation.proposal, interpretation.catalog)
+    return {
+        **report,
+        'ready': [
+            {
+                **edit,
+                'notes': list(interpretation.ready[edit['key']].notes),
+                'doubts': list(interpretation.ready[edit['key']].doubts),
+            }
+            for edit in report.get('ready', [])
+        ],
+        'unresolved_items': [
+            item.model_dump(mode='json') for item in interpretation.proposal.unresolved
+        ],
+        'refused_edits': [
+            {'said': r.edit.said, 'reasons': list(r.reasons)}
+            for r in interpretation.results
+            if isinstance(r, Refused)
+        ],
+        'dropped': list(found.not_applied),
+    }
 
 
 def read_event(  # noqa: PLR0913
@@ -45,23 +80,10 @@ def read_event(  # noqa: PLR0913
     prompt_version: str,
     at: datetime,
 ) -> Event:
-    """One input as a job read it: what the page showed, with what the
-    status leaves out (each edit's notes and doubts, what was not
-    settled, refused or dropped). Named by job and input: a retried
-    activity writes the same file again."""
-    interpretation = step.interpretation
-    ready = [
-        {
-            **edit,
-            'notes': list(interpretation.ready[edit['key']].notes),
-            'doubts': list(interpretation.ready[edit['key']].doubts),
-        }
-        for edit in report['ready']
-    ]
-    found = coverage(step.text, interpretation.proposal, interpretation.catalog)
-    job = uuid.uuid5(uuid.NAMESPACE_URL, job_id).hex[:16]
+    """One input the model was asked about, as the job read it. Named by
+    job and input: a retried activity writes the same file again."""
     return _event(
-        f'read-{job}-{report["input"]}',
+        f'read-{_job(job_id)}-{report["input"]}',
         'read',
         at,
         {
@@ -69,17 +91,37 @@ def read_event(  # noqa: PLR0913
             'user_id': user_id,
             'model': model,
             'prompt_version': prompt_version,
-            **report,
-            'ready': ready,
-            'unresolved_items': [
-                item.model_dump(mode='json')
-                for item in interpretation.proposal.unresolved
+            **_detailed(report, step),
+        },
+    )
+
+
+def run_event(  # noqa: PLR0913
+    reports: list[dict],
+    steps: list[Step],
+    *,
+    job_id: str,
+    user_id: str,
+    model: str,
+    prompt_version: str,
+    at: datetime,
+) -> Event:
+    """A completed job: every input as the page shows it, cached ones too
+    (a cached answer can be grounded again on a changed sheet, with new
+    keys). `at`: when its edits were ready; decisions name the job."""
+    return _event(
+        f'run-{_job(job_id)}',
+        'run',
+        at,
+        {
+            'job_id': job_id,
+            'user_id': user_id,
+            'model': model,
+            'prompt_version': prompt_version,
+            'inputs': [
+                _detailed(report, steps[report['input'] - 1])
+                for report in reports
+                if report['input'] <= len(steps)
             ],
-            'refused_edits': [
-                {'said': r.edit.said, 'reasons': list(r.reasons)}
-                for r in interpretation.results
-                if isinstance(r, Refused)
-            ],
-            'dropped': list(found.not_applied),
         },
     )

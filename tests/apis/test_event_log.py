@@ -33,6 +33,8 @@ async def test_a_round_logs_what_was_unticked_and_ticked_again(services):  # noq
     assert response.status_code == HTTPStatus.OK, response.text
     (event,) = events(services)
     assert event['kind'] == 'round'
+    # joined to the run that showed the edits
+    assert event['job_id'] == 'job-0'
     assert event['by']
     assert event['rejected'] == [
         {'key': 'a2', 'input': 'n1', 'reason': 'value', 'meant': '3000'}

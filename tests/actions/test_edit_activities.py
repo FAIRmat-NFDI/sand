@@ -807,6 +807,13 @@ async def test_the_end_of_a_job_is_one_request(upload):
     assert stored['inputs'] == [{'input': 1}]
     for name in (FINAL_FILE, CHANGELOG_FILE, CACHE_FILE):
         assert name in upload.writer.files
+    # with the run as an event, cached inputs too
+    (run,) = [
+        json.loads(content)
+        for name, content in upload.writer.files.items()
+        if is_event_file(name) and json.loads(content)['kind'] == 'run'
+    ]
+    assert (run['job_id'], [i['input'] for i in run['inputs']]) == ('job-1', [1])
 
 
 async def test_the_stored_status_and_its_reports_have_the_defined_fields(upload):

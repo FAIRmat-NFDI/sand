@@ -288,7 +288,20 @@ async def _store(
         # Sample column is in it, a step's catalog is of the sheet before
         'written': written_now(log, build(final)),
     }
-    status = completed(job, done, datetime.now(timezone.utc))
+    from sand.sheet_edit.events import run_event
+    from sand.sheet_edit.resolve import PROMPT_VERSION
+
+    now = datetime.now(timezone.utc)
+    status = completed(job, done, now)
+    event = run_event(
+        reports(status),
+        steps,
+        job_id=data.job_id,
+        user_id=data.user_id,
+        model=data.llm_model_name,
+        prompt_version=PROMPT_VERSION,
+        at=now,
+    )
     collections = common.collections_service()
     async with collections.build_client(common.user_token(data.user_id)) as client:
         store = SheetStore(collections.writer, client, data.upload_id)
@@ -302,6 +315,7 @@ async def _store(
             changelog=to_json(log),
             status=status,
             shared_cache=_published(shared, files, data, steps),
+            events=[event],
         )
         # the PUT only queues NOMAD's file update: read back (the reads
         # wait until it is done) before the job reports success
