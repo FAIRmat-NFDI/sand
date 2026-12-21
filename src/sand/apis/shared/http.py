@@ -31,7 +31,9 @@ def sending_service(request: Request) -> SendingService:
 
 def http_error(exc: NomadAPIError) -> HTTPException:
     if isinstance(exc, NomadAuthError):
-        return HTTPException(status_code=401, detail=nomad_detail(exc))
+        # 401: the login is gone; 403: it is not allowed (no write access, a
+        # published upload), which the page must not take for a logout
+        return HTTPException(status_code=exc.status_code, detail=nomad_detail(exc))
     if exc.status_code in CLIENT_ERROR_STATUSES:
         return HTTPException(status_code=exc.status_code, detail=nomad_detail(exc))
     return HTTPException(status_code=502, detail=str(exc))
