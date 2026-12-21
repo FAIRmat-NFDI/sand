@@ -197,6 +197,16 @@ code, restart `poe start` and `poe cpuworker`.
 > (`/gui/v2/`). The classic GUI removes the new GUI's login. This may be
 > a bug.
 
+## What kit-sand records
+
+To find out how well kit-sand works in the lab, every draft keeps a log
+in its NOMAD upload (`sheet_edit/event-*.json`): each update as the model
+read it (with the changes it proposed and their warnings), and each
+decision (reject with its reason, tick again, Confirm all, Reset all),
+with who and when. Entries are only added, never changed. They hold your
+words, so they stay in the draft's upload: sending a batch to NOMAD sends
+the Excel only.
+
 ## Voice mode
 
 Optional. Click **Turn voice mode on** and, when asked, say **"hey

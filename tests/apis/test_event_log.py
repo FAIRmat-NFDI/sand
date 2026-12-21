@@ -13,10 +13,10 @@ from sand.sheet_edit.events import is_event_file
 pytestmark = pytest.mark.asyncio
 
 
-def events(services) -> list[dict]:
+def events(fake) -> list[dict]:
     return [
         json.loads(content)
-        for name, content in services.writer.files.items()
+        for name, content in fake.writer.files.items()
         if is_event_file(name)
     ]
 
@@ -71,4 +71,4 @@ async def test_two_events_never_share_a_file(services):  # noqa: F811
     await round_(services, reject=[{'key': 'a2'}])
     await round_(services, restore=['a2'])
 
-    assert len(events(services)) == 2
+    assert [e['kind'] for e in events(services)] == ['round', 'round']

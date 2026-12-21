@@ -30,7 +30,9 @@ def _event(name: str, kind: str, at: datetime, fields: dict) -> Event:
 def decision_event(kind: str, by: str, at: datetime, **fields) -> Event:
     """A user's decision: 'round', 'confirm_all' or 'reset'."""
     stamp = at.strftime('%Y%m%dT%H%M%S%f')
-    return _event(f'{kind}-{stamp}-{uuid.uuid4().hex[:8]}', kind, at, {'by': by, **fields})
+    return _event(
+        f'{kind}-{stamp}-{uuid.uuid4().hex[:8]}', kind, at, {'by': by, **fields}
+    )
 
 
 def read_event(  # noqa: PLR0913
