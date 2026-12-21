@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { gotText, labNotes, labPages, notesOfStep, pageIndex, rowLayout } from "../../src/sand/apis/static/lab-logic.js";
+import { gotText, labNotes, labPages, notesOfStep, pageIndex, recordingStepText, rowLayout } from "../../src/sand/apis/static/lab-logic.js";
 
 const ALL = [3, 4, 5];
 
@@ -155,4 +155,12 @@ test("the notes that got their text since the load before", () => {
   assert.deepEqual(got.map((i) => i.entry_id), ["b"]);
   // another step's note: nothing new in the shown step
   assert.deepEqual(notesOfStep(got, "2: Spin Coating"), []);
+});
+
+test("while recording: the label, or that there is none", () => {
+  assert.equal(
+    recordingStepText("2: Spin Coating"),
+    "Label: 2: Spin Coating. Naming another step in your words updates that step.",
+  );
+  assert.equal(recordingStepText(""), "No step label: started in the full view. Say the step in your words.");
 });
