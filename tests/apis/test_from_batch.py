@@ -406,6 +406,7 @@ async def test_the_fields_a_draft_can_start_with(services, ided):
         'header': 'Date',
         'values': ['20250101'],
         'editable': True,
+        'why_kept': '',
     }
     assert [f['header'] for f in response.json()['fields']] == [
         'Date',
@@ -437,4 +438,28 @@ async def test_a_field_the_nomad_ids_cannot_take_makes_no_copy(services, ided):
 
     assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
     assert 'YYYYMMDD' in response.json()['detail']
+    assert services.created == []
+
+
+async def test_an_excel_whose_nomad_ids_sand_cannot_recalculate_keeps_them(
+    services, synthetic_xlsx
+):
+    services.writer.elsewhere[BATCH_UPLOAD] = {BATCH_FILE: synthetic_xlsx}
+
+    fields = (await start_fields(services)).json()['fields']
+    response = await copy(services, fields={'Date': '20261221'})
+
+    assert {f['editable'] for f in fields} == {False}
+    assert 'recalculate' in fields[0]['why_kept']
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert services.created == []
+
+
+async def test_text_in_a_number_column_makes_no_copy(services, ided):
+    services.writer.elsewhere[BATCH_UPLOAD] = {BATCH_FILE: ided}
+
+    response = await copy(services, fields={'Subbatch': 'a'})
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert 'not a number' in response.json()['detail']
     assert services.created == []

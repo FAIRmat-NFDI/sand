@@ -13,9 +13,9 @@ export function sheetDay(picked) {
 }
 
 // What the field shows first: the batch's value, today for the date. A
-// field whose samples differ shows them, and is kept.
+// field that can't be changed shows the batch's values, as they are.
 export function startValue(field, today) {
-  if (!field.editable) return "varies: " + field.values.join(", ");
+  if (!field.editable) return field.values.map((v) => v || "empty").join(", ");
   return field.header === "Date" ? pickerDay(today) : field.values[0];
 }
 

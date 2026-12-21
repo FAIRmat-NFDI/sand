@@ -191,7 +191,8 @@ class StartFieldModel(BaseModel):
 
     header: str
     values: list[str]  # the samples' values, each once
-    editable: bool  # one value on every sample
+    editable: bool  # one value on every sample, and the Nomad IDs recomputable
+    why_kept: str = ''  # why it can't be changed
 
 
 class StartFieldsModel(BaseModel):

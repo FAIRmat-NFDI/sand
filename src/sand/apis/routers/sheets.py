@@ -238,7 +238,12 @@ async def batch_start_fields(
     fields = await asyncio.to_thread(start.start_fields, xlsx)
     return StartFieldsModel(
         fields=[
-            StartFieldModel(header=f.header, values=f.values, editable=f.editable)
+            StartFieldModel(
+                header=f.header,
+                values=f.values,
+                editable=f.editable,
+                why_kept=f.why_kept,
+            )
             for f in fields
         ]
     )

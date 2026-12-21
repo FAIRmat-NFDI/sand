@@ -18,7 +18,7 @@ from sand.sheet_edit.workbook import (
     sample_label,
     sheet_structure,
 )
-from sand.sheet_edit.write import Write, WriteRefused, write_cells
+from sand.sheet_edit.write import VerifyFailed, Write, WriteRefused, write_cells
 
 DATE_HEADER = 'Date'
 START_HEADERS = (DATE_HEADER, 'Project_Name', 'Batch', SUBBATCH_HEADER)
@@ -30,31 +30,57 @@ _DATE_RE = re.compile(r'\d{8}')
 class StartField:
     header: str
     values: list[str]  # the samples' values, each once, in sheet order
-    # one value, typed in (not a formula, not an Excel date)
-    editable: bool
+    why_kept: str  # why it can't be changed; '' when it can
+
+    @property
+    def editable(self) -> bool:
+        return not self.why_kept
 
 
 def start_fields(xlsx: bytes) -> list[StartField]:
     """The fields the sheet has, in START_HEADERS' order."""
     ws = first_sheet(xlsx)
     structure = sheet_structure(ws)
-    fields = []
+    fields, probe = [], []
     for header in START_HEADERS:
         column = info_column(structure.columns, header)
         if column is None:
             continue
         cells = [ws.cell(s.row, column).value for s in structure.samples]
         values = list(dict.fromkeys(sample_label(v) or '' for v in cells))
-        typed = all(
-            isinstance(v, int | float | str)
-            and not isinstance(v, bool)
-            and not str(v).startswith('=')
-            for v in cells
-        )
-        fields.append(
-            StartField(header, values, typed and len(values) == 1 and values[0] != '')
-        )
+        why = _why_kept(cells, values)
+        fields.append(StartField(header, values, why))
+        if not why:
+            probe += [Write(s.row, column, _other(cells[0])) for s in structure.samples]
+    # Excel's stored Nomad IDs prove sand's calculator before it writes:
+    # without them no field can change
+    try:
+        write_cells(xlsx, probe, verified=False)
+    except WriteRefused:
+        why = "sand can't recalculate this Excel's Nomad IDs"
+        fields = [
+            f if f.why_kept else StartField(f.header, f.values, why) for f in fields
+        ]
     return fields
+
+
+def _why_kept(cells: list, values: list[str]) -> str:
+    if any(v is None or str(v).strip() == '' for v in cells):
+        return 'some samples have no value'
+    if any(isinstance(v, str) and v.startswith('=') for v in cells):
+        return 'a formula makes it'
+    if not all(
+        isinstance(v, int | float | str) and not isinstance(v, bool) for v in cells
+    ):
+        return 'it is an Excel date or a TRUE/FALSE'
+    if len(values) > 1:
+        return 'the samples differ'
+    return ''
+
+
+def _other(value):
+    """A value of the same type, for the probe write."""
+    return value + 1 if isinstance(value, int | float) else str(value) + 'x'
 
 
 def with_start_fields(xlsx: bytes, new: dict[str, str]) -> tuple[bytes, dict]:
@@ -78,17 +104,18 @@ def with_start_fields(xlsx: bytes, new: dict[str, str]) -> tuple[bytes, dict]:
             raise ValueError(
                 f'{header} is a day as YYYYMMDD, e.g. 20261221; not {value!r}'
             )
-        if value == field.values[0]:
-            continue
         column = info_column(structure.columns, header)
         writes += [Write(s.row, column, value) for s in structure.samples]
-        changed[header] = [field.values[0], value]
-    if not writes:
-        return xlsx, {}
+        changed[column] = [header, field.values[0], value]
     try:
-        return write_cells(xlsx, writes).xlsx, changed
-    except WriteRefused as exc:
+        result = write_cells(xlsx, writes)
+    except (WriteRefused, VerifyFailed) as exc:
         raise ValueError(str(exc)) from exc
+    # "1.0" for 1 writes nothing: only what the Excel now holds counts
+    written = {c.column for c in result.changes}
+    return result.xlsx, {
+        h: [old, new] for col, (h, old, new) in changed.items() if col in written
+    }
 
 
 def _is_date(value: str) -> bool:

@@ -1,5 +1,7 @@
 """The fields a new draft starts with: Date, Project_Name, Batch, Subbatch."""
 
+import datetime
+
 import pytest
 from synthetic_sheet import SAMPLE_LABELS, edited, letter, with_formula_results
 
@@ -24,10 +26,10 @@ def sheet(synthetic_xlsx) -> bytes:
 
 def test_the_four_fields_with_their_values(sheet):
     assert start_fields(sheet) == [
-        StartField('Date', ['20250101'], True),
-        StartField('Project_Name', ['Synth'], True),
-        StartField('Batch', ['B1'], True),
-        StartField('Subbatch', ['0'], True),
+        StartField('Date', ['20250101'], ''),
+        StartField('Project_Name', ['Synth'], ''),
+        StartField('Batch', ['B1'], ''),
+        StartField('Subbatch', ['0'], ''),
     ]
 
 
@@ -37,7 +39,7 @@ def test_a_field_that_varies_is_kept(sheet):
 
     (subbatch,) = [f for f in start_fields(two) if f.header == 'Subbatch']
 
-    assert subbatch == StartField('Subbatch', ['0', '1'], False)
+    assert subbatch == StartField('Subbatch', ['0', '1'], 'the samples differ')
     with pytest.raises(ValueError, match='can not be changed'):
         with_start_fields(two, {'Subbatch': '2'})
 
@@ -52,7 +54,7 @@ def test_every_sample_gets_the_new_values_and_new_nomad_ids(sheet):
     ids = [s.nomad_id for s in catalog.build(xlsx).samples]
     assert ids == [f'KIT_Synth_20261221_B9_0_{label}' for label in SAMPLE_LABELS]
     # the date stays a number, as the batch's Excel has it
-    assert start_fields(xlsx)[0] == StartField('Date', ['20261221'], True)
+    assert start_fields(xlsx)[0] == StartField('Date', ['20261221'], '')
 
 
 def test_nothing_changed_is_the_same_excel(sheet):
@@ -72,3 +74,31 @@ def test_nothing_changed_is_the_same_excel(sheet):
 def test_a_value_the_nomad_ids_cannot_take_is_refused(sheet, new, why):
     with pytest.raises(ValueError, match=why):
         with_start_fields(sheet, new)
+
+
+def test_without_excel_s_stored_nomad_ids_nothing_can_change(synthetic_xlsx):
+    # never saved by Excel: sand can't prove its recalculation
+    assert {f.why_kept for f in start_fields(synthetic_xlsx)} == {
+        "sand can't recalculate this Excel's Nomad IDs"
+    }
+
+
+@pytest.mark.parametrize(
+    ('value', 'why'),
+    [
+        (None, 'some samples have no value'),
+        ('=1+1', 'a formula makes it'),
+        (datetime.datetime(2025, 1, 1), 'an Excel date'),
+    ],
+)
+def test_a_field_kept_says_why(sheet, value, why):
+    column = letter(INFO, 'Date')
+    changed = edited(sheet, lambda ws: ws.__setitem__(f'{column}4', value))
+
+    (date,) = [f for f in start_fields(changed) if f.header == 'Date']
+
+    assert why in date.why_kept
+
+
+def test_the_same_number_written_otherwise_is_no_change(sheet):
+    assert with_start_fields(sheet, {'Subbatch': '0.0'}) == (sheet, {})

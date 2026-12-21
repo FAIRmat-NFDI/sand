@@ -79,7 +79,7 @@ async function loadFields(batch, check, signal) {
     input.value = startValue(field, today);
     input.required = field.editable;
     input.disabled = !field.editable;
-    if (!field.editable) input.title = "Kept as in the batch's Excel: its samples differ here";
+    if (!field.editable) input.title = "Kept as in the batch's Excel: " + field.why_kept;
     label.append(field.header.replace("_", " "), input);
     return label;
   }));
