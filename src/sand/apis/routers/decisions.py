@@ -362,13 +362,19 @@ async def reset_decisions(
             confirmed = await stored_confirmations(store, strict=True)
             rejected = await stored_rejections(store, strict=True)
             locked = await stored_checkpoint(store, strict=True)
+            # who, before anything is deleted: a failure there changes nothing
+            by = (
+                user_name(await who_am_i(client))
+                if confirmed or rejected or locked
+                else ''
+            )
             await store.delete_confirmations_and_checkpoint()
             # after the deletes: a failed one leaves no false event. The
             # rejections are written even when there were none: they carry it
-            if confirmed or rejected or locked:
+            if by:
                 event = decision_event(
                     'reset',
-                    user_name(await who_am_i(client)),
+                    by,
                     datetime.now(timezone.utc),
                     confirmed=sorted(confirmed),
                     rejected=sorted(rejected),

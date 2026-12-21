@@ -74,3 +74,23 @@ async def test_two_events_never_share_a_file(services):  # noqa: F811
     await round_(services, restore=['a2'])
 
     assert [e['kind'] for e in events(services)] == ['round', 'round']
+
+
+async def test_a_reset_that_cannot_tell_who_changes_nothing(services, monkeypatch):  # noqa: F811
+    from nomad_fakes import nomad_down
+
+    from sand.apis.routers import decisions
+    from sand.sheet_edit.session import CONFIRMATIONS_FILE
+
+    put_confirmed(services, a1='n1')
+    confirmations = services.writer.files[CONFIRMATIONS_FILE]
+
+    async def down(client):
+        raise nomad_down('users/me')
+
+    monkeypatch.setattr(decisions, 'who_am_i', down)
+
+    assert (await reset(services)).status_code != HTTPStatus.NO_CONTENT
+    # the decisions stay, so a retry logs the reset
+    assert services.writer.files[CONFIRMATIONS_FILE] == confirmations
+    assert events(services) == []
