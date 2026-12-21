@@ -665,7 +665,6 @@ a.sheet-menu-item {
 
 .diff-entry,
 .diff-field {
-  display: block;
   overflow-wrap: normal;
 }
 
