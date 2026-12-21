@@ -2716,10 +2716,6 @@ body.lab-mode .section-record:not(.is-recording) #live-final:empty::before {
   color: #3c4452;
 }
 
-.recording-step[hidden] {
-  display: none;
-}
-
 body.lab-mode .recording-step {
   font-size: clamp(13px, 1.05vw, 16px);
   color: #14181f;

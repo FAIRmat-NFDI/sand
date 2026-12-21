@@ -110,6 +110,6 @@ export function pageIndex(pages, position) {
 // start; the words still decide which step is edited.
 export function recordingStepText(stepLabel) {
   return stepLabel
-    ? "Label: " + stepLabel + ". Naming another step in your words updates that step."
-    : "No step label: started in the full view. Say the step in your words.";
+    ? 'Step label: "' + stepLabel + '". Naming another step in your words updates that step.'
+    : "No step label: say the step in your words.";
 }

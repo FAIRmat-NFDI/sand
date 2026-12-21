@@ -160,7 +160,7 @@ test("the notes that got their text since the load before", () => {
 test("while recording: the label, or that there is none", () => {
   assert.equal(
     recordingStepText("2: Spin Coating"),
-    "Label: 2: Spin Coating. Naming another step in your words updates that step.",
+    'Step label: "2: Spin Coating". Naming another step in your words updates that step.',
   );
-  assert.equal(recordingStepText(""), "No step label: started in the full view. Say the step in your words.");
+  assert.equal(recordingStepText(""), "No step label: say the step in your words.");
 });

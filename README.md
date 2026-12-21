@@ -215,8 +215,9 @@ shows the label.
   to look something up, or back to the full view: the label stays the
   step you started on. So start on the step you will talk about, or say
   the step you mean.
-- **A recording started in the full view has no step label.** Say the
-  step in your words.
+- **A recording started in the full view has no step label**, unless you
+  type the step's name (e.g. "2: Spin Coating") in its Label field. Say
+  the step in your words.
 - Every proposed change shows its step before you confirm it.
 
 ## Voice mode
