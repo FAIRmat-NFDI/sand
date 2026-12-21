@@ -379,9 +379,9 @@
         <button class="help-mark" id="copy-check-help-mark" type="button" aria-label="What is checked" aria-expanded="false" aria-controls="copy-check-help">?</button>
       </p>
       <div class="help-text" id="copy-check-help">
-        <p><b>Checked:</b> the entries NOMAD's parser makes from this Excel (the batch, its samples, substrates and process steps). Every field the Excel fills is compared with NOMAD; fields set only in NOMAD are listed too.</p>
-        <p><b>Ignored:</b> other files in the upload, such as measurements, and what NOMAD adds by itself (ids, times, names it makes up).</p>
-        <p><b>The draft always uses the Excel's values.</b> A difference means someone edited the entry in NOMAD, or NOMAD did not take a later change of the Excel.</p>
+        <p><b>What's compared:</b> each value the Excel fills, against the batch's entries in NOMAD.</p>
+        <p><b>Not compared:</b> other files in the upload, like measurements, and what NOMAD adds by itself.</p>
+        <p><b>The created draft still uses the Excel's values.</b> A discrepancy means the entry was edited in NOMAD, or the Excel was changed after NOMAD read it.</p>
       </div>
       <ul class="copy-check-list" id="copy-check-list" hidden></ul>
       <div class="controls">
