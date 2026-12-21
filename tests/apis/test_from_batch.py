@@ -6,10 +6,11 @@ from http import HTTPStatus
 import httpx
 import pytest
 from nomad_fakes import UPLOAD, FakeServices, api
-from synthetic_sheet import edited
+from synthetic_sheet import SAMPLE_LABELS, edited, letter, with_formula_results
 
 from sand.apis.routers import sheets
 from sand.services.nomad_api import NomadAPIError
+from sand.sheet_edit import catalog
 from sand.sheet_edit.session import COPIED_FROM_FILE, ORIGINAL_FILE
 
 pytestmark = pytest.mark.asyncio
@@ -372,3 +373,68 @@ async def test_a_batch_excel_sand_cannot_read_has_no_view(services):
 
     assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
     assert response.json()['detail']['problems']
+
+
+# a draft starts with its own Date, Project_Name, Batch, Subbatch
+
+
+@pytest.fixture
+def ided(synthetic_xlsx) -> bytes:
+    """Every sample's Nomad ID as Excel stored it."""
+    column = letter('Experiment Info', 'Nomad ID')
+    return with_formula_results(
+        synthetic_xlsx,
+        {
+            f'{column}{3 + i}': f'KIT_Synth_20250101_B1_0_{label}'
+            for i, label in enumerate(SAMPLE_LABELS)
+        },
+    )
+
+
+async def start_fields(services):
+    async with api(services) as client:
+        return await client.get(f'/api/batches/{BATCH_UPLOAD}/batch-entry/start-fields')
+
+
+async def test_the_fields_a_draft_can_start_with(services, ided):
+    services.writer.elsewhere[BATCH_UPLOAD] = {BATCH_FILE: ided}
+
+    response = await start_fields(services)
+
+    assert response.status_code == HTTPStatus.OK, response.text
+    assert response.json()['fields'][0] == {
+        'header': 'Date',
+        'values': ['20250101'],
+        'editable': True,
+    }
+    assert [f['header'] for f in response.json()['fields']] == [
+        'Date',
+        'Project_Name',
+        'Batch',
+        'Subbatch',
+    ]
+
+
+async def test_a_copy_starts_with_the_fields_given(services, ided):
+    services.writer.elsewhere[BATCH_UPLOAD] = {BATCH_FILE: ided}
+
+    response = await copy(services, fields={'Date': '20261221', 'Batch': 'B1'})
+
+    assert response.status_code == HTTPStatus.CREATED, response.text
+    copied = catalog.build(services.writer.files[ORIGINAL_FILE])
+    assert copied.samples[0].nomad_id == 'KIT_Synth_20261221_B1_0_1'
+    # what changed is kept with where it came from
+    assert json.loads(services.writer.files[COPIED_FROM_FILE])['started_with'] == {
+        'Date': ['20250101', '20261221']
+    }
+    assert services.writer.elsewhere[BATCH_UPLOAD] == {BATCH_FILE: ided}
+
+
+async def test_a_field_the_nomad_ids_cannot_take_makes_no_copy(services, ided):
+    services.writer.elsewhere[BATCH_UPLOAD] = {BATCH_FILE: ided}
+
+    response = await copy(services, fields={'Date': '21.12.2026'})
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert 'YYYYMMDD' in response.json()['detail']
+    assert services.created == []

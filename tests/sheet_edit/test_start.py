@@ -1,0 +1,74 @@
+"""The fields a new draft starts with: Date, Project_Name, Batch, Subbatch."""
+
+import pytest
+from synthetic_sheet import SAMPLE_LABELS, edited, letter, with_formula_results
+
+from sand.sheet_edit import catalog
+from sand.sheet_edit.start import StartField, start_fields, with_start_fields
+
+INFO = 'Experiment Info'
+NOMAD_ID = letter(INFO, 'Nomad ID')
+
+
+@pytest.fixture
+def sheet(synthetic_xlsx) -> bytes:
+    """Every sample's Nomad ID as Excel stored it."""
+    return with_formula_results(
+        synthetic_xlsx,
+        {
+            f'{NOMAD_ID}{3 + i}': f'KIT_Synth_20250101_B1_0_{label}'
+            for i, label in enumerate(SAMPLE_LABELS)
+        },
+    )
+
+
+def test_the_four_fields_with_their_values(sheet):
+    assert start_fields(sheet) == [
+        StartField('Date', ['20250101'], True),
+        StartField('Project_Name', ['Synth'], True),
+        StartField('Batch', ['B1'], True),
+        StartField('Subbatch', ['0'], True),
+    ]
+
+
+def test_a_field_that_varies_is_kept(sheet):
+    column = letter(INFO, 'Subbatch')
+    two = edited(sheet, lambda ws: ws.__setitem__(f'{column}4', 1))
+
+    (subbatch,) = [f for f in start_fields(two) if f.header == 'Subbatch']
+
+    assert subbatch == StartField('Subbatch', ['0', '1'], False)
+    with pytest.raises(ValueError, match='can not be changed'):
+        with_start_fields(two, {'Subbatch': '2'})
+
+
+def test_every_sample_gets_the_new_values_and_new_nomad_ids(sheet):
+    xlsx, changed = with_start_fields(
+        sheet, {'Date': '20261221', 'Batch': 'B9', 'Project_Name': 'Synth'}
+    )
+
+    # an unchanged value is not listed
+    assert changed == {'Date': ['20250101', '20261221'], 'Batch': ['B1', 'B9']}
+    ids = [s.nomad_id for s in catalog.build(xlsx).samples]
+    assert ids == [f'KIT_Synth_20261221_B9_0_{label}' for label in SAMPLE_LABELS]
+    # the date stays a number, as the batch's Excel has it
+    assert start_fields(xlsx)[0] == StartField('Date', ['20261221'], True)
+
+
+def test_nothing_changed_is_the_same_excel(sheet):
+    assert with_start_fields(sheet, {'Batch': ' B1 '}) == (sheet, {})
+
+
+@pytest.mark.parametrize(
+    ('new', 'why'),
+    [
+        ({'Batch': '  '}, 'can not be empty'),
+        ({'Date': '2026-12-21'}, 'YYYYMMDD'),
+        ({'Date': '20261341'}, 'YYYYMMDD'),
+        ({'Subbatch': 'a'}, 'not a number'),
+        ({'Sample': '1'}, 'can not be changed'),
+    ],
+)
+def test_a_value_the_nomad_ids_cannot_take_is_refused(sheet, new, why):
+    with pytest.raises(ValueError, match=why):
+        with_start_fields(sheet, new)

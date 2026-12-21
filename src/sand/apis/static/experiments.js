@@ -487,6 +487,7 @@ async function newFromBatch(batch, button) {
         entry_id: batch.entry_id,
         name: chosen.name,
         check: chosen.check,
+        fields: chosen.fields,
       }),
     });
     if (await shownProblems(res)) return;

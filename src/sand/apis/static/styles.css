@@ -692,6 +692,34 @@ a.sheet-menu-item {
   width: 100%;
 }
 
+/* Date, Project_Name, Batch, Subbatch: a label over each field */
+.copy-fields {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+}
+
+.copy-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px 12px;
+  margin-top: 6px;
+}
+
+.copy-fields-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #5f6673;
+}
+
+.copy-fields-grid .form-input {
+  width: 100%;
+  min-width: 0;
+}
+
 .copy-check-heading {
   margin: 16px 0 8px;
 }
