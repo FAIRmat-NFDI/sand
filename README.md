@@ -95,6 +95,15 @@ NOMAD with sand.
 | | optional: `DEEPGRAM_API_KEY` ([Deepgram](https://deepgram.com)) | the live transcript while recording. Without it there is none, but recordings are still transcribed (Groq) after they stop |
 | **sand** | branch `kit_lab` | the sheet editor described here |
 
+**The commercial services are for development only.** Gemini, Groq's
+Whisper and Deepgram are stand-ins while kit-sand is built. In production
+the lab's data must stay with its institutions: the LLM will be an
+open-source model served by [Blablador](https://helmholtz-blablador.fz-juelich.de)
+or KIT, and transcription their hosted Whisper, or kit-sand's own if a
+GPU is available. Every model sits behind an adapter, so the switch is
+configuration, not code; nothing in kit-sand may depend on a feature only
+one provider has.
+
 ### 1. A local NOMAD with the plugins
 
 ```sh
