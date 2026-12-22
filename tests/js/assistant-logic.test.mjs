@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { OUT_OF_SCOPE, answer, feedbackLine, grounded, matchColumn, normalise, parseRequest } from "../../src/sand/apis/static/assistant/assistant-logic.js";
+
+const PAGES = [
+  { position: 0, label: "Experiment Info", title: "Experiment Info", sub: ["42 samples"], rows: [{ name: "Batch", value: "275nmPbI2" }], unfilled: ["Notes"] },
+  {
+    position: 1,
+    label: "1: Cleaning UV-Ozone",
+    title: "1. Cleaning UV-Ozone",
+    sub: [],
+    rows: [{ name: "Time [minute]", value: "15" }],
+    unfilled: [],
+  },
+  {
+    position: 2,
+    label: "2: Spin Coating",
+    title: "2. Spin Coating",
+    sub: ["Ethanolwashing", "washing"],
+    rows: [
+      { name: "Solvent 1 name", value: "Ethanol" },
+      { name: "Solvent 1 volume [uL]", value: "80 uL" },
+      { name: "Rotation speed [rpm]", value: "3000 rpm" },
+      { name: "Annealing temperature [°C]", value: "100 °C" },
+      { name: "Spin time [s]", value: "30 s · some empty", partly: true },
+    ],
+    unfilled: ["Spin Delay [s]", "Notes"],
+  },
+];
+
+const parse = (text, index = 2) => parseRequest(text, PAGES, index);
+
+test("the wake word and filler are dropped", () => {
+  assert.equal(normalise("Hey Sand, please go to step three!"), "go to step three");
+  assert.equal(normalise("sand next step"), "next step");
+});
+
+test("page actions, with the sentence dot speech-to-text writes", () => {
+  assert.equal(parse("Next step.").action, "next");
+  assert.equal(parse("Stop.").action, "stop_note");
+  assert.equal(parse("No.").kind, "no");
+  assert.equal(parse("Yes.").kind, "yes");
+  assert.equal(parse("start notes").action, "start_note");
+  assert.equal(parse("one step back").action, "previous");
+  assert.equal(parse("step back").action, "previous");
+  assert.equal(parse("next step").action, "next");
+  assert.equal(parse("hey sand, next").action, "next");
+  assert.equal(parse("previous step").action, "previous");
+  assert.equal(parse("go back").action, "previous");
+  assert.equal(parse("start a new note").action, "start_note");
+  assert.equal(parse("stop recording").action, "stop_note");
+  assert.equal(parse("stop").action, "stop_note");
+  assert.equal(parse("discard the note").action, "discard_note");
+});
+
+test("step N, however the number was said", () => {
+  for (const text of ["step 3", "Go to step 3.", "step three", "open step number 3", "step 3rd", "step third", "the third step", "take me to the third step", "back to step 3", "now step 3", "step to"]) {
+    const r = parse(text);
+    assert.deepEqual([r.kind, r.action, r.step], ["action", "step", text === "step to" ? 2 : 3], text);
+  }
+  assert.deepEqual([parse("go to the last step").step, parse("the first step").step], [2, 1]);
+  assert.equal(parse("last").kind, "unknown"); // not "previous": the last step is a step
+});
+
+test("yes and no are their own kind", () => {
+  assert.equal(parse("yes").kind, "yes");
+  assert.equal(parse("no").kind, "no");
+});
+
+test("queries name their step, or take the shown one", () => {
+  assert.deepEqual(parse("what is step 2 about"), { kind: "query", query: "step", step: 2, words: "what is step 2 about" });
+  assert.equal(parse("What's step 2 about?").query, "step");
+  assert.equal(parse("What's missing?").query, "empty");
+  assert.equal(parse("step 2 empty").query, "empty");
+  assert.equal(parse("step 9 rotation speed").query, "step"); // answered as "no step 9"
+  assert.equal(parse("what is empty in step 2").query, "empty");
+  assert.equal(parse("what is still missing", 1).step, 1);
+  assert.equal(parse("which columns are not filled").query, "empty");
+  assert.equal(parse("how many samples").query, "samples");
+  assert.equal(parse("how many samples").step, 0);
+  assert.equal(parse("which step is this").query, "where");
+});
+
+test("a column query matches the sheet's header, unit and case aside", () => {
+  assert.deepEqual(parse("step 2 rotation speed"), { kind: "query", query: "column", step: 2, column: "Rotation speed [rpm]", words: "step 2 rotation speed" });
+  assert.equal(parse("what is the solvent volume in step 2").column, "Solvent 1 volume [uL]");
+  assert.equal(parse("annealing temperature of step two").column, "Annealing temperature [°C]");
+  assert.equal(parse("spin delay").column, "Spin Delay [s]"); // the shown step, an unfilled column
+});
+
+test("matchColumn is strict enough", () => {
+  const headers = ["Solvent 1 name", "Solvent 2 name", "Rotation speed [rpm]"];
+  assert.equal(matchColumn("rotation speed", headers), "Rotation speed [rpm]");
+  assert.equal(matchColumn("rotation spede", headers), "Rotation speed [rpm]");
+  assert.equal(matchColumn("solvent name", headers), null); // two equally close
+  assert.equal(matchColumn("solvent 2 name", ["Solvent 1 name"]), null); // another number
+  assert.equal(matchColumn("sample area", ["Sample", "Sample area [cm^2]"]), "Sample area [cm^2]"); // exact beats contained
+  assert.equal(matchColumn("material", ["Material name", "Material name 1"]), "Material name");
+  assert.equal(matchColumn("sub batch", ["Batch", "Subbatch"]), "Subbatch");
+  assert.equal(matchColumn("no", ["Notes"]), null);
+  assert.equal(matchColumn("boiling point", headers), null);
+  assert.equal(matchColumn("", headers), null);
+});
+
+test("what the grammar does not know is unknown", () => {
+  assert.equal(parse("what is the boiling point of ethanol").kind, "unknown");
+  assert.equal(parse("").kind, "unknown");
+  assert.equal(parse("what did we use last time").kind, "unknown");
+});
+
+test("answers come from the pages and name their facts", () => {
+  assert.deepEqual(answer(parse("step 2 rotation speed"), PAGES), {
+    text: "Step 2, Spin Coating, rotation speed: 3000 rpm.",
+    facts: [{ step: 2, name: "Rotation speed [rpm]", value: "3000 rpm" }],
+  });
+  assert.equal(answer(parse("spin delay"), PAGES).text, "Step 2, Spin Coating, spin delay: not filled yet.");
+  assert.equal(
+    answer(parse("what is empty in step 2"), PAGES).text,
+    "Step 2, Spin Coating: 2 not filled: spin delay, notes; 1 for some samples only: spin time.",
+  );
+  assert.equal(answer(parse("step 2 spin time"), PAGES).text, "Step 2, Spin Coating, spin time: 30 s, empty for some samples.");
+  assert.equal(answer(parse("what is empty in step 1"), PAGES).text, "Step 1, Cleaning UV-Ozone: everything is filled.");
+  assert.equal(answer(parse("what is step 2 about"), PAGES).text, "Step 2, Spin Coating, Ethanolwashing, washing. 5 values filled (1 for some samples only), 2 not filled.");
+  assert.equal(answer(parse("how many samples"), PAGES).text, "42 samples.");
+  assert.equal(answer(parse("which step is this"), PAGES).text, "Step 2, Spin Coating.");
+  assert.equal(answer(parse("what is step 9 about"), PAGES).text, "There is no step 9. The last step is 2.");
+});
+
+test("every answer is grounded; a made-up value is not", () => {
+  for (const text of ["step 2 rotation speed", "spin delay", "what is empty in step 2", "step 2 spin time", "how many samples", "what is step 1 about"]) {
+    const a = answer(parse(text), PAGES);
+    assert.ok(grounded(a.facts, PAGES), text);
+  }
+  assert.equal(grounded([{ step: 2, name: "Rotation speed [rpm]", value: "4000 rpm" }], PAGES), false);
+  assert.equal(grounded([{ step: 7, name: "title", value: "x" }], PAGES), false);
+  assert.equal(grounded([{ step: 2, name: "samples", value: "Ethanolwashing" }], PAGES), false);
+});
+
+test("the out-of-scope line and the feedback lines", () => {
+  assert.equal(answer({ query: "weather", step: 2 }, PAGES).text, OUT_OF_SCOPE);
+  assert.equal(feedbackLine(parse("step 3")), "→ step 3");
+  assert.equal(feedbackLine(parse("next")), "→ next step");
+  assert.equal(feedbackLine(parse("stop")), "■ note saved");
+});
