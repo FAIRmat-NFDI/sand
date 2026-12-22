@@ -7,7 +7,7 @@
 
 import { selectedExperiment } from "./experiments.js";
 import { addInputsListener } from "./inputs.js";
-import { gotText, labNotes, labPages, notesOfStep, pageIndex, rowLayout } from "./lab-logic.js";
+import { gotText, labNotes, labPages, notesOfStep, pageIndex, rowLayout, stepStrip } from "./lab-logic.js";
 import { clearLiveTranscript } from "./live-transcript.js";
 
 const enterBtn = document.getElementById("lab-btn");
@@ -20,7 +20,7 @@ const unfilledEl = document.getElementById("lab-step-unfilled");
 const chipsEl = document.getElementById("lab-step-chips");
 const prevBtn = document.getElementById("lab-prev-btn");
 const nextBtn = document.getElementById("lab-next-btn");
-const placeEl = document.getElementById("lab-step-place");
+const stripEl = document.getElementById("lab-strip");
 const notesEl = document.getElementById("lab-notes");
 const liveEl = document.getElementById("live-transcript");
 
@@ -123,7 +123,7 @@ function render() {
   chipsEl.replaceChildren(...page.unfilled.map((name) => el("span", "lab-chip", name)));
   prevBtn.disabled = index === 0;
   nextBtn.disabled = index === pages.length - 1;
-  placeEl.textContent = "Step " + page.position + " of " + pages[pages.length - 1].position;
+  renderStrip();
   renderNotes();
   fit();
 }
@@ -136,12 +136,31 @@ export function labStepLabel() {
   return pages[index]?.label || "";
 }
 
-function go(delta) {
+// rebuilt on every render: focus that was in the strip moves to the shown step
+function renderStrip() {
+  const focused = stripEl.contains(document.activeElement);
+  stripEl.replaceChildren(...stepStrip(pages, index).map((step, i) => {
+    const btn = el("button", "lab-strip-step");
+    btn.type = "button";
+    btn.title = step.position === 0 ? "Experiment Info" : "Step " + step.position + ": " + step.name;
+    if (step.current) btn.setAttribute("aria-current", "step");
+    btn.append(el("span", "lab-strip-num", String(step.position)), el("span", "lab-strip-name", step.name));
+    btn.addEventListener("click", () => show(i));
+    return btn;
+  }));
+  if (focused) stripEl.querySelector("[aria-current]")?.focus();
+}
+
+function show(i) {
   const before = index;
-  index = Math.min(Math.max(index + delta, 0), pages.length - 1);
+  index = Math.min(Math.max(i, 0), pages.length - 1);
   // what a stopped recording left is of the step before
   if (index !== before) clearLiveTranscript();
   render();
+}
+
+function go(delta) {
+  show(index + delta);
 }
 
 // The shown sheet's steps (the sheet view), or none: without a sheet
