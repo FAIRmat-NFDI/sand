@@ -2381,19 +2381,70 @@ body.lab-mode .card {
 
 .lab-kicker {
   font-size: clamp(13px, 1.1vw, 17px);
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #2A4CDF;
-}
-
-.lab-sheet {
   color: #5b6472;
-  font-weight: 400;
 }
 
-.lab-sheet:not(:empty)::before {
-  content: " · ";
+/* every step with its name, wrapping to a second line when they do not
+   fit; the step's name is what the user picks by */
+.lab-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.lab-strip-step {
+  flex: 0 1 auto;
+  max-width: 16em;
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 3px 6px;
+  border: 1px solid #d6dae2;
+  border-radius: 6px;
+  background: #fff;
+  color: #3c4452;
+  font: inherit;
+  font-size: clamp(11px, 0.95vw, 14px);
+  cursor: pointer;
+  text-align: left;
+}
+
+.lab-strip-step:hover {
+  border-color: #2A4CDF;
+}
+
+.lab-strip-step[aria-current="step"] {
+  border-color: #2A4CDF;
+  background: #eef1fd;
+  color: #14181f;
+  font-weight: 700;
+}
+
+.lab-strip-num {
+  flex: none;
+  width: 1.7em;
+  height: 1.7em;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #e6e9ee;
+  font-weight: 700;
+}
+
+.lab-strip-step[aria-current="step"] .lab-strip-num {
+  background: #2A4CDF;
+  color: #fff;
+}
+
+.lab-strip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .lab-step-title {

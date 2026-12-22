@@ -99,6 +99,16 @@ export function gotText(items, known) {
   return items.filter((item) => item.text && !known.has(item.entry_id));
 }
 
+// The strip above the step: every step by number and short name, the
+// shown one marked. The user reads the number to say ("step 3").
+export function stepStrip(pages, index) {
+  return pages.map((page, i) => ({
+    position: page.position,
+    name: page.position === 0 ? "Info" : page.title.replace(/^\d+[.:]\s*/, ""),
+    current: i === index,
+  }));
+}
+
 // the page to show after a refresh of the sheet: the same step, or the
 // first when the sheet no longer has it
 export function pageIndex(pages, position) {

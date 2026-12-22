@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { gotText, labNotes, labPages, notesOfStep, pageIndex, recordingStepText, rowLayout } from "../../src/sand/apis/static/lab-logic.js";
+import { gotText, labNotes, labPages, notesOfStep, pageIndex, recordingStepText, rowLayout, stepStrip } from "../../src/sand/apis/static/lab-logic.js";
 
 const ALL = [3, 4, 5];
 
@@ -163,4 +163,15 @@ test("while recording: the label, or that there is none", () => {
     'Step label: "2: Spin Coating". Naming another step in your words updates that step.',
   );
   assert.equal(recordingStepText(""), "No step label: say the step in your words.");
+});
+
+test("the strip names every step by number and short name, the shown one marked", () => {
+  const pages = labPages(VIEW);
+  const strip = stepStrip(pages, 1);
+  assert.deepEqual(strip.map((s) => [s.position, s.name]), [
+    [0, "Info"],
+    [1, "Spin Coating"],
+    [2, "Annealing"],
+  ]);
+  assert.deepEqual(strip.map((s) => s.current), [false, true, false]);
 });
