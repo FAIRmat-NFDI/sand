@@ -39,11 +39,13 @@ function act(words) {
   const { pages, index } = shownPages();
   const request = parseRequest(words, pages, index);
   if (request.kind === "action") {
-    let position = pages[index]?.position ?? 0;
+    let position;
     if (request.action === "step") position = request.step;
-    else if (request.action === "next") position = pages[index + 1]?.position ?? position;
-    else if (request.action === "previous") position = pages[index - 1]?.position ?? position;
-    else return { request, reply: OUT_OF_SCOPE, ok: false }; // notes are the recording's own commands
+    else if (request.action === "next" || request.action === "previous") {
+      const page = pages[index + (request.action === "next" ? 1 : -1)];
+      if (!page) return { request, reply: request.action === "next" ? "This is the last step." : "This is the first step.", ok: false };
+      position = page.position;
+    } else return { request, reply: OUT_OF_SCOPE, ok: false }; // notes are the recording's own commands
     if (!showStep(position)) return { request, reply: answer({ query: "step", step: position }, pages).text, ok: false };
     return { request, reply: feedbackLine({ ...request, step: position }), ok: true };
   }
@@ -52,11 +54,16 @@ function act(words) {
 }
 
 function onPiece(piece) {
+  // the lab view's assistant: in the full view the user clicks
+  if (!document.body.classList.contains("lab-mode")) return;
   const found = requestsIn(piece, pending);
   pending = found.pending;
-  for (const words of found.requests) {
+  for (const { words, sure } of found.requests) {
     const { request, reply, ok } = act(words);
-    history.push({ at: new Date().toISOString(), piece, words, request, reply });
+    history.push({ at: new Date().toISOString(), piece, words, sure, request, reply });
+    // "hey Sam, pass me the pipette": a colleague's name and no request
+    // in the words is talk to people, not to sand
+    if (!sure && request.kind === "unknown") continue;
     say(words, reply);
     beep(ok ? "ok" : "error");
   }
