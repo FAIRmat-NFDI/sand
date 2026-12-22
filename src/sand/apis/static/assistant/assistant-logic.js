@@ -18,9 +18,13 @@ const HEARD_NUMBERS = { to: 2, too: 2, for: 4, free: 3, tree: 3, won: 1 };
 const WAKE = /^(hey|hi|hello|ok|okay)?\s*sand[,.]?\s*/;
 const FILLER = /\b(please|pls|can you|could you|tell me|show me|give me|let me know)\b/g;
 
+// Deepgram writes "Next step." and "What's empty?": the sentence dot
+// goes (a decimal's stays), the apostrophe goes ("whats")
 export function normalise(text) {
   return text
     .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/\.(?!\d)/g, " ")
     .replace(/[^\p{L}\p{N}\s/.-]/gu, " ")
     .replace(/\s+/g, " ")
     .trim()
@@ -30,24 +34,35 @@ export function normalise(text) {
     .trim();
 }
 
-const STEP_N = /\b(?:the\s+)?step\s+(?:number\s+)?(\S+)/;
+const STEP_N = /\b(?:the\s+)?step\s+(?:number\s+)?(\S+)/; // "step 3"
+const N_STEP = /\b(?:the\s+)?(\S+)\s+step\b/; // "the third step"
 
 function numberOf(word) {
+  const named = NUMBERS[word] ?? HEARD_NUMBERS[word];
+  if (named !== undefined) return named;
   const bare = word.replace(/(st|nd|rd|th)$/, "");
-  if (/^\d+$/.test(bare)) return Number(bare);
-  return NUMBERS[bare] ?? HEARD_NUMBERS[bare] ?? null;
+  return /^\d+$/.test(bare) ? Number(bare) : null;
 }
 
-// "step three" → 3, "step 3rd" → 3, "step to" → 2; null when no step is
-// numbered ("which step is this" names none)
+// "step three", "step 3rd", "step to", "the third step" → the number;
+// null when no step is numbered ("which step is this" names none)
+function stepMatch(words) {
+  for (const re of [STEP_N, N_STEP]) {
+    const m = words.match(re);
+    const step = m && numberOf(m[1]);
+    if (step !== null && step !== undefined) return { step, re };
+  }
+  return null;
+}
+
 function stepNumber(words) {
-  const m = words.match(STEP_N);
-  return m ? numberOf(m[1]) : null;
+  return stepMatch(words)?.step ?? null;
 }
 
 function withoutStep(words) {
-  if (stepNumber(words) === null) return words;
-  return words.replace(STEP_N, " ").replace(/\s+/g, " ").trim();
+  const m = stepMatch(words);
+  if (!m) return words;
+  return words.replace(m.re, " ").replace(/\s+/g, " ").trim();
 }
 
 // a column header as said: no unit, no punctuation
@@ -73,18 +88,32 @@ function editDistance(a, b) {
 
 const MATCH = 0.75; // of the longer string's characters agree
 
-// The sheet's header the user meant, or null. An exact or contained
-// name wins; else the closest by edit distance, if close enough and
-// clearly closer than the next.
+const digits = (text) => (text.match(/\d+/g) || []).join(" ");
+const subset = (a, b) => a.every((w) => b.includes(w));
+
+// Exact name: 3. The user said some of the header's words ("material"
+// for "Material name"): 2. The user said more words than the header
+// ("sub batch" for "Batch"): 0.8, so a close other header ("Subbatch",
+// 0.89) wins. Else by edit distance. A header with another number
+// ("Solvent 1 name" for "solvent 2 name") never matches.
+function score(want, have) {
+  if (have === want) return 3;
+  if (digits(want) && digits(have) && digits(want) !== digits(have)) return 0;
+  const w = want.split(" ");
+  const h = have.split(" ");
+  // no number said: "Material name" before "Material name 1"
+  const numbered = !digits(want) && digits(have) ? 0.1 : 0;
+  if (subset(w, h)) return 2 - numbered;
+  if (subset(h, w)) return 0.8 - numbered;
+  return 1 - editDistance(have, want) / Math.max(have.length, want.length);
+}
+
+// The sheet's header the user meant, or null: the best score, if good
+// enough and not shared with another header.
 export function matchColumn(said, headers) {
   const want = plain(said);
   if (!want) return null;
-  const scored = headers.map((header) => {
-    const have = plain(header);
-    if (have === want || have.includes(want) || want.includes(have)) return { header, score: 1 };
-    const longest = Math.max(have.length, want.length);
-    return { header, score: 1 - editDistance(have, want) / longest };
-  });
+  const scored = headers.map((header) => ({ header, score: score(want, plain(header)) }));
   scored.sort((a, b) => b.score - a.score);
   const [best, next] = scored;
   if (!best || best.score < MATCH) return null;
@@ -96,23 +125,29 @@ function headersOf(page) {
   return [...page.rows.map((r) => r.name), ...page.unfilled];
 }
 
+// checked before a step number is looked for: "one step back" names no step
 const ACTIONS = [
   [/^(go\s+)?(to\s+)?(the\s+)?next(\s+step|\s+page)?$/, "next"],
-  [/^(go\s+)?(to\s+)?(the\s+)?(previous|prev|last)(\s+step|\s+page)?$/, "previous"],
-  [/^(go\s+)?back(\s+one)?(\s+step|\s+page)?$/, "previous"],
-  [/^(start|begin|new|record|open)(\s+a)?(\s+new)?\s+(note|recording)$/, "start_note"],
+  [/^(go\s+)?(to\s+)?(the\s+)?(previous|prev)(\s+step|\s+page)?$/, "previous"],
+  [/^(go\s+)?(one\s+)?(step\s+)?back(\s+one)?(\s+step|\s+page)?$/, "previous"],
+  [/^(start|begin|new|record|open)(\s+a)?(\s+new)?\s+(notes?|recording)$/, "start_note"],
   [/^(start|begin)\s+recording$/, "start_note"],
-  [/^(stop|end|finish|close|save)(\s+the)?(\s+note|\s+recording)?$/, "stop_note"],
-  [/^(discard|drop|delete|throw away|forget|cancel)(\s+the|\s+this)?(\s+note|\s+recording)?$/, "discard_note"],
+  [/^(stop|end|finish|close|save)(\s+the)?(\s+notes?|\s+recording)?$/, "stop_note"],
+  [/^(discard|drop|delete|throw away|forget|cancel)(\s+the|\s+this)?(\s+notes?|\s+recording)$/, "discard_note"],
+  [/^(discard|drop|delete|throw away|forget)$/, "discard_note"],
 ];
+const LAST_STEP = /^(go\s+to\s+)?(the\s+)?(last|final)\s+step$/;
+
+// what may stand around "step 3" in a plain step command
+const LEAD = new Set(["go", "goto", "to", "the", "open", "show", "switch", "jump", "take", "me", "move", "lets", "back", "now", "on"]);
 
 const QUERIES = [
-  [/^(what|which)('s| is)?\s+(the\s+)?(current\s+|this\s+)?step(\s+is\s+this|\s+am\s+i\s+on)?$/, "where"],
+  [/^(what|which)(s| is)?\s+(the\s+)?(current\s+|this\s+)?step(\s+is\s+this|\s+am\s+i\s+on)?$/, "where"],
   [/^where\s+am\s+i$/, "where"],
   [/^how\s+many\s+samples(\s+are\s+there|\s+do\s+we\s+have)?$/, "samples"],
-  [/^(what('s| is)?|which)\s+(is\s+)?(still\s+)?(empty|missing|open|unfilled|not\s+filled)(\s+in|\s+for|\s+on)?$/, "empty"],
-  [/^(what('s| is)?|which)\s+(columns?|fields?|values?)\s+(are|is)\s+(still\s+)?(empty|missing|open|unfilled|not\s+filled)(\s+in|\s+for|\s+on)?$/, "empty"],
-  [/^(what('s| is)?|describe|explain|about|read)(\s+about|\s+in|\s+is)?$/, "step"],
+  [/^((what(s| is)?|which)\s+)?(is\s+)?(still\s+)?(empty|missing|open|unfilled|not\s+filled)(\s+in|\s+for|\s+on)?$/, "empty"],
+  [/^(what(s| is)?|which)\s+(columns?|fields?|values?)\s+(are|is)\s+(still\s+)?(empty|missing|open|unfilled|not\s+filled)(\s+in|\s+for|\s+on)?$/, "empty"],
+  [/^(what(s| is)?|describe|explain|about|read)(\s+about|\s+in|\s+is)?$/, "step"],
 ];
 
 // text → a request. `pages` are the lab view's pages; `index` the shown
@@ -123,14 +158,17 @@ export function parseRequest(text, pages, index) {
   if (/^(yes|yeah|yep|sure|ok|okay|confirm)$/.test(words)) return { kind: "yes", words };
   if (/^(no|nope|cancel|keep it)$/.test(words)) return { kind: "no", words };
 
+  for (const [re, action] of ACTIONS) {
+    if (re.test(words)) return { kind: "action", action, words };
+  }
+  if (LAST_STEP.test(words)) {
+    return { kind: "action", action: "step", step: pages[pages.length - 1]?.position ?? 0, words };
+  }
+
   const step = stepNumber(words);
   const rest = withoutStep(words);
-
-  for (const [re, action] of ACTIONS) {
-    if (step === null && re.test(words)) return { kind: "action", action, words };
-  }
-  // "step 3", "go to step 3", "open step three"
-  if (step !== null && /^(go\s+to|goto|open|show|switch\s+to|jump\s+to)?$/.test(rest)) {
+  // "step 3", "go to step 3", "take me to the third step"
+  if (step !== null && (rest === "" || rest.split(" ").every((w) => LEAD.has(w)))) {
     return { kind: "action", action: "step", step, words };
   }
 
@@ -142,9 +180,11 @@ export function parseRequest(text, pages, index) {
     }
   }
   const page = pages.find((p) => p.position === at);
+  // a named step the sheet does not have: the answer says so
+  if (!page && step !== null) return { kind: "query", query: "step", step, words };
   if (page) {
     const said = rest
-      .replace(/^(what('s| is)?|which|how\s+much|how\s+many|read)\s+/, "")
+      .replace(/^(what(s| is)?|which|how\s+much|how\s+many|read)\s+/, "")
       .replace(/^(is\s+)?(the\s+)?/, "")
       .replace(/\s+(of|in|for|on|at)$/, "")
       .replace(/^(of|in|for|on|at)\s+/, "")
@@ -208,7 +248,7 @@ export function grounded(facts, pages) {
     const page = pages.find((p) => p.position === f.step);
     if (!page) return false;
     if (f.name === "title") return page.title === f.value;
-    if (f.name === "samples") return page.sub[0] === f.value;
+    if (f.name === "samples") return f.step === 0 && page.sub[0] === f.value;
     if (f.value === null) return page.unfilled.includes(f.name);
     return page.rows.some((r) => r.name === f.name && r.value === f.value);
   });

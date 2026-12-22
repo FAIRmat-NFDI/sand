@@ -35,7 +35,14 @@ test("the wake word and filler are dropped", () => {
   assert.equal(normalise("sand next step"), "next step");
 });
 
-test("page actions", () => {
+test("page actions, with the sentence dot speech-to-text writes", () => {
+  assert.equal(parse("Next step.").action, "next");
+  assert.equal(parse("Stop.").action, "stop_note");
+  assert.equal(parse("No.").kind, "no");
+  assert.equal(parse("Yes.").kind, "yes");
+  assert.equal(parse("start notes").action, "start_note");
+  assert.equal(parse("one step back").action, "previous");
+  assert.equal(parse("step back").action, "previous");
   assert.equal(parse("next step").action, "next");
   assert.equal(parse("hey sand, next").action, "next");
   assert.equal(parse("previous step").action, "previous");
@@ -47,10 +54,12 @@ test("page actions", () => {
 });
 
 test("step N, however the number was said", () => {
-  for (const text of ["step 3", "go to step 3", "step three", "open step number 3", "step 3rd", "step to"]) {
+  for (const text of ["step 3", "Go to step 3.", "step three", "open step number 3", "step 3rd", "step third", "the third step", "take me to the third step", "back to step 3", "now step 3", "step to"]) {
     const r = parse(text);
     assert.deepEqual([r.kind, r.action, r.step], ["action", "step", text === "step to" ? 2 : 3], text);
   }
+  assert.deepEqual([parse("go to the last step").step, parse("the first step").step], [2, 1]);
+  assert.equal(parse("last").kind, "unknown"); // not "previous": the last step is a step
 });
 
 test("yes and no are their own kind", () => {
@@ -60,6 +69,10 @@ test("yes and no are their own kind", () => {
 
 test("queries name their step, or take the shown one", () => {
   assert.deepEqual(parse("what is step 2 about"), { kind: "query", query: "step", step: 2, words: "what is step 2 about" });
+  assert.equal(parse("What's step 2 about?").query, "step");
+  assert.equal(parse("What's missing?").query, "empty");
+  assert.equal(parse("step 2 empty").query, "empty");
+  assert.equal(parse("step 9 rotation speed").query, "step"); // answered as "no step 9"
   assert.equal(parse("what is empty in step 2").query, "empty");
   assert.equal(parse("what is still missing", 1).step, 1);
   assert.equal(parse("which columns are not filled").query, "empty");
@@ -80,6 +93,11 @@ test("matchColumn is strict enough", () => {
   assert.equal(matchColumn("rotation speed", headers), "Rotation speed [rpm]");
   assert.equal(matchColumn("rotation spede", headers), "Rotation speed [rpm]");
   assert.equal(matchColumn("solvent name", headers), null); // two equally close
+  assert.equal(matchColumn("solvent 2 name", ["Solvent 1 name"]), null); // another number
+  assert.equal(matchColumn("sample area", ["Sample", "Sample area [cm^2]"]), "Sample area [cm^2]"); // exact beats contained
+  assert.equal(matchColumn("material", ["Material name", "Material name 1"]), "Material name");
+  assert.equal(matchColumn("sub batch", ["Batch", "Subbatch"]), "Subbatch");
+  assert.equal(matchColumn("no", ["Notes"]), null);
   assert.equal(matchColumn("boiling point", headers), null);
   assert.equal(matchColumn("", headers), null);
 });
@@ -111,6 +129,7 @@ test("every answer is grounded; a made-up value is not", () => {
   }
   assert.equal(grounded([{ step: 2, name: "Rotation speed [rpm]", value: "4000 rpm" }], PAGES), false);
   assert.equal(grounded([{ step: 7, name: "title", value: "x" }], PAGES), false);
+  assert.equal(grounded([{ step: 2, name: "samples", value: "Ethanolwashing" }], PAGES), false);
 });
 
 test("the out-of-scope line and the feedback lines", () => {
