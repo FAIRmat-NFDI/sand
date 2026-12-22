@@ -102,7 +102,9 @@ open-source model served by [Blablador](https://helmholtz-blablador.fz-juelich.d
 or KIT, and transcription their hosted Whisper, or kit-sand's own if a
 GPU is available. Every model sits behind an adapter, so the switch is
 configuration, not code; nothing in kit-sand may depend on a feature only
-one provider has.
+one provider has. The same goes for any framework or package kit-sand
+adopts: open source, free, and running where the lab runs it, with no
+vendor account and no data leaving the lab.
 
 ### 1. A local NOMAD with the plugins
 
