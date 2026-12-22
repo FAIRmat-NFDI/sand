@@ -15,6 +15,7 @@ import { initNotes } from "./notes.js";
 import { initOverview, showOverview } from "./overview.js";
 import { initRecord } from "./record.js";
 import { showError } from "./ui.js";
+import { initAssistant } from "./assistant/assistant.js";
 import { initVoiceMode } from "./voice/voice-mode.js";
 
 function showLoginPrompt(problem = "") {
@@ -75,6 +76,7 @@ initOverview();
 initLab();
 initLiveToggle();
 initVoiceMode();
+initAssistant();
 
 // The header and the Sheet card need the sheet view; a stale answer
 // (the selection changed meanwhile) is dropped.

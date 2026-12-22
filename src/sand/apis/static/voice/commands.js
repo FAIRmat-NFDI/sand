@@ -47,9 +47,9 @@ const PHRASES = Object.entries(COMMANDS)
 // punctuation, and "sand" often as a name or a word that sounds like it.
 // Keep in sync with services/stop_command.py, which cuts it from the note
 // (tests/shared/stop_command.json).
-const GREETINGS = "hey|hi|hay|hei|hello";
-const NAMES = "sand|sam|send|sent|san|stand|sandy|sands|sandra|zand";
-const GAP = "[^a-z]+";
+export const GREETINGS = "hey|hi|hay|hei|hello";
+export const NAMES = "sand|sam|send|sent|san|stand|sandy|sands|sandra|zand";
+export const GAP = "[^a-z]+";
 const STOP_SAID = new RegExp(
   `(^|[^a-z])(please${GAP})?(${GREETINGS})${GAP}(${NAMES})${GAP}`
   + `(please${GAP})?stop${GAP}(the${GAP})?record(ing)?(${GAP}please)?[^a-z]*$`, "i");

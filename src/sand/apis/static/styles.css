@@ -2587,7 +2587,7 @@ body.lab-mode .section-record {
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto auto auto auto auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto auto auto auto auto minmax(0, 1fr) auto;
   column-gap: 8px;
   color: #14181f;
 }
@@ -2601,8 +2601,9 @@ body.lab-mode .lab-idle,
 body.lab-mode .recording-step { grid-row: 4; }
 body.lab-mode .lab-label { grid-row: 5; }
 body.lab-mode .live-transcript { grid-row: 6; }
-body.lab-mode .lab-notes { grid-row: 7; align-self: end; }
-body.lab-mode #unsent-recordings { grid-row: 8; }
+body.lab-mode .lab-chat { grid-row: 7; }
+body.lab-mode .lab-notes { grid-row: 8; align-self: end; }
+body.lab-mode #unsent-recordings { grid-row: 9; }
 
 .lab-idle,
 body.lab-mode .is-recording .record-status {
@@ -2710,6 +2711,45 @@ body.lab-mode .section-record:not(.is-recording) #live-final:empty::before {
   content: "Nothing is being recorded.";
   color: #b3bac5;
   font-weight: 400;
+}
+
+/* what was asked of sand during the recording and what it answered:
+   the newest at the bottom, as a chat */
+.lab-chat {
+  list-style: none;
+  max-height: 30vh;
+  overflow-y: auto;
+  margin-top: 10px;
+  font-size: clamp(16px, 1.5vw, 24px);
+  line-height: 1.35;
+}
+
+.lab-chat:empty {
+  display: none;
+}
+
+.lab-chat-turn {
+  padding: 4px 0;
+}
+
+.lab-chat-you {
+  display: block;
+  color: #5b6472;
+}
+
+.lab-chat-you::before {
+  content: "You: ";
+}
+
+.lab-chat-sand {
+  display: block;
+  color: #14181f;
+  font-weight: 600;
+}
+
+.lab-chat-sand::before {
+  content: "Sand: ";
+  color: #2A4CDF;
 }
 
 /* the speaking history: the newest first, the older ones by scrolling

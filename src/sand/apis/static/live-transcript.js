@@ -20,6 +20,14 @@ export function onLiveText(handler) {
   textHandler = handler;
 }
 
+// Gets each final piece of the running recording's text as it arrives:
+// what was said between two pauses.
+let finalHandler = () => {};
+
+export function onLiveFinal(handler) {
+  finalHandler = handler;
+}
+
 const liveTranscriptEl = document.getElementById("live-transcript");
 const liveFinalEl = document.getElementById("live-final");
 const liveInterimEl = document.getElementById("live-interim");
@@ -102,6 +110,7 @@ export function startLiveTranscript() {
     if (msg.is_final) {
       if (alt.transcript) {
         conn.finals += (conn.finals ? " " : "") + alt.transcript;
+        if (!conn.stopped) finalHandler(alt.transcript);
       }
     }
     if (liveConn === conn) {

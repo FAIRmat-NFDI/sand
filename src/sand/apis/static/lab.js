@@ -160,6 +160,19 @@ function show(i) {
   render();
 }
 
+// the pages of the shown sheet and which is shown: the assistant answers from them
+export function shownPages() {
+  return { pages, index };
+}
+
+// true when the sheet has that step
+export function showStep(position) {
+  const i = pages.findIndex((p) => p.position === position);
+  if (i < 0) return false;
+  show(i);
+  return true;
+}
+
 function go(delta) {
   show(index + delta);
 }
