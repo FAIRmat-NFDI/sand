@@ -4,6 +4,8 @@
 // (lab-logic.js labPages) and name the facts they used, so a caller can
 // check every value against the sheet. Pure functions: tested with node.
 
+const SOME_EMPTY = " · some empty"; // as lab-logic.js ends a partly filled value
+
 export const OUT_OF_SCOPE = "Sorry, that is not something I can answer. I only know this draft.";
 
 const NUMBERS = {
@@ -218,23 +220,32 @@ export function answer(request, pages) {
       return { text: text + ".", facts: [{ step: 0, name: "samples", value: page.sub[0] ?? null }] };
     }
     case "step": {
-      const parts = [name, ...page.sub];
-      const text =
-        parts.join(", ") + ". " + page.rows.length + " values filled, " + page.unfilled.length + " not filled.";
+      const partly = page.rows.filter((r) => r.partly).length;
+      const filled = page.rows.length + " values filled" + (partly ? " (" + partly + " for some samples only)" : "");
+      const text = [name, ...page.sub].join(", ") + ". " + filled + ", " + page.unfilled.length + " not filled.";
       return { text, facts: [{ step: page.position, name: "title", value: page.title }] };
     }
     case "empty": {
-      if (!page.unfilled.length) return { text: name + ": everything is filled.", facts: [] };
-      const list = page.unfilled.map((h) => plain(h)).join(", ");
-      const text = name + ": " + page.unfilled.length + " not filled: " + list + ".";
-      return { text, facts: page.unfilled.map((h) => ({ step: page.position, name: h, value: null })) };
+      const partly = page.rows.filter((r) => r.partly);
+      if (!page.unfilled.length && !partly.length) return { text: name + ": everything is filled.", facts: [] };
+      const parts = [];
+      if (page.unfilled.length) parts.push(page.unfilled.length + " not filled: " + page.unfilled.map(plain).join(", "));
+      if (partly.length) parts.push(partly.length + " for some samples only: " + partly.map((r) => plain(r.name)).join(", "));
+      return {
+        text: name + ": " + parts.join("; ") + ".",
+        facts: [
+          ...page.unfilled.map((h) => ({ step: page.position, name: h, value: null })),
+          ...partly.map((r) => ({ step: page.position, name: r.name, value: r.value })),
+        ],
+      };
     }
     case "column": {
       const row = page.rows.find((r) => r.name === request.column);
       if (!row) {
         return { text: name + ", " + plain(request.column) + ": not filled yet.", facts: [{ step: page.position, name: request.column, value: null }] };
       }
-      return { text: name + ", " + plain(row.name) + ": " + row.value + ".", facts: [{ step: page.position, name: row.name, value: row.value }] };
+      const value = row.partly ? row.value.replace(SOME_EMPTY, ", empty for some samples") : row.value;
+      return { text: name + ", " + plain(row.name) + ": " + value + ".", facts: [{ step: page.position, name: row.name, value: row.value }] };
     }
     default:
       return { text: OUT_OF_SCOPE, facts: [] };

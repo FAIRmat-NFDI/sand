@@ -23,6 +23,7 @@ const PAGES = [
       { name: "Solvent 1 volume [uL]", value: "80 uL" },
       { name: "Rotation speed [rpm]", value: "3000 rpm" },
       { name: "Annealing temperature [°C]", value: "100 °C" },
+      { name: "Spin time [s]", value: "30 s · some empty", partly: true },
     ],
     unfilled: ["Spin Delay [s]", "Notes"],
   },
@@ -114,16 +115,20 @@ test("answers come from the pages and name their facts", () => {
     facts: [{ step: 2, name: "Rotation speed [rpm]", value: "3000 rpm" }],
   });
   assert.equal(answer(parse("spin delay"), PAGES).text, "Step 2, Spin Coating, spin delay: not filled yet.");
-  assert.equal(answer(parse("what is empty in step 2"), PAGES).text, "Step 2, Spin Coating: 2 not filled: spin delay, notes.");
+  assert.equal(
+    answer(parse("what is empty in step 2"), PAGES).text,
+    "Step 2, Spin Coating: 2 not filled: spin delay, notes; 1 for some samples only: spin time.",
+  );
+  assert.equal(answer(parse("step 2 spin time"), PAGES).text, "Step 2, Spin Coating, spin time: 30 s, empty for some samples.");
   assert.equal(answer(parse("what is empty in step 1"), PAGES).text, "Step 1, Cleaning UV-Ozone: everything is filled.");
-  assert.equal(answer(parse("what is step 2 about"), PAGES).text, "Step 2, Spin Coating, Ethanolwashing, washing. 4 values filled, 2 not filled.");
+  assert.equal(answer(parse("what is step 2 about"), PAGES).text, "Step 2, Spin Coating, Ethanolwashing, washing. 5 values filled (1 for some samples only), 2 not filled.");
   assert.equal(answer(parse("how many samples"), PAGES).text, "42 samples.");
   assert.equal(answer(parse("which step is this"), PAGES).text, "Step 2, Spin Coating.");
   assert.equal(answer(parse("what is step 9 about"), PAGES).text, "There is no step 9. The last step is 2.");
 });
 
 test("every answer is grounded; a made-up value is not", () => {
-  for (const text of ["step 2 rotation speed", "spin delay", "what is empty in step 2", "how many samples", "what is step 1 about"]) {
+  for (const text of ["step 2 rotation speed", "spin delay", "what is empty in step 2", "step 2 spin time", "how many samples", "what is step 1 about"]) {
     const a = answer(parse(text), PAGES);
     assert.ok(grounded(a.facts, PAGES), text);
   }

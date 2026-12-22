@@ -22,8 +22,10 @@ function valueOf(column) {
   return cell;
 }
 
+// partly: filled for some samples only (the value says so too)
 function row(column) {
-  return { name: column.name, value: valueOf(column) };
+  const value = valueOf(column);
+  return { name: column.name, value, partly: value.endsWith(SOME_EMPTY) };
 }
 
 // the column ids count up in sheet order

@@ -59,10 +59,10 @@ test("the Experiment Info page: fields and what varies, in sheet order", () => {
   const info = labPages(VIEW)[0];
   assert.deepEqual(info.sub, ["3 samples"]);
   assert.deepEqual(info.rows, [
-    { name: "Date", value: "20260914" },
+    { name: "Date", value: "20260914", partly: false },
     // many different texts are counted; a step's variation is not here
-    { name: "Variation", value: "4 different values" },
-    { name: "Sample area", value: "0.105 cm^2" },
+    { name: "Variation", value: "4 different values", partly: false },
+    { name: "Sample area", value: "0.105 cm^2", partly: false },
   ]);
   assert.deepEqual(info.unfilled, ["Notes"]);
 });
@@ -71,8 +71,8 @@ test("a step page names its columns as the sheet does", () => {
   const spin = labPages(VIEW)[1];
   assert.deepEqual(spin.sub, ["PbI2", "Absorber"]);
   assert.deepEqual(spin.rows, [
-    { name: "Material name", value: "PbI2" },
-    { name: "Rotation speed", value: "3000 / 4000 rpm" },
+    { name: "Material name", value: "PbI2", partly: false },
+    { name: "Rotation speed", value: "3000 / 4000 rpm", partly: false },
   ]);
   // an empty column with its unit: the user is about to say it
   assert.deepEqual(spin.unfilled, ["Spin Delay [s]", "Notes"]);
@@ -115,7 +115,7 @@ test("what was said before, the newest first", () => {
 test("a counted column still says that some samples are empty", () => {
   const notes = param("C031", "Notes", [["a", [3]], ["b", [4]], ["c", [5]], ["d", [6]], [null, [7]]]);
   const view = { ...VIEW, steps: [{ ...VIEW.steps[0], params: [notes] }] };
-  assert.deepEqual(labPages(view)[1].rows, [{ name: "Notes", value: "4 different values · some empty" }]);
+  assert.deepEqual(labPages(view)[1].rows, [{ name: "Notes", value: "4 different values · some empty", partly: true }]);
 });
 
 test("the rows in one column, in two when there are many", () => {
