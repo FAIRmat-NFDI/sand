@@ -4,8 +4,9 @@ the next job reads it and the updates after it again."""
 import json
 from http import HTTPStatus
 
+import httpx
 import pytest
-from nomad_fakes import COLLECTION, UPLOAD, USER, FakeServices, api, note
+from nomad_fakes import COLLECTION, UPLOAD, USER, FakeServices, api, nomad_down, note
 
 from sand.services.inputs import CollectedInput, LiveTranscript
 from sand.sheet_edit.session import CONFIRMATIONS_FILE, STATUS_FILE
@@ -415,8 +416,15 @@ async def test_a_recording_carries_the_assistants_log(services):
     assert (event['heard'], event['requests']) == (log['heard'], [])
 
 
-async def test_a_log_that_cannot_be_stored_does_not_fail_the_recording(services):
-    services.writer.failing = True  # NOMAD refuses the event, the recording is in
+@pytest.mark.parametrize(
+    'failure',
+    [nomad_down('upload_raw_file'), httpx.ReadTimeout('NOMAD did not answer')],
+    ids=['refused', 'timed out'],
+)
+async def test_a_log_that_cannot_be_stored_does_not_fail_the_recording(
+    services, failure
+):
+    services.writer.failure = failure  # the event write fails, the recording is in
     async with api(services) as client:
         client._transport.app.state.deepgram_model = 'nova-3'
         sent = await client.post(

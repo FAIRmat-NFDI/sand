@@ -40,6 +40,7 @@ class FakeWriter:
     files: dict[str, bytes] = field(default_factory=dict)
     types: dict[str, str] = field(default_factory=dict)
     failing: bool = False  # every write raises
+    failure: Exception | None = None  # what a write raises instead of NOMAD's error
     writes_allowed: int | None = None  # None: all; else writes before NOMAD is down
 
     reads: list[tuple[str, bool]] = field(default_factory=list)  # (name, waited)
@@ -68,6 +69,8 @@ class FakeWriter:
 
     async def upload_raw_file(self, client, upload_id, name, content, content_type):
         assert upload_id == UPLOAD
+        if self.failure is not None:
+            raise self.failure
         if self.failing or self.writes_allowed == 0:
             raise nomad_down('upload_raw_file')
         if self.writes_allowed is not None:
@@ -78,6 +81,8 @@ class FakeWriter:
     async def upload_raw_files(self, client, upload_id, files, directory=''):
         # one request: all of them or none
         assert upload_id == UPLOAD
+        if self.failure is not None:
+            raise self.failure
         if self.failing or self.writes_allowed == 0:
             raise nomad_down('upload_raw_files')
         if self.writes_allowed is not None:

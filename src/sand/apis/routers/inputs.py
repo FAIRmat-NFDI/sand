@@ -4,6 +4,7 @@ import json
 import logging
 from datetime import datetime, timezone
 
+import httpx
 from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFile
 
 from sand.apis.deps import get_bearer_token
@@ -132,7 +133,7 @@ async def add_audio(  # noqa: PLR0913
                 store = SheetStore(collections.writer, client, upload_id)
                 try:
                     await store.write(events=[event])
-                except NomadAPIError:
+                except (NomadAPIError, httpx.HTTPError):
                     # the recording is stored: an error here would make the
                     # browser retry it, and store it twice
                     logger.warning(
