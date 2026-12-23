@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { OUT_OF_SCOPE, answer, feedbackLine, grounded, matchColumn, normalise, parseRequest } from "../../src/sand/apis/static/assistant/assistant-logic.js";
+import { OUT_OF_SCOPE, answer, feedbackLine, grounded, matchColumn, normalise, parseRequest, valueFree } from "../../src/sand/apis/static/assistant/assistant-logic.js";
 
 const PAGES = [
   { position: 0, label: "Experiment Info", title: "Experiment Info", sub: ["42 samples"], rows: [{ name: "Batch", value: "275nmPbI2" }], unfilled: ["Notes"] },
@@ -147,4 +147,26 @@ test("the out-of-scope line and the feedback lines", () => {
   assert.equal(feedbackLine(parse("step 3")), "→ step 3");
   assert.equal(feedbackLine(parse("next")), "→ next step");
   assert.equal(feedbackLine(parse("stop")), "■ note saved");
+});
+
+test("a follow-up without the wake word: a request only when it carries no value", () => {
+  const free = (text) => valueFree(parse(text), PAGES);
+  assert.equal(free("annealing temperature in step 2?"), true);
+  assert.equal(free("what is the annealing temperature"), true);
+  assert.equal(free("what is a rotation speed in step 2"), true); // "a" is no unit
+  assert.equal(free("annealing temperature"), false); // dictation split by a pause: "… | 130 for all samples"
+  assert.equal(free("rotation speed in step 2"), true);
+  assert.equal(free("what is the solvent 1 name in step 2"), true);
+  assert.equal(free("solvent 1 name is ethanol"), false); // a text value
+  assert.equal(free("annealing temperature in step 2 room temperature"), false);
+  assert.equal(free("what is the annealing temperature now"), false);
+  assert.equal(free("stop recording"), false);
+  assert.equal(free("go to step 1"), true);
+  assert.equal(free("the second step"), true);
+  assert.equal(free("solvent 1 volume in step 2"), true); // the column's own number
+  assert.equal(free("annealing temperature 130 for all samples"), false);
+  assert.equal(free("rotation speed 3000 rpm"), false);
+  assert.equal(free("step 2 solvent 1 volume 80 microlitres"), false);
+  assert.equal(free("how I am going to do the current step is spin at three thousand"), false);
+  assert.equal(free("what is the boiling point of ethanol"), false);
 });

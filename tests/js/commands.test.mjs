@@ -62,11 +62,11 @@ test("the grammar holds every phrase and the unknown word", () => {
   for (const phrase of Object.values(COMMANDS).flat()) assert.ok(GRAMMAR.includes(phrase));
 });
 
-// the server cuts the same words from the note, on the same examples
-// (tests/services/test_stop_command.py)
+// the server marks the same words in the note, on the same examples
+// (tests/services/test_marks.py)
 test("the stop command at the end of a transcript", () => {
-  const file = new URL("../shared/stop_command.json", import.meta.url);
-  for (const [text, rest] of JSON.parse(readFileSync(file, "utf8")).cases) {
-    assert.equal(stopSaidIn(text), rest !== text, text);
+  const file = new URL("../shared/marks.json", import.meta.url);
+  for (const [text, marked] of JSON.parse(readFileSync(file, "utf8")).cases) {
+    assert.equal(stopSaidIn(text), marked !== text, text);
   }
 });

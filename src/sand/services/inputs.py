@@ -19,6 +19,7 @@ from sand.services.input_collections import (
     InputCollectionsService,
     utc_now_iso,
 )
+from sand.services.marks import mark_stop, unmarked
 from sand.services.nomad_api import (
     NomadAPIError,
     check_response,
@@ -26,7 +27,6 @@ from sand.services.nomad_api import (
     entry_mainfile,
     entry_ref,
 )
-from sand.services.stop_command import without_stop
 
 WRITTEN_NOTE_M_DEF = 'nomad_voice_eln.schema_packages.schema_package.WrittenNote'
 AUDIO_INPUT_M_DEF = 'nomad_voice_eln.schema_packages.schema_package.AudioInput'
@@ -83,11 +83,15 @@ def _set_text(section: dict, text: str, *, source: str, by: str) -> None:
     section['text_versions'] = versions
 
 
+MARKED_SOURCE = 'sand/marked'  # the version with what was said to sand marked
+
+
 @dataclass(frozen=True)
 class LiveTranscript:
-    text: str
+    text: str  # as transcribed
     model: str
     by: str  # user id
+    marked: str = ''  # with «…» around what was said to sand; '' = as text
 
 
 @dataclass(frozen=True)
@@ -222,6 +226,9 @@ class InputsService:
         if upload.live:
             live = upload.live
             _set_text(data, live.text, source=live.model, by=live.by)
+            if live.marked and live.marked != live.text:
+                # the current text: what the user reads, what the model gets
+                _set_text(data, live.marked, source=MARKED_SOURCE, by=live.by)
             data['transcription_status'] = 'COMPLETED'
             data['transcription_meta'] = {'transcribed_at': now}
 
@@ -306,8 +313,10 @@ class InputsService:
         text = str(section.get('text') or '').strip()
         by_user = _last_version(section).get('source') == USER_SOURCE
         if kind == 'audio' and not by_user:
-            # cut on reading: sand is not told when Whisper's text is saved
-            text = without_stop(text)
+            # marked on reading: sand is not told when Whisper's text is saved
+            text = mark_stop(text)
+            if not unmarked(text):
+                text = ''  # only the stop command: nothing was said
         return CollectedInput(
             entry_id=entry_id,
             kind=kind,

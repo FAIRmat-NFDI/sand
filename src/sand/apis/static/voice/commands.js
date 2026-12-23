@@ -45,8 +45,8 @@ const PHRASES = Object.entries(COMMANDS)
 // The stop command at the end of a transcript (Deepgram's, not the
 // recognizer's text), as a transcription writes it: with capitals and
 // punctuation, and "sand" often as a name or a word that sounds like it.
-// Keep in sync with services/stop_command.py, which cuts it from the note
-// (tests/shared/stop_command.json).
+// Keep in sync with services/marks.py, which marks it in the note
+// (tests/shared/marks.json).
 export const GREETINGS = "hey|hi|hay|hei|hello";
 export const NAMES = "sand|sam|send|sent|san|stand|sandy|sands|sandra|zand";
 export const GAP = "[^a-z]+";

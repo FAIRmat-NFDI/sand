@@ -362,14 +362,18 @@ async def test_collect_inputs_tells_whether_a_text_is_to_come(
 @pytest.mark.parametrize(
     ('said', 'source', 'text'),
     [
-        ('Spun coat. Hey Sand, stop recording.', 'whisper-large-v3', 'Spun coat.'),
+        (
+            'Spun coat. Hey Sand, stop recording.',
+            'whisper-large-v3',
+            'Spun coat. «Hey Sand, stop recording.»',
+        ),
         ('Hey Sand, stop recording.', 'whisper-large-v3', None),
         # the words a person wrote stay as they are
         ('say hey sand stop recording', 'user', 'say hey sand stop recording'),
     ],
 )
 @pytest.mark.asyncio
-async def test_collect_inputs_leaves_out_the_spoken_stop_command(said, source, text):
+async def test_collect_inputs_marks_the_spoken_stop_command(said, source, text):
     fake = _fake_with_inputs(
         audio={
             'text': said,
@@ -415,6 +419,7 @@ async def test_a_recording_with_its_live_transcript_is_stored_as_transcribed():
     assert _versions(fake, stored['live']) == [
         ('deepgram/nova-3', USER_ID, 'spun coat')
     ]
+    assert fake.archive(stored['live'] + '.archive.json')['data']['text'] == 'spun coat'
     data = fake.archive(stored['live'] + '.archive.json')['data']
     assert data['transcription_status'] == 'COMPLETED'
     # without one NOMAD transcribes the recording
@@ -716,3 +721,33 @@ async def test_concurrent_adds_keep_both_references(monkeypatch):
     assert sorted(notes) == sorted(
         entry_ref(UPLOAD_ID, handle.entry_id) for handle in (first, second)
     )
+
+
+@pytest.mark.asyncio
+async def test_a_live_transcript_with_requests_in_it_gets_a_marked_version_on_top():
+    fake = FakeNomad()
+    live = LiveTranscript(
+        text='spun coat. Hi Sand, go to step 5. Hey Sand, stop recording.',
+        model='deepgram/nova-3',
+        by=USER_ID,
+        marked='spun coat. «Hi Sand, go to step 5.» «Hey Sand, stop recording.»',
+    )
+
+    async with open_client(fake) as client:
+        service = new_service()
+        await service.create_input_collection(client, 'perov_B1_a')
+        await InputsService(service).add_audio(
+            client,
+            UPLOAD_ID,
+            AudioUpload(audio=b'AUDIO', filename='asked.webm', live=live),
+            collection_entry_id=SAND_COLLECTION_ID,
+        )
+
+    (companion,) = [n for n in fake.raw_files if n.endswith('.webm.archive.json')]
+    stored = companion.removesuffix('.archive.json')
+    # the words as heard stay a version below; the marked text is the note
+    assert _versions(fake, stored) == [
+        ('deepgram/nova-3', USER_ID, live.text),
+        ('sand/marked', USER_ID, live.marked),
+    ]
+    assert fake.archive(companion)['data']['text'] == live.marked

@@ -256,9 +256,21 @@ says it cannot answer: name the column fully.
 - "Hi sand" is often transcribed as "hi Sam", "hey send" or the like.
   Sand still acts on a request after those; if what follows is no
   request ("hey Sam, pass me the pipette"), sand stays quiet.
+- **Said again without "hi sand":** for 15 seconds after sand replied,
+  a request can be repeated or followed up without the wake word ("hi
+  sand, what is the annealing temperature?" … "annealing temperature in
+  step 6"). Only a plain request counts here: anything with a value in
+  it ("annealing temperature 130 for all samples") is dictation, and so
+  is a column name alone ("annealing temperature"); name the step or
+  ask it as a question.
+- **What you said to sand is marked in the note,** not removed:
+  `«Hi Sand, go to step 5.»`, `«Hey Sand, stop recording.»`. You see in
+  the note what sand took as a request, and the model is told to skip
+  it when it proposes updates. The words as heard stay as the version
+  below. This needs the live transcript saved (the toggle in the
+  footer); in the transcript NOMAD makes afterwards only the stop
+  command is marked.
 - English only; a headset helps, as for voice mode.
-- For now, the request words still land in the note's text. Expect them
-  there until the next update, which removes them.
 
 ## What kit-sand records
 

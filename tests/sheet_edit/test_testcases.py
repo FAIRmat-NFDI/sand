@@ -39,7 +39,8 @@ def test_every_case_resolves_on_the_synthetic_sheet(cases):
     assert len(cases) >= MIN_CASES
     for case in cases:
         assert case.text
-        assert case.edits or case.flagged or case.unresolved or case.id == 'noop'
+        nothing = ('noop', 'marked-request-is-no-edit')
+        assert case.edits or case.flagged or case.unresolved or case.id in nothing
         for want in case.edits:
             assert want.rows, case.id
 
