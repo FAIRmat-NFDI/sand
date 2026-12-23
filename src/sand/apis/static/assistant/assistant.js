@@ -11,7 +11,10 @@ import { requestsIn } from "./wake-logic.js";
 const chatEl = document.getElementById("lab-chat");
 const KEPT = 8; // turns shown; the older ones go
 
+// a wake word waiting for its request, and the recording it was said in:
+// it never carries over to another recording
 let pending = false;
+let pendingIn = null;
 // every request of the session: {at, piece, words, request, reply}
 const history = [];
 
@@ -53,9 +56,14 @@ function act(words) {
   return { request, reply: OUT_OF_SCOPE, ok: false };
 }
 
-function onPiece(piece) {
+function onPiece(piece, recording) {
+  if (recording !== pendingIn) pending = false;
+  pendingIn = recording;
   // the lab view's assistant: in the full view the user clicks
-  if (!document.body.classList.contains("lab-mode")) return;
+  if (!document.body.classList.contains("lab-mode")) {
+    pending = false;
+    return;
+  }
   const found = requestsIn(piece, pending);
   pending = found.pending;
   for (const { words, sure } of found.requests) {
