@@ -231,7 +231,7 @@ the live text, and a beep says it was understood (voice mode on) or not.
 | Say | What happens |
 |---|---|
 | "hi sand, go to step 5" / "step five" / "the fifth step" / "step 5" | step 5 is shown |
-| "hi sand, next step" / "previous step" / "go back" | the next or previous step is shown |
+| "hi sand, next step" / "previous step" / "go back" | the next or previous step is shown; at the last step, "next" answers "This is the last step." and nothing moves, as "previous" does at step 0 ("This is the first step.") |
 | "hi sand, go to experiment info" / "step 0" | the Experiment Info page is shown |
 | "hi sand, what is step 2 about" | "Step 2, Spin Coating, PbI2, Absorber. 8 values filled, 2 not filled." |
 | "hi sand, step 2 rotation speed" / "what is the rotation speed in step 2" | "Step 2, Spin Coating, rotation speed: 3000 rpm." |
