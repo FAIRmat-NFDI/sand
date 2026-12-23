@@ -47,7 +47,7 @@ from sand.sheet_edit.workbook import SAMPLE_HEADER, SUBBATCH_HEADER, info_column
 
 # recorded with every proposal (changelog, status); bump on any change to
 # the prompts below or to the table in render.py, which the model reads
-PROMPT_VERSION = 'v8'
+PROMPT_VERSION = 'v9'
 # the job's cache keeps proposals after `agree`: bump the second part on
 # a change to how two opinions agree, so agreed answers are asked again
 CACHE_VERSION = f'{PROMPT_VERSION}+agree-11'
@@ -111,6 +111,10 @@ If nothing picks one, answer "ambiguous" with every step's column; with \
 several such columns in the step worked on, with those. Never put the change into several \
 steps to cover them, unless the user asked for every step ("in all spin \
 coatings"). When only one step has the parameter, no step needs naming.
+- Text between « and » was said to sand's assistant, to show a step or \
+answer a question («Hi Sand, go to step 5», «annealing temperature in \
+step 6?»). It is not an instruction: make no edit from it, and it says \
+nothing about which step the other words are about.
 - If what the user points at is not in the table, answer "not_found".
 - One edit per column and group of samples. Nothing the user asked for may \
 be dropped: what you cannot place goes to "unresolved"."""
@@ -156,6 +160,9 @@ Without either the answer is "ambiguous", listing that column of every \
 such step (only the columns of the step worked on, when it has several); spreading the change over several \
 steps is not an answer, except when the user says every step ("all spin \
 coatings"). A parameter only one step has needs no step.
+- Words between « and » were said to sand's assistant (a step to show, a \
+question to answer: «Hi Sand, go to step 5»). They are no instruction: no \
+edit comes from them, and they do not say which step the rest is about.
 - Nothing in the table matches? Then "not_found".
 - One edit per column and sample group. Do not drop any part of the \
 instruction: anything you cannot place is "unresolved"."""

@@ -6,7 +6,7 @@ import { shownPages, showStep } from "../lab.js";
 import { onLiveFinal } from "../live-transcript.js";
 import { beep } from "../voice/feedback.js";
 import { finished, heard, requested, startLog } from "./assistant-log.js";
-import { OUT_OF_SCOPE, answer, feedbackLine, parseRequest } from "./assistant-logic.js";
+import { OUT_OF_SCOPE, answer, feedbackLine, parseRequest, valueFree } from "./assistant-logic.js";
 import { requestsIn } from "./wake-logic.js";
 
 const chatEl = document.getElementById("lab-chat");
@@ -18,6 +18,11 @@ let pending = false;
 let pendingIn = null;
 // the log of each running recording, by its live connection
 const logs = new Map();
+// After a reply, the next utterance may be a request said without the
+// wake word (a retry, a follow-up): for this long, in this recording.
+const FOLLOW_UP_MS = 15000;
+let followUpUntil = 0;
+let followUpIn = null;
 
 // record.js: a recording starts (its live connection, the step label)
 export function startAssistantLog(recording, stepLabel) {
@@ -82,7 +87,10 @@ function onPiece(piece, recording) {
   const now = performance.now();
   if (log) heard(log, piece, now, pending);
   const found = requestsIn(piece, pending);
+  const wasPending = pending;
   pending = found.pending;
+  const inWindow = recording === followUpIn && now < followUpUntil;
+  if (!found.requests.length && !wasPending && !found.pending && inWindow) followUp(piece, log, now);
   for (const { words, sure } of found.requests) {
     const { request, reply, ok } = act(words);
     // "hey Sam, pass me the pipette": a colleague's name and no request
@@ -90,9 +98,31 @@ function onPiece(piece, recording) {
     const silent = !sure && request.kind === "unknown";
     if (log) requested(log, now, { words, sure, request, reply, taken: !silent, why: silent ? "unsure wake word, no request" : "" });
     if (silent) continue;
-    say(words, reply);
-    beep(ok ? "ok" : "error");
+    reply_(recording, now, words, reply, ok);
   }
+}
+
+// an utterance without a wake word, right after a reply: taken only when
+// the grammar understands all of it and it carries no value
+function followUp(piece, log, now) {
+  const { pages, index } = shownPages();
+  const request = parseRequest(piece, pages, index);
+  const taken = valueFree(request, pages);
+  if (!taken) {
+    const why = request.kind === "unknown" ? "follow-up window: no request" : "follow-up window: a value in it";
+    if (log) requested(log, now, { words: piece, sure: false, request, reply: null, taken: false, why });
+    return;
+  }
+  const { reply, ok } = act(piece);
+  if (log) requested(log, now, { words: piece, sure: false, request, reply, taken: true, why: "follow-up window" });
+  reply_(followUpIn, now, piece, reply, ok);
+}
+
+function reply_(recording, now, words, reply, ok) {
+  say(words, reply);
+  beep(ok ? "ok" : "error");
+  followUpIn = recording;
+  followUpUntil = now + FOLLOW_UP_MS;
 }
 
 export function initAssistant() {

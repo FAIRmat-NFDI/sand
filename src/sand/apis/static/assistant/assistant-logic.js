@@ -267,6 +267,24 @@ export function grounded(facts, pages) {
   });
 }
 
+const UNIT = /\b(rpm|rpms|nm|nanometers?|nanometres?|um|µm|microns?|mm|cm|m|ml|µl|ul|microlit(?:er|re)s?|millilit(?:er|re)s?|lit(?:er|re)s?|mg|g|kg|grams?|degrees?|celsius|kelvin|percent|%|s|sec|secs|seconds?|min|mins|minutes?|h|hrs?|hours?|bar|mbar|pa|torr|v|volts?|a|w|watts?)\b/;
+
+// Said without a wake word, right after a request: a request only if it
+// carries no value. A number is allowed when it is the step's or in the
+// matched column's own name ("solvent 2 volume"); a unit never is.
+// "annealing temperature 130 for all samples" is dictation.
+export function valueFree(request, pages) {
+  if (request.kind !== "action" && request.kind !== "query") return false;
+  let words = normalise(request.words);
+  words = withoutStep(words);
+  if (request.column) {
+    for (const n of plain(request.column).match(/\d+/g) || []) words = words.replace(n, " ");
+  }
+  if (/\d/.test(words)) return false;
+  if (words.split(" ").some((w) => NUMBERS[w] !== undefined && !/^(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)$/.test(w))) return false;
+  return !UNIT.test(words);
+}
+
 // the chat panel's line for a page action
 export function feedbackLine(request) {
   switch (request.action) {

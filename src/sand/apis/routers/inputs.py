@@ -43,8 +43,8 @@ from sand.services.inputs import (
     LiveTranscript,
     normalize_audio_filename,
 )
+from sand.services.marks import mark, unmarked
 from sand.services.nomad_api import NomadAPIError
-from sand.services.stop_command import without_stop
 from sand.sheet_edit.events import assistant_event
 from sand.sheet_edit.session import (
     Confirmation,
@@ -54,6 +54,19 @@ from sand.sheet_store import SheetStore
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+
+
+def _taken_utterances(log: dict | None) -> list[str]:
+    """The utterances of the live transcript the assistant took a request
+    from, by the time of the request."""
+    if not log:
+        return []
+    said = {h.get('at'): h.get('text', '') for h in log.get('heard', [])}
+    return [
+        said[r['at']]
+        for r in log.get('requests', [])
+        if r.get('taken') and r.get('at') in said
+    ]
 
 
 @router.post(
@@ -109,13 +122,17 @@ async def add_audio(  # noqa: PLR0913
                 sending_service(request), client, upload_id, collection_entry_id
             )
             live = None
-            heard = without_stop((transcript or '').strip())
+            heard = (transcript or '').strip()
+            marked = mark(heard, _taken_utterances(log))
+            if not unmarked(marked):
+                heard = ''  # nothing but the stop command: NOMAD transcribes it
             by = (await who_am_i(client))['user_id'] if heard or log is not None else ''
             if heard:
                 live = LiveTranscript(
                     text=heard,
                     model=f'deepgram/{request.app.state.deepgram_model}',
                     by=by,
+                    marked=marked,
                 )
             result = await input_service.add_audio(
                 client,

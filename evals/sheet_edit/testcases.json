@@ -230,6 +230,18 @@
       "why": "the column's unit said in words is the column's unit: no check",
       "text": "step 2 rotation speed 4000 revolutions per minute for all samples",
       "expect": {"edits": [{"step": 2, "column": "Rotation speed", "rows": "all", "new": "4000", "check": false}]}
+    },
+    {
+      "id": "marked-request-is-no-edit",
+      "why": "«…» was said to the assistant: no edit, nothing unresolved to report as missing",
+      "text": "«Hi Sand, what's the annealing temperature in step 6?»",
+      "expect": {"edits": []}
+    },
+    {
+      "id": "marked-step-change-names-no-step",
+      "why": "«go to step 5» showed step 5; the words after it name step 2, which wins",
+      "text": "«Hi Sand, go to step 5.» step 2 rotation speed 4000 for all samples",
+      "expect": {"edits": [{"step": 2, "column": "Rotation speed", "rows": "all", "new": "4000"}]}
     }
   ]
 }

@@ -363,10 +363,17 @@ async def test_new_notes_and_live_transcripts_say_whose_they_are(services):
     assert added.status_code == HTTPStatus.OK, added.text
     assert services.notes == [('anneal', USER, '')]
     assert [r.live for r in services.recordings] == [
-        LiveTranscript(text='spun coat', model='deepgram/nova-3', by=USER),
-        LiveTranscript(text='spun coat.', model='deepgram/nova-3', by=USER),
+        LiveTranscript(
+            text='spun coat', model='deepgram/nova-3', by=USER, marked='spun coat'
+        ),
+        LiveTranscript(
+            text='spun coat. Hey Sand, stop recording.',
+            model='deepgram/nova-3',
+            by=USER,
+            marked='spun coat. «Hey Sand, stop recording.»',
+        ),
         None,  # nothing heard: NOMAD transcribes it
-        None,
+        None,  # nothing but the stop command
     ]
 
 
