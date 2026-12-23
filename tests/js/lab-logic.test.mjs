@@ -169,7 +169,7 @@ test("the strip names every step by number and short name, the shown one marked"
   const pages = labPages(VIEW);
   const strip = stepStrip(pages, 1);
   assert.deepEqual(strip.map((s) => [s.position, s.name]), [
-    [0, "Info"],
+    [0, "Exp Info"],
     [1, "Spin Coating"],
     [2, "Annealing"],
   ]);

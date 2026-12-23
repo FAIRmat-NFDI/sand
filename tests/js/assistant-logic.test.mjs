@@ -60,6 +60,11 @@ test("step N, however the number was said", () => {
     assert.deepEqual([r.kind, r.action, r.step], ["action", "step", text === "step to" ? 2 : 3], text);
   }
   assert.deepEqual([parse("go to the last step").step, parse("the first step").step], [2, 1]);
+  for (const text of ["go to experiment info", "experimental info", "the exp info", "step 0", "step zero"]) {
+    assert.deepEqual([parse(text).action, parse(text).step], ["step", 0], text);
+  }
+  assert.equal(parse("what is empty in the experiment info").query, "empty");
+  assert.equal(parse("what is empty in the experiment info").step, 0);
   assert.equal(parse("last").kind, "unknown"); // not "previous": the last step is a step
 });
 
