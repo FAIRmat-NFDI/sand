@@ -413,3 +413,26 @@ async def test_a_recording_carries_the_assistants_log(services):
         USER,
     )
     assert (event['heard'], event['requests']) == (log['heard'], [])
+
+
+async def test_a_log_that_cannot_be_stored_does_not_fail_the_recording(services):
+    services.writer.failing = True  # NOMAD refuses the event, the recording is in
+    async with api(services) as client:
+        client._transport.app.state.deepgram_model = 'nova-3'
+        sent = await client.post(
+            f'/api/input-collections/{UPLOAD}/audio',
+            params={'collection_entry_id': COLLECTION},
+            files={'file': ('rec.webm', b'AUDIO')},
+            data={
+                'assistant': json.dumps(
+                    {'heard': [{'at': 1.0, 'text': 'hi sand'}], 'requests': []}
+                )
+            },
+        )
+
+    # an error would make the browser retry, and store the recording twice
+    assert sent.status_code == HTTPStatus.OK, sent.text
+    assert len(services.recordings) == 1
+    assert not [
+        n for n in services.writer.files if n.startswith('sheet_edit/event-assistant-')
+    ]

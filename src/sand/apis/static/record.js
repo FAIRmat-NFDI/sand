@@ -174,7 +174,7 @@ export async function startRecording(stillWanted = () => true) {
       finalizing -= 1;
       renderUnsent();
     }
-    // after the flush: the last utterance is in the log then
+    // nothing reaches the log once the stop began: taken here, with the rest
     const assistant = takeAssistantLog(myConn);
     const blob = new Blob(recorded, { type: mimeType });
     if (blob.size === 0) {

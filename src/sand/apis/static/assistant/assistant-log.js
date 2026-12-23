@@ -8,7 +8,8 @@ export function startLog(stepLabel, startedAt) {
   return { step_label: stepLabel, startedAt, heard: [], requests: [] };
 }
 
-// an utterance of the live transcript, `now` in ms as `startedAt`
+// an utterance of the live transcript, `now` in ms as `startedAt`;
+// `pending`: a wake word from the previous utterance was waiting for it
 export function heard(log, text, now, pending) {
   log.heard.push({ at: seconds(now - log.startedAt), text, pending: Boolean(pending) });
 }

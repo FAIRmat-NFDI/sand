@@ -1,6 +1,7 @@
 """A sheet's updates: recordings and notes, added, revised, deleted."""
 
 import json
+import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFile
@@ -51,6 +52,7 @@ from sand.sheet_edit.session import (
 from sand.sheet_store import SheetStore
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 @router.post(
@@ -107,7 +109,7 @@ async def add_audio(  # noqa: PLR0913
             )
             live = None
             heard = without_stop((transcript or '').strip())
-            by = (await who_am_i(client))['user_id'] if heard or log else ''
+            by = (await who_am_i(client))['user_id'] if heard or log is not None else ''
             if heard:
                 live = LiveTranscript(
                     text=heard,
@@ -128,7 +130,14 @@ async def add_audio(  # noqa: PLR0913
                     at=datetime.now(timezone.utc),
                 )
                 store = SheetStore(collections.writer, client, upload_id)
-                await store.write(events=[event])
+                try:
+                    await store.write(events=[event])
+                except NomadAPIError:
+                    # the recording is stored: an error here would make the
+                    # browser retry it, and store it twice
+                    logger.warning(
+                        'assistant log of %s not stored', result.entry_id, exc_info=True
+                    )
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 
