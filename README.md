@@ -267,7 +267,10 @@ in its NOMAD upload (`sheet_edit/event-*.json`): each time the model
 read an update, each finished run (the changes it proposed, with their
 warnings), and each decision (reject with its reason, tick again,
 Confirm all, Reset all), with your NOMAD user name or id and the time.
-Entries are only added, never changed. They hold your words, so they
+A recording made in the lab view also brings what the assistant heard
+in it (each utterance of the live transcript) and what it did with each
+request (the words, how it understood them, its reply), so a request
+that went wrong can be traced. Entries are only added, never changed. They hold your words, so they
 stay in the draft's upload: sending a batch to NOMAD sends the Excel
 only.
 

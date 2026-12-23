@@ -5,6 +5,7 @@
 import { shownPages, showStep } from "../lab.js";
 import { onLiveFinal } from "../live-transcript.js";
 import { beep } from "../voice/feedback.js";
+import { finished, heard, requested, startLog } from "./assistant-log.js";
 import { OUT_OF_SCOPE, answer, feedbackLine, parseRequest } from "./assistant-logic.js";
 import { requestsIn } from "./wake-logic.js";
 
@@ -15,11 +16,24 @@ const KEPT = 8; // turns shown; the older ones go
 // it never carries over to another recording
 let pending = false;
 let pendingIn = null;
-// every request of the session: {at, piece, words, request, reply}
-const history = [];
+// the log of each running recording, by its live connection
+const logs = new Map();
 
-export function requestHistory() {
-  return history;
+// record.js: a recording starts (its live connection, the step label)
+export function startAssistantLog(recording, stepLabel) {
+  if (recording) logs.set(recording, startLog(stepLabel, performance.now()));
+}
+
+// record.js: the recording is uploaded; what to send, or null
+export function takeAssistantLog(recording) {
+  const log = logs.get(recording);
+  logs.delete(recording);
+  return finished(log);
+}
+
+// record.js: the recording is discarded, its log with it
+export function dropAssistantLog(recording) {
+  logs.delete(recording);
 }
 
 function say(words, reply) {
@@ -64,14 +78,18 @@ function onPiece(piece, recording) {
     pending = false;
     return;
   }
+  const log = logs.get(recording);
+  const now = performance.now();
+  if (log) heard(log, piece, now, pending);
   const found = requestsIn(piece, pending);
   pending = found.pending;
   for (const { words, sure } of found.requests) {
     const { request, reply, ok } = act(words);
-    history.push({ at: new Date().toISOString(), piece, words, sure, request, reply });
     // "hey Sam, pass me the pipette": a colleague's name and no request
     // in the words is talk to people, not to sand
-    if (!sure && request.kind === "unknown") continue;
+    const silent = !sure && request.kind === "unknown";
+    if (log) requested(log, now, { words, sure, request, reply, taken: !silent, why: silent ? "unsure wake word, no request" : "" });
+    if (silent) continue;
     say(words, reply);
     beep(ok ? "ok" : "error");
   }

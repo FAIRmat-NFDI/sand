@@ -367,3 +367,49 @@ async def test_new_notes_and_live_transcripts_say_whose_they_are(services):
         None,  # nothing heard: NOMAD transcribes it
         None,
     ]
+
+
+async def test_a_recording_carries_the_assistants_log(services):
+    params = {'collection_entry_id': COLLECTION}
+    log = {
+        'step_label': '',
+        'heard': [{'at': 1.0, 'text': 'hi sand next step', 'pending': False}],
+        'requests': [],
+    }
+    async with api(services) as client:
+        client._transport.app.state.deepgram_model = 'nova-3'
+        with_log = await client.post(
+            f'/api/input-collections/{UPLOAD}/audio',
+            params=params,
+            files={'file': ('rec.webm', b'AUDIO')},
+            data={'assistant': json.dumps(log)},
+        )
+        without = await client.post(
+            f'/api/input-collections/{UPLOAD}/audio',
+            params=params,
+            files={'file': ('rec.webm', b'AUDIO')},
+        )
+        broken = await client.post(
+            f'/api/input-collections/{UPLOAD}/audio',
+            params=params,
+            files={'file': ('rec.webm', b'AUDIO')},
+            data={'assistant': '[not json'},
+        )
+
+    assert (with_log.status_code, without.status_code) == (HTTPStatus.OK, HTTPStatus.OK)
+    assert broken.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert [r.filename for r in services.recordings] == [
+        'rec.webm',
+        'rec.webm',
+    ]  # not the broken one
+    (event,) = [
+        json.loads(content)
+        for name, content in services.writer.files.items()
+        if name.startswith('sheet_edit/event-assistant-')
+    ]
+    assert (event['kind'], event['input'], event['user_id']) == (
+        'assistant',
+        'a1',
+        USER,
+    )
+    assert (event['heard'], event['requests']) == (log['heard'], [])

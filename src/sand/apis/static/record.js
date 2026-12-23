@@ -2,6 +2,7 @@
 // an audio file, and keeping a recording whose upload failed.
 
 import { experimentUrl, loginRefused, sessionState } from "./api.js";
+import { dropAssistantLog, startAssistantLog, takeAssistantLog } from "./assistant/assistant.js";
 import { lockExperimentSelect, requireExperiment } from "./experiments.js";
 import { reportNewInput } from "./inputs.js";
 import { labStepLabel } from "./lab.js";
@@ -133,6 +134,7 @@ export async function startRecording(stillWanted = () => true) {
       // close this recording's relay without flushing: nothing is saved,
       // and it gives up the panel, so no late finals repaint it
       stopLiveTranscript(myConn, true);
+      dropAssistantLog(myConn);
       stream.getTracks().forEach((t) => t.stop());
       if (mediaRecorder === recorder) {
         // only reset shared state if no newer recording took over
@@ -172,6 +174,8 @@ export async function startRecording(stillWanted = () => true) {
       finalizing -= 1;
       renderUnsent();
     }
+    // after the flush: the last utterance is in the log then
+    const assistant = takeAssistantLog(myConn);
     const blob = new Blob(recorded, { type: mimeType });
     if (blob.size === 0) {
       showError("No audio recorded.");
@@ -185,6 +189,7 @@ export async function startRecording(stillWanted = () => true) {
       experiment,
       transcript: storeLive ? liveTranscript : "",
       label,
+      assistant,
       time: new Date(),
     };
     let outcome = "unsent";
@@ -203,6 +208,7 @@ export async function startRecording(stillWanted = () => true) {
   };
 
   const myConn = startLiveTranscript();
+  startAssistantLog(myConn, stepLabel);
   // timeslice: periodic chunks feed the live stream; the local blob is
   // assembled from the same chunks, so the stored audio is unchanged
   recorder.start(250);
@@ -247,7 +253,7 @@ function audioExtension(blob) {
 
 // Resolves to "saved", "login" (NOMAD did not accept the login) or
 // "failed". Shows the error itself, except for "login".
-async function uploadAudio(blobOrFile, experiment, transcript, label) {
+async function uploadAudio(blobOrFile, experiment, transcript, label, assistant = null) {
   if (!experiment) return "failed";
   pendingUploads += 1;
   renderUnsent();
@@ -258,7 +264,7 @@ async function uploadAudio(blobOrFile, experiment, transcript, label) {
   });
   await previous;
   try {
-    return await sendAudio(blobOrFile, experiment, transcript, label);
+    return await sendAudio(blobOrFile, experiment, transcript, label, assistant);
   } finally {
     pendingUploads -= 1;
     if (pendingUploads === 0) {
@@ -271,7 +277,7 @@ async function uploadAudio(blobOrFile, experiment, transcript, label) {
   }
 }
 
-async function sendAudio(blobOrFile, experiment, transcript, label) {
+async function sendAudio(blobOrFile, experiment, transcript, label, assistant) {
   recordBtn.disabled = true;
   uploadBtn.disabled = true;
   statusEl.textContent = "Uploading audio to NOMAD...";
@@ -288,6 +294,8 @@ async function sendAudio(blobOrFile, experiment, transcript, label) {
   // and the automatic whisper run is skipped
   if (transcript) form.append("transcript", transcript);
   if (label) form.append("label", label);
+  // the assistant's log of the recording: stored as an event next to it
+  if (assistant) form.append("assistant", JSON.stringify(assistant));
 
   try {
     const res = await fetch(experimentUrl(experiment, "audio"), { method: "POST", body: form });
@@ -315,7 +323,7 @@ async function sendAudio(blobOrFile, experiment, transcript, label) {
 
 // Resolves to "saved" or "unsent".
 async function uploadRecording(item) {
-  const result = await uploadAudio(item.blob, item.experiment, item.transcript, item.label);
+  const result = await uploadAudio(item.blob, item.experiment, item.transcript, item.label, item.assistant);
   if (result === "saved") {
     unsent = unsent.filter((other) => other !== item);
   } else {
