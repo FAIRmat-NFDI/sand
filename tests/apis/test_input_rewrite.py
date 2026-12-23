@@ -4,8 +4,9 @@ the next job reads it and the updates after it again."""
 import json
 from http import HTTPStatus
 
+import httpx
 import pytest
-from nomad_fakes import COLLECTION, UPLOAD, USER, FakeServices, api, note
+from nomad_fakes import COLLECTION, UPLOAD, USER, FakeServices, api, nomad_down, note
 
 from sand.services.inputs import CollectedInput, LiveTranscript
 from sand.sheet_edit.session import CONFIRMATIONS_FILE, STATUS_FILE
@@ -366,4 +367,80 @@ async def test_new_notes_and_live_transcripts_say_whose_they_are(services):
         LiveTranscript(text='spun coat.', model='deepgram/nova-3', by=USER),
         None,  # nothing heard: NOMAD transcribes it
         None,
+    ]
+
+
+async def test_a_recording_carries_the_assistants_log(services):
+    params = {'collection_entry_id': COLLECTION}
+    log = {
+        'step_label': '',
+        'heard': [{'at': 1.0, 'text': 'hi sand next step', 'pending': False}],
+        'requests': [],
+    }
+    async with api(services) as client:
+        client._transport.app.state.deepgram_model = 'nova-3'
+        with_log = await client.post(
+            f'/api/input-collections/{UPLOAD}/audio',
+            params=params,
+            files={'file': ('rec.webm', b'AUDIO')},
+            data={'assistant': json.dumps(log)},
+        )
+        without = await client.post(
+            f'/api/input-collections/{UPLOAD}/audio',
+            params=params,
+            files={'file': ('rec.webm', b'AUDIO')},
+        )
+        broken = await client.post(
+            f'/api/input-collections/{UPLOAD}/audio',
+            params=params,
+            files={'file': ('rec.webm', b'AUDIO')},
+            data={'assistant': '[not json'},
+        )
+
+    assert (with_log.status_code, without.status_code) == (HTTPStatus.OK, HTTPStatus.OK)
+    assert broken.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert [r.filename for r in services.recordings] == [
+        'rec.webm',
+        'rec.webm',
+    ]  # not the broken one
+    (event,) = [
+        json.loads(content)
+        for name, content in services.writer.files.items()
+        if name.startswith('sheet_edit/event-assistant-')
+    ]
+    assert (event['kind'], event['input'], event['user_id']) == (
+        'assistant',
+        'a1',
+        USER,
+    )
+    assert (event['heard'], event['requests']) == (log['heard'], [])
+
+
+@pytest.mark.parametrize(
+    'failure',
+    [nomad_down('upload_raw_file'), httpx.ReadTimeout('NOMAD did not answer')],
+    ids=['refused', 'timed out'],
+)
+async def test_a_log_that_cannot_be_stored_does_not_fail_the_recording(
+    services, failure
+):
+    services.writer.failure = failure  # the event write fails, the recording is in
+    async with api(services) as client:
+        client._transport.app.state.deepgram_model = 'nova-3'
+        sent = await client.post(
+            f'/api/input-collections/{UPLOAD}/audio',
+            params={'collection_entry_id': COLLECTION},
+            files={'file': ('rec.webm', b'AUDIO')},
+            data={
+                'assistant': json.dumps(
+                    {'heard': [{'at': 1.0, 'text': 'hi sand'}], 'requests': []}
+                )
+            },
+        )
+
+    # an error would make the browser retry, and store the recording twice
+    assert sent.status_code == HTTPStatus.OK, sent.text
+    assert len(services.recordings) == 1
+    assert not [
+        n for n in services.writer.files if n.startswith('sheet_edit/event-assistant-')
     ]

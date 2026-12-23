@@ -1,5 +1,10 @@
 """A sheet's updates: recordings and notes, added, revised, deleted."""
 
+import json
+import logging
+from datetime import datetime, timezone
+
+import httpx
 from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFile
 
 from sand.apis.deps import get_bearer_token
@@ -40,6 +45,7 @@ from sand.services.inputs import (
 )
 from sand.services.nomad_api import NomadAPIError
 from sand.services.stop_command import without_stop
+from sand.sheet_edit.events import assistant_event
 from sand.sheet_edit.session import (
     Confirmation,
     confirmations_json,
@@ -47,6 +53,7 @@ from sand.sheet_edit.session import (
 from sand.sheet_store import SheetStore
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 @router.post(
@@ -60,6 +67,7 @@ async def add_audio(  # noqa: PLR0913
     *,
     transcript: str | None = Form(None),
     label: str = Form(''),
+    assistant: str | None = Form(None),
 ) -> InputCollectionResponse:
     """Add audio to an InputCollection entry, optionally labeled.
 
@@ -69,6 +77,9 @@ async def add_audio(  # noqa: PLR0913
     to the store_live_transcript config): the AudioInput is then created
     pre-transcribed and whisper is skipped. Absent -> the live text was
     display-only and whisper transcribes the audio (issue #47).
+    `assistant`: the lab view assistant's log of the recording (JSON),
+    stored as an event in `sheet_edit/` once the recording is stored (a
+    second request: one NOMAD request writes one directory).
     """
     collections = collections_service(request)
     input_service = inputs_service(request)
@@ -83,6 +94,14 @@ async def add_audio(  # noqa: PLR0913
         )
 
     audio = await read_upload(file)
+    log = None
+    if assistant:
+        try:
+            log = json.loads(assistant)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail='assistant: not JSON') from exc
+        if not isinstance(log, dict):
+            raise HTTPException(status_code=422, detail='assistant: not an object')
 
     try:
         async with upload_lock(upload_id), collections.build_client(token) as client:
@@ -91,11 +110,12 @@ async def add_audio(  # noqa: PLR0913
             )
             live = None
             heard = without_stop((transcript or '').strip())
+            by = (await who_am_i(client))['user_id'] if heard or log is not None else ''
             if heard:
                 live = LiveTranscript(
                     text=heard,
                     model=f'deepgram/{request.app.state.deepgram_model}',
-                    by=(await who_am_i(client))['user_id'],
+                    by=by,
                 )
             result = await input_service.add_audio(
                 client,
@@ -103,6 +123,22 @@ async def add_audio(  # noqa: PLR0913
                 AudioUpload(audio=audio, filename=filename, label=label, live=live),
                 collection_entry_id=collection_entry_id,
             )
+            if log is not None:
+                event = assistant_event(
+                    log,
+                    input_id=result.entry_id,
+                    user_id=by,
+                    at=datetime.now(timezone.utc),
+                )
+                store = SheetStore(collections.writer, client, upload_id)
+                try:
+                    await store.write(events=[event])
+                except (NomadAPIError, httpx.HTTPError):
+                    # the recording is stored: an error here would make the
+                    # browser retry it, and store it twice
+                    logger.warning(
+                        'assistant log of %s not stored', result.entry_id, exc_info=True
+                    )
     except NomadAPIError as exc:
         raise http_error(exc) from exc
 

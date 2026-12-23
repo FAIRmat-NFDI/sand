@@ -38,6 +38,25 @@ def decision_event(kind: str, by: str, at: datetime, **fields) -> Event:
     )
 
 
+def assistant_event(log: dict, *, input_id: str, user_id: str, at: datetime) -> Event:
+    """What the lab view's assistant heard and did during one recording
+    (the browser's log, sent with the recording): every utterance of the
+    live transcript, every request with its parse and reply."""
+    stamp = at.strftime('%Y%m%dT%H%M%S%f')
+    return _event(
+        f'assistant-{stamp}-{uuid.uuid4().hex[:8]}',
+        'assistant',
+        at,
+        {
+            'input': input_id,
+            'user_id': user_id,
+            'step_label': log.get('step_label', ''),
+            'heard': log.get('heard', []),
+            'requests': log.get('requests', []),
+        },
+    )
+
+
 def _job(job_id: str) -> str:
     # Temporal's ids hold characters a file name should not
     return uuid.uuid5(uuid.NAMESPACE_URL, job_id).hex[:16]
