@@ -38,6 +38,7 @@ export function normalise(text) {
 
 const STEP_N = /\b(?:the\s+)?step\s+(?:number\s+)?(\S+)/; // "step 3"
 const N_STEP = /\b(?:the\s+)?(\S+)\s+step\b/; // "the third step"
+const INFO = /\b(?:the\s+)?(?:experiment|experimental|exp)\s+info(?:rmation)?\b/; // step 0
 
 function numberOf(word) {
   const named = NUMBERS[word] ?? HEARD_NUMBERS[word];
@@ -54,6 +55,7 @@ function stepMatch(words) {
     const step = m && numberOf(m[1]);
     if (step !== null && step !== undefined) return { step, re };
   }
+  if (INFO.test(words)) return { step: 0, re: INFO };
   return null;
 }
 

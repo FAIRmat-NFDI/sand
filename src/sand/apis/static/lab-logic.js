@@ -106,7 +106,7 @@ export function gotText(items, known) {
 export function stepStrip(pages, index) {
   return pages.map((page, i) => ({
     position: page.position,
-    name: page.position === 0 ? "Info" : page.title.replace(/^\d+[.:]\s*/, ""),
+    name: page.position === 0 ? "Exp Info" : page.title.replace(/^\d+[.:]\s*/, ""),
     current: i === index,
   }));
 }
