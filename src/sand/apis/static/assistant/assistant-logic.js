@@ -267,14 +267,22 @@ export function grounded(facts, pages) {
   });
 }
 
-const UNIT = /\b(rpm|rpms|nm|nanometers?|nanometres?|um|µm|microns?|mm|cm|m|ml|µl|ul|microlit(?:er|re)s?|millilit(?:er|re)s?|lit(?:er|re)s?|mg|g|kg|grams?|degrees?|celsius|kelvin|percent|%|s|sec|secs|seconds?|min|mins|minutes?|h|hrs?|hours?|bar|mbar|pa|torr|v|volts?|a|w|watts?)\b/;
+// one-letter units left out: "a" is also the article, and a digit before
+// them already decides
+const UNIT = /\b(rpm|rpms|nm|nanometers?|nanometres?|um|µm|microns?|mm|cm|ml|µl|ul|microlit(?:er|re)s?|millilit(?:er|re)s?|lit(?:er|re)s?|mg|kg|grams?|degrees?|celsius|kelvin|percent|%|sec|secs|seconds?|min|mins|minutes?|hrs?|hours?|bar|mbar|pa|torr|volts?|watts?)\b/;
+const QUESTION = /^\s*(what|which|how|read|is|tell)\b|\?\s*$/i;
 
 // Said without a wake word, right after a request: a request only if it
 // carries no value. A number is allowed when it is the step's or in the
 // matched column's own name ("solvent 2 volume"); a unit never is.
-// "annealing temperature 130 for all samples" is dictation.
+// "annealing temperature 130 for all samples" is dictation. So is a
+// column name alone ("annealing temperature" | pause | "130 for all
+// samples"): a column question needs a step named or a question form.
+// The recording's own commands are voice mode's, not a follow-up.
 export function valueFree(request, pages) {
   if (request.kind !== "action" && request.kind !== "query") return false;
+  if (request.kind === "action" && /_note$/.test(request.action)) return false;
+  if (request.query === "column" && stepNumber(normalise(request.words)) === null && !QUESTION.test(request.words)) return false;
   let words = normalise(request.words);
   words = withoutStep(words);
   if (request.column) {

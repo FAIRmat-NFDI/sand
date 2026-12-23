@@ -4,6 +4,7 @@
 
 import { shownPages, showStep } from "../lab.js";
 import { onLiveFinal } from "../live-transcript.js";
+import { stopSaidIn } from "../voice/commands.js";
 import { beep } from "../voice/feedback.js";
 import { finished, heard, requested, startLog } from "./assistant-log.js";
 import { OUT_OF_SCOPE, answer, feedbackLine, parseRequest, valueFree } from "./assistant-logic.js";
@@ -90,7 +91,8 @@ function onPiece(piece, recording) {
   const wasPending = pending;
   pending = found.pending;
   const inWindow = recording === followUpIn && now < followUpUntil;
-  if (!found.requests.length && !wasPending && !found.pending && inWindow) followUp(piece, log, now);
+  const plain = !found.requests.length && !wasPending && !found.pending && !stopSaidIn(piece);
+  if (plain && inWindow) followUp(piece, log, now);
   for (const { words, sure } of found.requests) {
     const { request, reply, ok } = act(words);
     // "hey Sam, pass me the pipette": a colleague's name and no request
@@ -109,7 +111,7 @@ function followUp(piece, log, now) {
   const request = parseRequest(piece, pages, index);
   const taken = valueFree(request, pages);
   if (!taken) {
-    const why = request.kind === "unknown" ? "follow-up window: no request" : "follow-up window: a value in it";
+    const why = request.kind === "unknown" ? "follow-up window: no request" : "follow-up window: not a plain request";
     if (log) requested(log, now, { words: piece, sure: false, request, reply: null, taken: false, why });
     return;
   }

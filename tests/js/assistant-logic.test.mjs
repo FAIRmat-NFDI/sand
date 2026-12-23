@@ -152,6 +152,10 @@ test("the out-of-scope line and the feedback lines", () => {
 test("a follow-up without the wake word: a request only when it carries no value", () => {
   const free = (text) => valueFree(parse(text), PAGES);
   assert.equal(free("annealing temperature in step 2?"), true);
+  assert.equal(free("what is the annealing temperature"), true);
+  assert.equal(free("what is a rotation speed in step 2"), true); // "a" is no unit
+  assert.equal(free("annealing temperature"), false); // dictation split by a pause: "… | 130 for all samples"
+  assert.equal(free("stop recording"), false);
   assert.equal(free("go to step 1"), true);
   assert.equal(free("the second step"), true);
   assert.equal(free("solvent 1 volume in step 2"), true); // the column's own number

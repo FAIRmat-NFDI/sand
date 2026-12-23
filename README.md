@@ -259,9 +259,10 @@ says it cannot answer: name the column fully.
 - **Said again without "hi sand":** for 15 seconds after sand replied,
   a request can be repeated or followed up without the wake word ("hi
   sand, what is the annealing temperature?" … "annealing temperature in
-  step 6"). Only a plain request counts here; anything with a value in
-  it ("annealing temperature 130 for all samples") is dictation and
-  stays in the note.
+  step 6"). Only a plain request counts here: anything with a value in
+  it ("annealing temperature 130 for all samples") is dictation, and so
+  is a column name alone ("annealing temperature"); name the step or
+  ask it as a question.
 - **What you said to sand is marked in the note,** not removed:
   `«Hi Sand, go to step 5.»`, `«Hey Sand, stop recording.»`. You see in
   the note what sand took as a request, and the model is told to skip

@@ -43,7 +43,7 @@ from sand.services.inputs import (
     LiveTranscript,
     normalize_audio_filename,
 )
-from sand.services.marks import mark, unmarked
+from sand.services.marks import Utterance, mark, mark_stop, unmarked
 from sand.services.nomad_api import NomadAPIError
 from sand.sheet_edit.events import assistant_event
 from sand.sheet_edit.session import (
@@ -56,16 +56,17 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-def _taken_utterances(log: dict | None) -> list[str]:
+def _taken_utterances(log: dict | None) -> list[Utterance]:
     """The utterances of the live transcript the assistant took a request
-    from, by the time of the request."""
+    from, by the time of the request (one utterance may hold two)."""
     if not log:
         return []
-    said = {h.get('at'): h.get('text', '') for h in log.get('heard', [])}
+    heard = {h.get('at'): h for h in log.get('heard', [])}
+    times = {r.get('at') for r in log.get('requests', []) if r.get('taken')}
     return [
-        said[r['at']]
-        for r in log.get('requests', [])
-        if r.get('taken') and r.get('at') in said
+        Utterance(str(h.get('text', '')), bool(h.get('pending')))
+        for at, h in heard.items()
+        if at in times
     ]
 
 
@@ -124,7 +125,7 @@ async def add_audio(  # noqa: PLR0913
             live = None
             heard = (transcript or '').strip()
             marked = mark(heard, _taken_utterances(log))
-            if not unmarked(marked):
+            if not unmarked(mark_stop(heard)):
                 heard = ''  # nothing but the stop command: NOMAD transcribes it
             by = (await who_am_i(client))['user_id'] if heard or log is not None else ''
             if heard:

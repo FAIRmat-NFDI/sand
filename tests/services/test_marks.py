@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from sand.services.marks import mark, mark_requests, mark_stop, unmarked
+from sand.services.marks import Utterance, mark, mark_requests, mark_stop, unmarked
 
 SHARED = Path(__file__).parents[1] / 'shared' / 'marks.json'
 CASES = json.loads(SHARED.read_text(encoding='utf-8'))['cases']
@@ -31,7 +31,10 @@ LIVE = (
 
 
 def test_the_utterances_the_assistant_took_requests_from_are_marked():
-    taken = ['Hi, Sand. Go to step 5.', 'annealing temperature in step 6?']
+    taken = [
+        Utterance('Hi, Sand. Go to step 5.'),
+        Utterance('annealing temperature in step 6?'),
+    ]
     assert mark(LIVE, taken) == (
         'spin coating at 3000 rpm for all samples. «Hi, Sand. Go to step 5.» '
         'then annealing at 100 degrees. «annealing temperature in step 6?» '
@@ -42,19 +45,54 @@ def test_the_utterances_the_assistant_took_requests_from_are_marked():
 def test_the_mark_starts_at_the_wake_word_not_at_the_utterance():
     text = 'okay and then, hi sand what is empty in step 4'
     assert (
-        mark_requests(text, [text])
+        mark_requests(text, [Utterance(text)])
         == 'okay and then, «hi sand what is empty in step 4»'
     )
 
 
+def test_a_wake_word_before_a_pause_is_marked_with_the_request_after_it():
+    text = 'spun coat. Hi, Sand. Go to step 5. then annealing.'
+    taken = [Utterance('Go to step 5.', pending=True)]
+    assert (
+        mark_requests(text, taken)
+        == 'spun coat. «Hi, Sand. Go to step 5.» then annealing.'
+    )
+    # two requests in the piece after the pause: the whole piece
+    text = 'dry. Hi Sand. go to step 5. Hi Sand, what is the rotation speed?'
+    taken = [Utterance('go to step 5. Hi Sand, what is the rotation speed?', True)]
+    assert (
+        mark_requests(text, taken)
+        == 'dry. «Hi Sand. go to step 5. Hi Sand, what is the rotation speed?»'
+    )
+    # no wake word before it (lost): the piece alone
+    taken = [Utterance('go to step 5.', True)]
+    assert mark_requests('dry. go to step 5.', taken) == 'dry. «go to step 5.»'
+
+
+def test_a_repeated_piece_marks_the_one_taken():
+    text = 'next step. hi sand go to step 2. next step.'
+    taken = [Utterance('hi sand go to step 2.'), Utterance('next step.')]
+    assert (
+        mark_requests(text, taken) == 'next step. «hi sand go to step 2.» «next step.»'
+    )
+    # a follow-up that repeats the words of the marked request
+    text = 'hi sand go to step 5. go to step 5.'
+    taken = [Utterance('hi sand go to step 5.'), Utterance('go to step 5.')]
+    assert mark_requests(text, taken) == '«hi sand go to step 5.» «go to step 5.»'
+
+
 def test_an_utterance_not_in_the_transcript_or_marked_already_is_left():
     text = 'the film is dry. «hi sand next step»'
-    assert mark_requests(text, ['hi sand next step', 'hi sand previous step']) == text
-    assert mark_requests(text, ['']) == text
+    taken = [Utterance('hi sand next step'), Utterance('hi sand previous step')]
+    assert mark_requests(text, taken) == text
+    assert mark_requests(text, [Utterance('')]) == text
+    # never a mark inside a mark
+    text = 'a «hi sand go to step 5 please» b'
+    assert mark_requests(text, [Utterance('go to step 5')]) == text
 
 
 def test_the_note_without_what_was_said_to_sand():
-    marked = mark(LIVE, ['Hi, Sand. Go to step 5.'])
+    marked = mark(LIVE, [Utterance('Hi, Sand. Go to step 5.')])
     assert unmarked(marked) == (
         'spin coating at 3000 rpm for all samples. then annealing at 100 degrees. '
         'annealing temperature in step 6? Hey Sam, pass me the pipette.'

@@ -384,6 +384,15 @@ async def test_a_recording_carries_the_assistants_log(services):
         'heard': [{'at': 1.0, 'text': 'hi sand next step', 'pending': False}],
         'requests': [],
     }
+    only_requests = {
+        'step_label': '',
+        'heard': [
+            {'at': 1.0, 'text': 'Hi Sand.', 'pending': True},
+            {'at': 2.0, 'text': 'go to step 5.', 'pending': True},
+            {'at': 3.0, 'text': 'Hey Sand, stop recording.', 'pending': False},
+        ],
+        'requests': [{'at': 2.0, 'words': 'go to step 5', 'taken': True}],
+    }
     async with api(services) as client:
         client._transport.app.state.deepgram_model = 'nova-3'
         with_log = await client.post(
@@ -391,6 +400,15 @@ async def test_a_recording_carries_the_assistants_log(services):
             params=params,
             files={'file': ('rec.webm', b'AUDIO')},
             data={'assistant': json.dumps(log)},
+        )
+        asked = await client.post(
+            f'/api/input-collections/{UPLOAD}/audio',
+            params=params,
+            files={'file': ('rec.webm', b'AUDIO')},
+            data={
+                'assistant': json.dumps(only_requests),
+                'transcript': 'Hi Sand. go to step 5. Hey Sand, stop recording.',
+            },
         )
         without = await client.post(
             f'/api/input-collections/{UPLOAD}/audio',
@@ -404,15 +422,21 @@ async def test_a_recording_carries_the_assistants_log(services):
             data={'assistant': '[not json'},
         )
 
-    assert (with_log.status_code, without.status_code) == (HTTPStatus.OK, HTTPStatus.OK)
+    assert (with_log.status_code, asked.status_code) == (HTTPStatus.OK, HTTPStatus.OK)
+    assert without.status_code == HTTPStatus.OK
     assert broken.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
     assert [r.filename for r in services.recordings] == [
         'rec.webm',
         'rec.webm',
+        'rec.webm',
     ]  # not the broken one
-    (event,) = [
+    # said to sand only, yet kept: the user sees what was asked
+    assert services.recordings[1].live.marked == (
+        '«Hi Sand. go to step 5.» «Hey Sand, stop recording.»'
+    )
+    event, _ = [
         json.loads(content)
-        for name, content in services.writer.files.items()
+        for name, content in sorted(services.writer.files.items())
         if name.startswith('sheet_edit/event-assistant-')
     ]
     assert (event['kind'], event['input'], event['user_id']) == (
