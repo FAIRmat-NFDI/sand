@@ -7,8 +7,9 @@ Protocol (client side):
   3. send audio chunks as binary frames;
   4. send {"type": "relay-stop"} (or just close) - sand tells Deepgram to
      flush, relays the remaining final transcripts, then closes.
-Deepgram's Results messages are forwarded verbatim; the client reads
-channel.alternatives[0].transcript and is_final.
+Deepgram's messages are forwarded verbatim; the client reads
+channel.alternatives[0].transcript, is_final, speech_final and
+UtteranceEnd.
 
         WebSocket #1            WebSocket #2
   browser ◀════════▶ sand backend ◀════════▶ api.deepgram.com

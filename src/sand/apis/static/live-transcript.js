@@ -20,6 +20,15 @@ export function onLiveText(handler) {
   textHandler = handler;
 }
 
+// Gets each utterance of the running recording as it ends: what was said
+// between two pauses, and the recording it belongs to (its connection,
+// to tell two recordings apart).
+let finalHandler = () => {};
+
+export function onLiveFinal(handler) {
+  finalHandler = handler;
+}
+
 const liveTranscriptEl = document.getElementById("live-transcript");
 const liveFinalEl = document.getElementById("live-final");
 const liveInterimEl = document.getElementById("live-interim");
@@ -66,6 +75,8 @@ export function startLiveTranscript() {
     // resolved on close is this recording's text even if another
     // recording has taken over the panel meanwhile
     finals: "",
+    // the finals of the utterance still being spoken
+    utterance: "",
     // a discarded recording has nothing to save: closed without flushing
     discarded: false,
     finish: null,
@@ -97,12 +108,27 @@ export function startLiveTranscript() {
       if (conn.stopped) ws.send(JSON.stringify({ type: "relay-stop" }));
       return;
     }
+    // is_final closes a stretch of audio, not a sentence: one utterance
+    // can come as several finals ("Hi Sand, go to step" + "five."). The
+    // pause is speech_final, or UtteranceEnd when noise hides it.
+    const utteranceEnded = () => {
+      const said = conn.utterance;
+      conn.utterance = "";
+      if (said && !conn.stopped) finalHandler(said, conn);
+    };
+    if (msg.type === "UtteranceEnd") {
+      utteranceEnded();
+      return;
+    }
     const alt = msg.channel && msg.channel.alternatives && msg.channel.alternatives[0];
     if (!alt) return;
     if (msg.is_final) {
       if (alt.transcript) {
         conn.finals += (conn.finals ? " " : "") + alt.transcript;
+        conn.utterance += (conn.utterance ? " " : "") + alt.transcript;
       }
+      // the pause can come on an empty final
+      if (msg.speech_final) utteranceEnded();
     }
     if (liveConn === conn) {
       // drain finals of a stopped recording still render, unless a newer

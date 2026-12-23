@@ -220,6 +220,46 @@ shows the label.
   the step in your words.
 - Every proposed change shows its step before you confirm it.
 
+### Asking sand while you record
+
+In the lab view, while a recording runs, you can ask sand to change the
+step on the screen or to read something from the draft, without touching
+anything. Say **"hi sand"** or **"hey sand"**, then the request, then
+pause. The recording runs on; the request is answered on the right, under
+the live text, and a beep says it was understood (voice mode on) or not.
+
+| Say | What happens |
+|---|---|
+| "hi sand, go to step 5" / "step five" / "the fifth step" / "step 5" | step 5 is shown |
+| "hi sand, next step" / "previous step" / "go back" | the next or previous step is shown; at the last step, "next" answers "This is the last step." and nothing moves, as "previous" does at step 0 ("This is the first step.") |
+| "hi sand, go to experiment info" / "step 0" | the Experiment Info page is shown |
+| "hi sand, what is step 2 about" | "Step 2, Spin Coating, PbI2, Absorber. 8 values filled, 2 not filled." |
+| "hi sand, step 2 rotation speed" / "what is the rotation speed in step 2" | "Step 2, Spin Coating, rotation speed: 3000 rpm." |
+| "hi sand, rotation speed" (no step named) | the same, for the step on the screen |
+| "hi sand, what is empty in step 4" / "what is missing" | the columns not filled yet, and those filled for some samples only |
+| "hi sand, how many samples" | "42 samples." |
+| "hi sand, which step is this" | the step on the screen |
+| "hey sand, stop recording" | stops, as in voice mode |
+
+Column names are matched to the draft's own headers, units aside:
+"solvent volume" finds "Solvent 1 volume [uL]". When two columns fit
+equally ("solvent name" with two solvents), sand asks for nothing and
+says it cannot answer: name the column fully.
+
+- **Sand knows only this draft.** A question about anything else ("what
+  is the boiling point of ethanol") gets "Sorry, that is not something I
+  can answer. I only know this draft."
+- **Going to another step to look does not change your note.** Its label
+  stays the step you started on; what you say decides what is updated.
+- **A pause right after "hi sand" is fine:** the next thing you say is
+  the request.
+- "Hi sand" is often transcribed as "hi Sam", "hey send" or the like.
+  Sand still acts on a request after those; if what follows is no
+  request ("hey Sam, pass me the pipette"), sand stays quiet.
+- English only; a headset helps, as for voice mode.
+- For now, the request words still land in the note's text. Expect them
+  there until the next update, which removes them.
+
 ## What kit-sand records
 
 To find out how well kit-sand works in the lab, every draft keeps a log
