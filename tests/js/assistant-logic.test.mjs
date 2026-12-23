@@ -155,6 +155,11 @@ test("a follow-up without the wake word: a request only when it carries no value
   assert.equal(free("what is the annealing temperature"), true);
   assert.equal(free("what is a rotation speed in step 2"), true); // "a" is no unit
   assert.equal(free("annealing temperature"), false); // dictation split by a pause: "… | 130 for all samples"
+  assert.equal(free("rotation speed in step 2"), true);
+  assert.equal(free("what is the solvent 1 name in step 2"), true);
+  assert.equal(free("solvent 1 name is ethanol"), false); // a text value
+  assert.equal(free("annealing temperature in step 2 room temperature"), false);
+  assert.equal(free("what is the annealing temperature now"), false);
   assert.equal(free("stop recording"), false);
   assert.equal(free("go to step 1"), true);
   assert.equal(free("the second step"), true);

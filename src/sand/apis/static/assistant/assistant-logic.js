@@ -271,6 +271,16 @@ export function grounded(facts, pages) {
 // them already decides
 const UNIT = /\b(rpm|rpms|nm|nanometers?|nanometres?|um|µm|microns?|mm|cm|ml|µl|ul|microlit(?:er|re)s?|millilit(?:er|re)s?|lit(?:er|re)s?|mg|kg|grams?|degrees?|celsius|kelvin|percent|%|sec|secs|seconds?|min|mins|minutes?|hrs?|hours?|bar|mbar|pa|torr|volts?|watts?)\b/;
 const QUESTION = /^\s*(what|which|how|read|is|tell)\b|\?\s*$/i;
+// words a column question may hold besides the column's name
+const ASKING = new Set(["what", "whats", "which", "how", "much", "many", "read", "is", "the", "a", "an", "of", "in", "for", "on", "at", "about", "tell", "me", "it", "its", "this", "that", "current", "step", "value"]);
+
+// every word said is the column's own (or a start of one, "temp" for
+// "temperature"): "solvent 1 name is ethanol" carries a value
+function onlyTheColumn(words, column) {
+  const own = plain(column).split(" ");
+  const near = (w) => own.some((o) => o.startsWith(w) || 1 - editDistance(o, w) / Math.max(o.length, w.length) >= MATCH);
+  return words.split(" ").every((w) => !w || ASKING.has(w) || near(w));
+}
 
 // Said without a wake word, right after a request: a request only if it
 // carries no value. A number is allowed when it is the step's or in the
@@ -286,6 +296,7 @@ export function valueFree(request, pages) {
   let words = normalise(request.words);
   words = withoutStep(words);
   if (request.column) {
+    if (!onlyTheColumn(words, request.column)) return false;
     for (const n of plain(request.column).match(/\d+/g) || []) words = words.replace(n, " ");
   }
   if (/\d/.test(words)) return false;
