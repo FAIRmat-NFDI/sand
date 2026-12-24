@@ -176,7 +176,7 @@ test("the strip names every step by number and short name, the shown one marked"
   assert.deepEqual(strip.map((s) => s.current), [false, true, false]);
 });
 
-test("the sheet's words for the transcriber: step types, columns, text values, no numbers", () => {
+test("the sheet's words for the transcriber: step types, columns, names; no numbers, no everyday words", () => {
   const terms = sheetTerms(labPages(VIEW));
   assert.ok(terms.includes("Spin Coating"), terms);
   assert.ok(terms.includes("Annealing"), terms);
@@ -185,4 +185,16 @@ test("the sheet's words for the transcriber: step types, columns, text values, n
   assert.ok(!terms.includes("Experiment Info"));
   assert.ok(terms.every((t) => /^\p{L}/u.test(t) && !/\[/.test(t) && !/different values$/.test(t)), terms);
   assert.equal(new Set(terms.map((t) => t.toLowerCase())).size, terms.length);
+
+  const page = (rows, unfilled = [], sub = []) => [{ position: 1, title: "1. Step", sub, rows: rows.map(([name, value]) => ({ name, value })), unfilled }];
+  const of = (...args) => sheetTerms(page(...args));
+  assert.deepEqual(of([["Solvent 1 name", "Ethanol · some empty"]]), ["Solvent name"]); // the number gone; "Ethanol" needs no help
+  assert.deepEqual(of([["Solvent 1 name", "Chlorobenzene · some empty"]]), ["Solvent name", "Chlorobenzene"]); // the partly-filled suffix gone
+  assert.deepEqual(of([["Notes", "yes"], ["Date", "Glass"], ["Time 1", "3000 rpm"]]), []); // everyday words, numbers
+  assert.deepEqual(of([["Material", "Ethanol / DMSO / IPA"]], ["Thickness"], ["3 samples"]), ["Material", "Thickness"]); // a list, a count
+  assert.deepEqual(of([["Note", "x".repeat(60)]]), []); // too long for a key term
+  const many = page(Array.from({ length: 80 }, (_, i) => [`Column number ${i}`, ""]));
+  assert.equal(sheetTerms(many).length, 1); // "Column number N" is one name said many ways
+  const distinct = page(Array.from({ length: 80 }, (_, i) => [`Column ${String.fromCharCode(65 + (i % 26))}${Math.floor(i / 26)} name`, ""]));
+  assert.equal(sheetTerms(distinct).length, 60);
 });
