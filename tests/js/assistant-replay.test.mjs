@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+import { caseFromEvent, decide, failures, judge, report, score } from "../../evals/assistant/replay-logic.mjs";
+
+const file = new URL("../../evals/assistant/cases.json", import.meta.url);
+const DATA = JSON.parse(readFileSync(file, "utf8"));
+const judged = DATA.cases.map((c) => judge(c, DATA.pages, DATA.shown));
+
+test("the synthetic cases replay without an unknown miss", () => {
+  assert.deepEqual(
+    failures(judged).map((j) => [j.id, j.misses]),
+    [],
+  );
+  const known = judged.filter((j) => j.misses.length);
+  assert.ok(known.length >= 1 && known.every((j) => j.known));
+});
+
+test("the measures count what was noticed, right, and taken by mistake", () => {
+  const s = score(judged);
+  assert.equal(s.cases, DATA.cases.length);
+  assert.ok(s.expected > s.noticed); // the known miss
+  assert.equal(s.dictationTaken, 0);
+  const text = report(judged);
+  assert.match(text, /Request recall \| .* \| \d+ of \d+/);
+  assert.match(text, /wake-misheard: request 1 not noticed.*\(known: #321/);
+});
+
+test("a wrong expectation is reported as a miss, with what was found", () => {
+  const wrong = judge({ id: "x", heard: ["Hi Sand, go to step 3."], expect: { kind: "action", action: "step", step: 1 } }, DATA.pages, 2);
+  assert.deepEqual(wrong.misses, ["request 1: step 3, expected 1"]);
+  const dictation = judge({ id: "y", heard: ["Hi Sand, go to step 3."], expect: null }, DATA.pages, 2);
+  assert.equal(dictation.misses.length, 1);
+  assert.match(dictation.misses[0], /took dictation as a request/);
+  const silent = judge({ id: "z", heard: ["annealing at 130 degrees"], expect: { kind: "action", action: "next" } }, DATA.pages, 2);
+  assert.match(silent.misses[0], /not noticed/);
+});
+
+test("a taken step action moves the step the next request is about", () => {
+  const taken = decide([{ text: "Hi Sand, go to step 3. Hi Sand, what is the material name?" }], DATA.pages, 2);
+  assert.equal(taken.length, 2);
+  assert.equal(taken[1].request.column, "Material name 1");
+  // out of the window: dictation stays dictation
+  const late = decide([{ text: "Hi Sand, next step.", at: 0 }, { text: "go to step 1.", at: 20 }], DATA.pages, 2);
+  assert.equal(late.length, 1);
+});
+
+test("an event file becomes a case to label", () => {
+  const event = {
+    step_label: "2: Spin Coating",
+    heard: [{ at: 1.2, text: "Hi Sand, next step.", pending: false }],
+    requests: [{ at: 1.2, words: "next step", sure: true, parsed: { kind: "action", action: "next" }, reply: "→ step 3", taken: true }],
+  };
+  const kase = caseFromEvent(event, "event-assistant-1");
+  assert.equal(kase.heard[0].text, "Hi Sand, next step.");
+  assert.deepEqual(kase.did[0], { at: 1.2, words: "next step", taken: true, kind: "action", reply: "→ step 3", why: undefined });
+  assert.match(kase.expect, /^FILL/);
+});

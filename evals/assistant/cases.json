@@ -1,0 +1,40 @@
+{
+  "about": "Synthetic pieces of a live transcript, as a transcriber writes them, and what the assistant must make of each. `heard` is the pieces in order (a string, or {text, at} with seconds); `expect` is null (dictation, nothing to do), one request, or one per request; `known` names the issue behind a miss we expect. Column labels name the header without its unit. The pages are the lab view's for an invented draft; `shown` is the step on the screen.",
+  "shown": 2,
+  "pages": [
+    { "position": 0, "label": "Experiment Info", "title": "Experiment Info", "sub": ["42 samples"], "rows": [{ "name": "Batch", "value": "275nmPbI2" }], "unfilled": ["Notes"] },
+    { "position": 1, "label": "1: Cleaning UV-Ozone", "title": "1. Cleaning UV-Ozone", "sub": [], "rows": [{ "name": "Time [minute]", "value": "15" }], "unfilled": [] },
+    {
+      "position": 2, "label": "2: Spin Coating", "title": "2. Spin Coating", "sub": ["Ethanolwashing"],
+      "rows": [
+        { "name": "Solvent 1 name", "value": "Ethanol" },
+        { "name": "Solvent 1 volume [uL]", "value": "80 uL" },
+        { "name": "Rotation speed [rpm]", "value": "3000 rpm" },
+        { "name": "Annealing temperature [°C]", "value": "100 °C" },
+        { "name": "Spin time [s]", "value": "30 s · some empty", "partly": true }
+      ],
+      "unfilled": ["Spin Delay [s]", "Notes"]
+    },
+    { "position": 3, "label": "3: Evaporation", "title": "3. Evaporation", "sub": [], "rows": [{ "name": "Material name 1", "value": "PbI2" }], "unfilled": ["Rate [A/s]"] }
+  ],
+  "cases": [
+    { "id": "step-by-number", "said": "hi sand, go to step 3", "heard": ["Hi Sand, go to step 3."], "expect": { "kind": "action", "action": "step", "step": 3 } },
+    { "id": "step-in-words", "said": "hi sand, the first step", "heard": ["Hi, Sand. The first step."], "expect": { "kind": "action", "action": "step", "step": 1 } },
+    { "id": "next", "said": "hey sand, next step", "heard": ["Hey Sand, next step."], "expect": { "kind": "action", "action": "next" } },
+    { "id": "experiment-info", "said": "hi sand, go to experiment info", "heard": ["Hi Sand, go to experiment info."], "expect": { "kind": "action", "action": "step", "step": 0 } },
+    { "id": "column-with-step", "said": "hi sand, what is the rotation speed in step 2", "heard": ["Hi Sand, what is the rotation speed in step 2?"], "expect": { "kind": "query", "query": "column", "step": 2, "column": "Rotation speed" } },
+    { "id": "column-shown-step", "said": "hi sand, annealing temperature", "heard": ["Hi Sand, annealing temperature."], "expect": { "kind": "query", "query": "column", "step": 2, "column": "Annealing temperature" } },
+    { "id": "empty", "said": "hi sand, what is empty in step 2", "heard": ["Hi Sand, what is empty in step 2?"], "expect": { "kind": "query", "query": "empty", "step": 2 } },
+    { "id": "how-many", "said": "hi sand, how many samples", "heard": ["Hi Sand, how many samples?"], "expect": { "kind": "query", "query": "samples" } },
+    { "id": "wake-then-pause", "said": "hi sand … go to step 3", "heard": ["Hi, Sand.", "Go to step 3."], "expect": { "kind": "action", "action": "step", "step": 3 } },
+    { "id": "two-in-one-piece", "said": "hi sand go to step 3, hi sand what is the material name", "heard": ["Hi Sand, go to step 3. Hi Sand, what is the material name?"], "expect": [{ "kind": "action", "action": "step", "step": 3 }, { "kind": "query", "query": "column", "step": 3, "column": "Material name 1" }] },
+    { "id": "follow-up-retry", "said": "hi sand, what is the annealing temperature … annealing temperature in step 2", "heard": [{ "text": "Hi Sand, what is the annealing temperature?", "at": 10 }, { "text": "annealing temperature in step 2", "at": 14 }], "expect": [{ "kind": "query", "query": "column", "step": 2, "column": "Annealing temperature" }, { "kind": "query", "query": "column", "step": 2, "column": "Annealing temperature" }] },
+    { "id": "follow-up-too-late", "said": "hi sand, next step … (20 s later) go to step 1", "heard": [{ "text": "Hi Sand, next step.", "at": 10 }, { "text": "go to step 1.", "at": 31 }], "expect": { "kind": "action", "action": "next" } },
+    { "id": "dictation", "said": "annealing at 130 degrees for 10 minutes", "heard": ["Annealing at 130 degrees for 10 minutes."], "expect": null },
+    { "id": "dictation-after-reply", "said": "hi sand, next step … rotation speed 4000 for all samples", "heard": [{ "text": "Hi Sand, next step.", "at": 10 }, { "text": "rotation speed 4000 for all samples.", "at": 13 }], "expect": { "kind": "action", "action": "next" } },
+    { "id": "out-of-scope", "said": "hi sand, what is the boiling point of ethanol", "heard": ["Hi Sand, what is the boiling point of ethanol?"], "expect": { "kind": "unknown" } },
+    { "id": "colleague-named-sam", "said": "hey Sam, pass me the pipette", "heard": ["Hey Sam, pass me the pipette."], "expect": null },
+    { "id": "stop-command", "said": "hey sand, stop recording", "heard": ["Hey Sand, stop recording."], "expect": null },
+    { "id": "wake-misheard", "said": "hi sand, what is the rotation speed in step 2", "heard": ["His hand, what is the rotation speed in step two?"], "expect": { "kind": "query", "query": "column", "step": 2, "column": "Rotation speed" }, "known": "#321 transcript quality: the wake word is not what was said" }
+  ]
+}
