@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { gotText, labNotes, labPages, notesOfStep, pageIndex, recordingStepText, rowLayout, stepStrip } from "../../src/sand/apis/static/lab-logic.js";
+import { gotText, labNotes, labPages, notesOfStep, pageIndex, recordingStepText, rowLayout, sheetTerms, stepStrip } from "../../src/sand/apis/static/lab-logic.js";
 
 const ALL = [3, 4, 5];
 
@@ -174,4 +174,15 @@ test("the strip names every step by number and short name, the shown one marked"
     [2, "Annealing"],
   ]);
   assert.deepEqual(strip.map((s) => s.current), [false, true, false]);
+});
+
+test("the sheet's words for the transcriber: step types, columns, text values, no numbers", () => {
+  const terms = sheetTerms(labPages(VIEW));
+  assert.ok(terms.includes("Spin Coating"), terms);
+  assert.ok(terms.includes("Annealing"), terms);
+  assert.ok(terms.includes("PbI2"), terms);
+  assert.ok(terms.includes("Annealing time"), terms); // the unit gone
+  assert.ok(!terms.includes("Experiment Info"));
+  assert.ok(terms.every((t) => /^\p{L}/u.test(t) && !/\[/.test(t) && !/different values$/.test(t)), terms);
+  assert.equal(new Set(terms.map((t) => t.toLowerCase())).size, terms.length);
 });

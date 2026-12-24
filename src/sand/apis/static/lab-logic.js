@@ -66,6 +66,30 @@ export function labPages(view) {
   return [infoPage(view), ...(view.steps || []).map(stepPage)];
 }
 
+// The sheet's words the transcriber is told to listen for: step types,
+// column names without their units, materials and other text values.
+// Numbers, counts and short words help nothing ("3000 rpm", "42
+// samples", "2 different values").
+export function sheetTerms(pages) {
+  const raw = [];
+  for (const page of pages) {
+    if (page.position) raw.push(page.title.replace(/^\d+[.:]\s*/, ""));
+    raw.push(...page.sub);
+    for (const name of [...page.rows.map((r) => r.name), ...page.unfilled]) raw.push(name.replace(/\s*\[.*?\]/g, ""));
+    for (const r of page.rows) raw.push(r.value.replace(new RegExp(SOME_EMPTY + "$"), ""));
+  }
+  const seen = new Set();
+  const terms = [];
+  for (const text of raw) {
+    const term = text.trim();
+    if (!/^\p{L}/u.test(term) || term.length < 3 || /\d different values$/.test(term)) continue;
+    if (seen.has(term.toLowerCase())) continue;
+    seen.add(term.toLowerCase());
+    terms.push(term);
+  }
+  return terms;
+}
+
 const ONE_COLUMN = 9; // more rows than this go in two columns
 
 // How a page's rows are laid out so that all are in view: in sheet

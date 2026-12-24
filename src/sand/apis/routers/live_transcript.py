@@ -93,7 +93,11 @@ async def live_transcript(browser_ws: WebSocket) -> None:
         await browser_ws.close(code=4401, reason='invalid NOMAD token')
         return
 
-    url = deepgram_url(app.state.deepgram_model, app.state.deepgram_keyterms)
+    # the sheet's own words, sent by the page (`term`, repeated)
+    sheet_terms = browser_ws.query_params.getlist('term')
+    url = deepgram_url(
+        app.state.deepgram_model, app.state.deepgram_keyterms, sheet_terms
+    )
     try:
         deepgram_ws = await websockets.connect(
             url, additional_headers={'Authorization': f'Token {api_key}'}
