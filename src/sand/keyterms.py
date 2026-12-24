@@ -1,8 +1,18 @@
-# Terms the live transcript (Deepgram keyterm) is biased towards. Only names
-# that are said this way and that a general model gets wrong: plain words
-# ("acetone", "annealing") need no help, and short ones ("Cu", "IPA") would
-# show up where nobody said them. Spelled as the sheets write them.
+# Terms the live transcript (Deepgram keyterm) is biased towards. Names
+# that are said this way and that a general model gets wrong; short ones
+# ("Cu", "IPA") would show up where nobody said them. Spelled as the
+# sheets write them. The wake words come first, from services/deepgram.py.
 KEYTERMS = [
+    # the steps, as every sheet names them: heard as "spin coaching",
+    # "speed coating", "kneeling"
+    'spin coating',
+    'spincoating',
+    'annealing',
+    'evaporation',
+    'thermal evaporation',
+    'slot-die coating',
+    'sputtering',
+    'cleaning',
     # materials, precursors
     'perovskite',
     'NiOx',
