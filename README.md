@@ -298,11 +298,13 @@ it got right, the step and column accuracy, and every miss with its
 reason. `evals/assistant/cases.json` is a synthetic set that also runs
 in the tests. For a lab session, `--from-events <dir>` turns a draft's
 assistant event files into a case file whose expected answers are then
-filled by hand:
+filled by hand; `--view` is the draft's sheet view from the API
+(`/api/input-collections/<upload>/sheet-view?collection_entry_id=...`),
+from which the pages are built as the lab view builds them:
 
 ```sh
 node evals/assistant/replay.mjs evals/assistant/cases.json
-node evals/assistant/replay.mjs --from-events sheet_edit/ --pages pages.json > session.json
+node evals/assistant/replay.mjs --from-events sheet_edit/ --view sheet-view.json > session.json
 ```
 
 ## Voice mode

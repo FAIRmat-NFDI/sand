@@ -27,20 +27,20 @@ function shownAfter(request, pages, index) {
 export function decide(pieces, pages, index) {
   const taken = [];
   let pending = false;
-  let repliedAt = null;
+  let repliedAt = null; // seconds, or true when the piece had no time
   for (const piece of pieces) {
     const text = piece.text;
     const at = piece.at ?? null;
     const wasPending = pending;
     const found = requestsIn(text, pending);
     pending = found.pending;
-    const inWindow = repliedAt !== null && (at === null || at - repliedAt < FOLLOW_UP_S);
+    const inWindow = repliedAt !== null && (at === null || repliedAt === true || at - repliedAt < FOLLOW_UP_S);
     const plain = !found.requests.length && !wasPending && !found.pending && !stopSaidIn(text);
     if (plain && inWindow) {
       const request = parseRequest(text, pages, index);
       if (valueFree(request, pages)) {
         taken.push({ piece: text, words: text, request, why: "follow-up window" });
-        repliedAt = at ?? 0;
+        repliedAt = at ?? true;
         index = shownAfter(request, pages, index);
       }
       continue;
@@ -49,15 +49,17 @@ export function decide(pieces, pages, index) {
       const request = parseRequest(words, pages, index);
       if (!sure && request.kind === "unknown") continue;
       taken.push({ piece: text, words, request, why: sure ? "wake word" : "unsure wake word" });
-      repliedAt = at ?? 0;
+      repliedAt = at ?? true;
       index = shownAfter(request, pages, index);
     }
   }
   return taken;
 }
 
-// the header a label names: "Rotation speed" is "Rotation speed [rpm]"
-const sameColumn = (header, label) => header && label && header.toLowerCase().replace(/\s*\[.*$/, "") === label.toLowerCase();
+// the header a label names, the unit aside: "Rotation speed" is
+// "Rotation speed [rpm]"
+const noUnit = (name) => name.toLowerCase().replace(/\s*\[.*$/, "").trim();
+const sameColumn = (header, label) => Boolean(header && label) && noUnit(header) === noUnit(label);
 
 // one expected request against one taken: the mismatches, [] when right
 function differences(expect, got) {
@@ -70,22 +72,37 @@ function differences(expect, got) {
   return out;
 }
 
+// Each expected request paired with a taken one: the first free one it
+// fully matches, else the first free one of its kind, else none. What
+// is left over on the taken side was dictation taken by mistake.
+// → {pairs: [{want, got}], extra: [got]}
+export function align(expected, taken) {
+  const free = [...taken];
+  const pairs = expected.map((want) => {
+    let i = free.findIndex((got) => got && !differences(want, got.request).length);
+    if (i < 0) i = free.findIndex((got) => got && got.request.kind === want.kind);
+    const got = i < 0 ? null : free[i];
+    if (i >= 0) free[i] = null;
+    return { want, got };
+  });
+  return { pairs, extra: free.filter(Boolean) };
+}
+
 // A case: {id, heard: [string | {text, at}], expect: null | object |
 // [object], known?: "#321"} (a miss we know of: counted, listed, not a
-// failure). → {id, expected, taken, misses: [string], known}
+// failure). → {id, expected, taken, pairs, extra, misses: [string], known}
 export function judge(kase, pages, index) {
   const pieces = kase.heard.map((p) => (typeof p === "string" ? { text: p } : p));
   const expected = kase.expect === null || kase.expect === undefined ? [] : [kase.expect].flat();
   const taken = decide(pieces, pages, index);
+  const { pairs, extra } = align(expected, taken);
   const misses = [];
-  for (let i = 0; i < Math.max(expected.length, taken.length); i++) {
-    const want = expected[i];
-    const got = taken[i];
-    if (want && !got) misses.push(`request ${i + 1} not noticed: ${JSON.stringify(want)}`);
-    else if (!want && got) misses.push(`took dictation as a request: "${got.words}" (${got.request.kind})`);
+  pairs.forEach(({ want, got }, i) => {
+    if (!got) misses.push(`request ${i + 1} not noticed: ${JSON.stringify(want)}`);
     else for (const d of differences(want, got.request)) misses.push(`request ${i + 1}: ${d}`);
-  }
-  return { id: kase.id, expected, taken, misses, known: kase.known ?? "" };
+  });
+  for (const got of extra) misses.push(`took dictation as a request: "${got.words}" (${got.request.kind})`);
+  return { id: kase.id, expected, taken, pairs, extra, misses, known: kase.known ?? "" };
 }
 
 // the cases whose misses are not known: the run fails on them
@@ -97,9 +114,9 @@ export function score(judged) {
   for (const j of judged) {
     s.expected += j.expected.length;
     s.taken += j.taken.length;
-    j.expected.forEach((want, i) => {
-      const got = j.taken[i];
-      if (!got) return;
+    s.dictationTaken += j.extra.length;
+    for (const { want, got } of j.pairs) {
+      if (!got) continue;
       s.noticed += 1;
       const diff = differences(want, got.request);
       if (!diff.length) s.right += 1;
@@ -111,8 +128,7 @@ export function score(judged) {
         s.columns += 1;
         if (sameColumn(got.request.column, want.column)) s.columnsRight += 1;
       }
-    });
-    s.dictationTaken += Math.max(0, j.taken.length - j.expected.length);
+    }
   }
   return s;
 }
@@ -138,11 +154,15 @@ export function report(judged) {
 }
 
 // An assistant event file (sheet_edit/event-assistant-*.json) → a case
-// to label: the pieces as heard, what sand did, `expect` left to fill.
+// to label: the pieces as heard, the step shown when the recording
+// started (its label's number; Experiment Info is 0), what sand did,
+// `expect` left to fill.
 export function caseFromEvent(event, id) {
+  const label = event.step_label ?? "";
   return {
     id,
-    step_label: event.step_label ?? "",
+    step_label: label,
+    shown: Number(/^(\d+)/.exec(label)?.[1] ?? 0),
     heard: (event.heard ?? []).map((h) => ({ text: h.text, at: h.at })),
     did: (event.requests ?? []).map((r) => ({ at: r.at, words: r.words, taken: r.taken, kind: r.parsed?.kind, reply: r.reply, why: r.why })),
     expect: "FILL: null, or {kind, action|query, step, column}, or a list of them",

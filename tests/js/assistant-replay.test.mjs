@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { caseFromEvent, decide, failures, judge, report, score } from "../../evals/assistant/replay-logic.mjs";
+import { align, caseFromEvent, decide, failures, judge, report, score } from "../../evals/assistant/replay-logic.mjs";
 
 const file = new URL("../../evals/assistant/cases.json", import.meta.url);
 const DATA = JSON.parse(readFileSync(file, "utf8"));
@@ -37,6 +37,24 @@ test("a wrong expectation is reported as a miss, with what was found", () => {
   assert.match(silent.misses[0], /not noticed/);
 });
 
+test("expected and taken requests are paired by content, not by position", () => {
+  // a follow-up taken by mistake before the real request: the real one
+  // is still found, the extra is dictation
+  const kase = {
+    id: "p",
+    heard: [{ text: "Hi Sand, next step.", at: 0 }, { text: "go to step 1.", at: 3 }],
+    expect: { kind: "action", action: "step", step: 1 },
+  };
+  const j = judge(kase, DATA.pages, 2);
+  assert.equal(j.pairs[0].got.request.action, "step");
+  assert.deepEqual(j.misses, ['took dictation as a request: "next step." (action)']);
+  // a label with its unit is the same column
+  const unit = judge({ id: "u", heard: ["Hi Sand, rotation speed in step 2."], expect: { kind: "query", query: "column", step: 2, column: "Rotation speed [rpm]" } }, DATA.pages, 2);
+  assert.deepEqual(unit.misses, []);
+  const { pairs, extra } = align([], []);
+  assert.deepEqual([pairs, extra], [[], []]);
+});
+
 test("a taken step action moves the step the next request is about", () => {
   const taken = decide([{ text: "Hi Sand, go to step 3. Hi Sand, what is the material name?" }], DATA.pages, 2);
   assert.equal(taken.length, 2);
@@ -44,6 +62,15 @@ test("a taken step action moves the step the next request is about", () => {
   // out of the window: dictation stays dictation
   const late = decide([{ text: "Hi Sand, next step.", at: 0 }, { text: "go to step 1.", at: 20 }], DATA.pages, 2);
   assert.equal(late.length, 1);
+  // a piece without a time keeps the next one in the window
+  const untimed = decide([{ text: "Hi Sand, next step." }, { text: "go to step 1.", at: 20 }], DATA.pages, 2);
+  assert.equal(untimed.length, 2);
+  // the sorry line arms the window too, as the browser's reply does
+  const sorry = decide([{ text: "Hi Sand, what is the boiling point of ethanol?" }, { text: "go to step 1." }], DATA.pages, 2);
+  assert.equal(sorry.length, 2);
+  // next at the last step does not move
+  const last = decide([{ text: "Hi Sand, next step. Hi Sand, which step is this?" }], DATA.pages, 3);
+  assert.equal(last[1].request.step, 3);
 });
 
 test("an event file becomes a case to label", () => {
@@ -53,6 +80,8 @@ test("an event file becomes a case to label", () => {
     requests: [{ at: 1.2, words: "next step", sure: true, parsed: { kind: "action", action: "next" }, reply: "→ step 3", taken: true }],
   };
   const kase = caseFromEvent(event, "event-assistant-1");
+  assert.equal(kase.shown, 2);
+  assert.equal(caseFromEvent({ step_label: "Experiment Info" }, "e").shown, 0);
   assert.equal(kase.heard[0].text, "Hi Sand, next step.");
   assert.deepEqual(kase.did[0], { at: 1.2, words: "next step", taken: true, kind: "action", reply: "→ step 3", why: undefined });
   assert.match(kase.expect, /^FILL/);
