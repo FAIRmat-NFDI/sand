@@ -85,3 +85,13 @@ function followUp(state, piece, now, host) {
   host.take(piece, request, "follow-up window", false);
   state.followUpUntil = now + FOLLOW_UP_MS;
 }
+
+// The page a step action asks for: its index, or -1 when the sheet has
+// none (a step that is not there, next at the last, an action that is
+// not about steps).
+export function pageAsked(request, pages, index) {
+  if (request.action === "step") return pages.findIndex((p) => p.position === request.step);
+  if (request.action === "next") return index + 1 < pages.length ? index + 1 : -1;
+  if (request.action === "previous") return index > 0 ? index - 1 : -1;
+  return -1;
+}
