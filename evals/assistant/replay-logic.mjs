@@ -1,58 +1,42 @@
-// Replays labelled pieces of a live transcript through the assistant's
-// grammar and scores what it would have done. Pure: tested with node.
-// The decisions mirror onPiece/followUp in assistant.js (wake word,
-// unsure + unknown is silent, the follow-up window): keep them in sync.
+// Replays labelled pieces of a live transcript through the assistant
+// and scores what it would have done. The deciding is the browser's own
+// (assistant/decide-logic.js); here the host only records. Pure: tested
+// with node.
 
-import { parseRequest, valueFree } from "../../src/sand/apis/static/assistant/assistant-logic.js";
-import { requestsIn } from "../../src/sand/apis/static/assistant/wake-logic.js";
-import { stopSaidIn } from "../../src/sand/apis/static/voice/commands.js";
+import { HOLD_MS, decideHoldExpired, decidePiece, newState, pageAsked } from "../../src/sand/apis/static/assistant/decide-logic.js";
 
-const FOLLOW_UP_S = 15;
-
-// the step shown after a taken page action, as the lab view moves
-function shownAfter(request, pages, index) {
-  if (request.kind !== "action") return index;
-  if (request.action === "step") {
-    const i = pages.findIndex((p) => p.position === request.step);
-    return i < 0 ? index : i;
-  }
-  if (request.action === "next") return Math.min(index + 1, pages.length - 1);
-  if (request.action === "previous") return Math.max(index - 1, 0);
-  return index;
-}
-
-// pieces: [{text, at?}] in order (`at` in seconds; without it, every
-// piece is inside the window of the one before); `index` the step shown
-// at the start → what sand would take: [{piece, words, request, why}]
+// pieces: [{text, at?}] in order, `at` in seconds. Time passes only
+// between two pieces that both have one: a piece without is right after
+// the one before. `index` is the step shown at the start → what sand
+// would take: [{piece, words, request, why}]
 export function decide(pieces, pages, index) {
   const taken = [];
-  let pending = false;
-  let repliedAt = null; // seconds, or true when the piece had no time
-  for (const piece of pieces) {
-    const text = piece.text;
-    const at = piece.at ?? null;
-    const wasPending = pending;
-    const found = requestsIn(text, pending);
-    pending = found.pending;
-    const inWindow = repliedAt !== null && (at === null || repliedAt === true || at - repliedAt < FOLLOW_UP_S);
-    const plain = !found.requests.length && !wasPending && !found.pending && !stopSaidIn(text);
-    if (plain && inWindow) {
-      const request = parseRequest(text, pages, index);
-      if (valueFree(request, pages)) {
-        taken.push({ piece: text, words: text, request, why: "follow-up window" });
-        repliedAt = at ?? true;
-        index = shownAfter(request, pages, index);
-      }
-      continue;
-    }
-    for (const { words, sure } of found.requests) {
-      const request = parseRequest(words, pages, index);
-      if (!sure && request.kind === "unknown") continue;
-      taken.push({ piece: text, words, request, why: sure ? "wake word" : "unsure wake word" });
-      repliedAt = at ?? true;
-      index = shownAfter(request, pages, index);
-    }
+  const state = newState();
+  let piece = "";
+  const host = {
+    shown: () => ({ pages, index }),
+    take(words, request, why) {
+      taken.push({ piece, words, request, why });
+      const asked = request.kind === "action" ? pageAsked(request, pages, index) : -1;
+      if (asked >= 0) index = asked;
+    },
+    skip() {},
+  };
+  // the browser's hold timer: it fires when no piece came in time
+  const holdTimer = (now) => {
+    if (state.held && now - state.held.at > HOLD_MS) decideHoldExpired(state, state.held.at + HOLD_MS, host);
+  };
+  let now = 0;
+  let lastAt = null;
+  for (const { text, at = null } of pieces) {
+    if (at !== null && lastAt !== null) now += (at - lastAt) * 1000;
+    lastAt = at;
+    holdTimer(now);
+    piece = text;
+    decidePiece(state, text, now, host);
   }
+  // the recording runs on in silence after the last piece
+  holdTimer(Infinity);
   return taken;
 }
 

@@ -82,6 +82,22 @@ test("a taken step action moves the step the next request is about", () => {
   assert.equal(last[1].request.step, 3);
 });
 
+test("a request cut by a pause is held as in the browser", () => {
+  const cut = [{ text: "Hi Sand, I want to know", at: 0 }, { text: "the material name in step 3.", at: 2 }];
+  const joined = decide(cut, DATA.pages, 2);
+  assert.equal(joined.length, 1);
+  assert.equal(joined[0].request.column, "Material name 1");
+  assert.match(joined[0].why, /joined/);
+  // the rest comes too late: the timer has taken the held words alone,
+  // and its sorry line opens the follow-up window for the late piece
+  const late = decide([cut[0], { ...cut[1], at: 6 }], DATA.pages, 2);
+  assert.deepEqual(late.map((t) => t.request.kind), ["unknown", "query"]);
+  assert.match(late[0].why, /nothing followed/);
+  // held at the end: the timer still fires
+  const alone = decide([{ text: "Hi Sand, what is the" }], DATA.pages, 2);
+  assert.deepEqual(alone.map((t) => [t.request.kind, t.why]), [["unknown", "held, nothing followed"]]);
+});
+
 test("an event file becomes a case to label", () => {
   const event = {
     step_label: "2: Spin Coating",

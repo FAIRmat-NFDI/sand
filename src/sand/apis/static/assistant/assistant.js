@@ -8,7 +8,7 @@ import { onLiveFinal } from "../live-transcript.js";
 import { beep } from "../voice/feedback.js";
 import { finished, heard, requested, startLog } from "./assistant-log.js";
 import { OUT_OF_SCOPE, answer, feedbackLine } from "./assistant-logic.js";
-import { HOLD_MS, decideHoldExpired, decidePiece, newState } from "./decide-logic.js";
+import { HOLD_MS, decideHoldExpired, decidePiece, newState, pageAsked } from "./decide-logic.js";
 
 const chatEl = document.getElementById("lab-chat");
 const KEPT = 8; // turns shown; the older ones go
@@ -70,14 +70,15 @@ function say(words, reply) {
 function act(request) {
   const { pages, index } = shownPages();
   if (request.kind === "action") {
-    let position;
-    if (request.action === "step") position = request.step;
-    else if (request.action === "next" || request.action === "previous") {
-      const page = pages[index + (request.action === "next" ? 1 : -1)];
-      if (!page) return { reply: request.action === "next" ? "This is the last step." : "This is the first step.", ok: false };
-      position = page.position;
-    } else return { reply: OUT_OF_SCOPE, ok: false }; // notes are the recording's own commands
-    if (!showStep(position)) return { reply: answer({ query: "step", step: position }, pages).text, ok: false };
+    const asked = pageAsked(request, pages, index);
+    if (asked < 0) {
+      if (request.action === "next") return { reply: "This is the last step.", ok: false };
+      if (request.action === "previous") return { reply: "This is the first step.", ok: false };
+      if (request.action === "step") return { reply: answer({ query: "step", step: request.step }, pages).text, ok: false };
+      return { reply: OUT_OF_SCOPE, ok: false }; // notes are the recording's own commands
+    }
+    const position = pages[asked].position;
+    showStep(position);
     return { reply: feedbackLine({ ...request, step: position }), ok: true };
   }
   if (request.kind === "query") return { reply: answer(request, pages).text, ok: true };

@@ -292,8 +292,8 @@ stay in the draft's upload: sending a batch to NOMAD sends the Excel
 only.
 
 **Measuring the assistant.** `evals/assistant/replay.mjs` replays
-pieces of a live transcript through the assistant's grammar, with no
-model and no browser, and prints how many requests it noticed, how many
+pieces of a live transcript through the assistant's own deciding code,
+with no model and no browser, and prints how many requests it noticed, how many
 it got right, the step and column accuracy, and every miss with its
 reason. `evals/assistant/cases.json` is a synthetic set that also runs
 in the tests. For a lab session, `--from-events <dir>` turns a draft's

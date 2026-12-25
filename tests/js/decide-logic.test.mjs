@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { FOLLOW_UP_MS, HOLD_MS, decideHoldExpired, decidePiece, newState } from "../../src/sand/apis/static/assistant/decide-logic.js";
+import { FOLLOW_UP_MS, HOLD_MS, decideHoldExpired, decidePiece, newState, pageAsked } from "../../src/sand/apis/static/assistant/decide-logic.js";
 
 const PAGES = [
   { position: 0, label: "Experiment Info", title: "Experiment Info", sub: [], rows: [{ name: "Batch", value: "b" }], unfilled: [] },
@@ -132,4 +132,15 @@ test("the stop command is nobody's follow-up and joins nothing", () => {
   decidePiece(state, "Hi sand, I want to know", 1000, host);
   decidePiece(state, "Hey sand, stop recording.", 2000, host);
   assert.deepEqual(taken.map((t) => [t.kind, t.why]), [["unknown", "held, something else followed"]]);
+});
+
+test("the page a step action asks for, or none", () => {
+  const step = (n) => ({ kind: "action", action: "step", step: n });
+  assert.equal(pageAsked(step(3), PAGES, 0), 2);
+  assert.equal(pageAsked(step(1), PAGES, 0), -1); // the sheet has no step 1
+  assert.equal(pageAsked({ kind: "action", action: "next" }, PAGES, 1), 2);
+  assert.equal(pageAsked({ kind: "action", action: "next" }, PAGES, 2), -1);
+  assert.equal(pageAsked({ kind: "action", action: "previous" }, PAGES, 1), 0);
+  assert.equal(pageAsked({ kind: "action", action: "previous" }, PAGES, 0), -1);
+  assert.equal(pageAsked({ kind: "action", action: "start_note" }, PAGES, 1), -1);
 });
