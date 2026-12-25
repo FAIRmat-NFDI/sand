@@ -252,7 +252,12 @@ says it cannot answer: name the column fully.
 - **Going to another step to look does not change your note.** Its label
   stays the step you started on; what you say decides what is updated.
 - **A pause right after "hi sand" is fine:** the next thing you say is
-  the request.
+  the request. **A pause in the middle is fine too:** after "hi sand, I
+  want to know …" sand waits a few seconds for the rest before it
+  answers. A question it cannot answer at all gets its sorry line after
+  that wait.
+- **The step's name next to its number is fine:** "go to step 3,
+  evaporation" and "the spin coating step 2" mean step 3 and step 2.
 - "Hi sand" is often transcribed as "hi Sam", "hey send" or the like.
   Sand still acts on a request after those; if what follows is no
   request ("hey Sam, pass me the pipette"), sand stays quiet.

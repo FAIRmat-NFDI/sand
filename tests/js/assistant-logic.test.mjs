@@ -170,3 +170,14 @@ test("a follow-up without the wake word: a request only when it carries no value
   assert.equal(free("how I am going to do the current step is spin at three thousand"), false);
   assert.equal(free("what is the boiling point of ethanol"), false);
 });
+
+test("lead phrases are dropped, the step's own type next to its number too", () => {
+  assert.equal(normalise("Hi sand, I want to know the material name"), "the material name");
+  assert.equal(normalise("sand, can you tell me what is empty"), "what is empty");
+  assert.deepEqual(parse("go to step 2, spin coating"), { kind: "action", action: "step", step: 2, words: "go to step 2 spin coating" });
+  assert.equal(parse("go to step 2 spincoating").action, "step");
+  assert.equal(parse("the spin coating step 2").action, "step");
+  assert.equal(parse("I want to know the rotation speed in step 2, spin coating").column, "Rotation speed [rpm]");
+  // another step's type next to the number is not understood: no guess
+  assert.equal(parse("go to step 1 spin coating").kind, "unknown");
+});

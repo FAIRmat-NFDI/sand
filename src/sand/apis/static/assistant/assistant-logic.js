@@ -18,7 +18,8 @@ const NUMBERS = {
 const HEARD_NUMBERS = { to: 2, too: 2, for: 4, free: 3, tree: 3, won: 1 };
 
 const WAKE = /^(hey|hi|hello|ok|okay)?\s*sand[,.]?\s*/;
-const FILLER = /\b(please|pls|can you|could you|tell me|show me|give me|let me know)\b/g;
+// the longer phrases first: "can you tell me" before "can you"
+const FILLER = /\b(please|pls|i want to know|i would like to know|id like to know|i need to know|can you tell me|could you tell me|do you know|can you|could you|tell me|show me|give me|let me know)\b/g;
 
 // Deepgram writes "Next step." and "What's empty?": the sentence dot
 // goes (a decimal's stays), the apostrophe goes ("whats")
@@ -67,6 +68,16 @@ function withoutStep(words) {
   const m = stepMatch(words);
   if (!m) return words;
   return words.replace(m.re, " ").replace(/\s+/g, " ").trim();
+}
+
+// "step 3 spin coating", "step 9, evaporation": the step's own type said
+// next to its number says nothing more; "spincoating" said in one word too
+function withoutStepType(rest, pages, step) {
+  const page = step === null ? null : pages.find((p) => p.position === step);
+  const type = page && page.position ? plain(page.title.replace(/^\d+[.:]\s*/, "")) : "";
+  if (!type) return rest;
+  const re = new RegExp(`\\b${type.split(" ").join("\\s?")}\\b`);
+  return rest.replace(re, " ").replace(/\s+/g, " ").trim();
 }
 
 // a column header as said: no unit, no punctuation
@@ -170,7 +181,7 @@ export function parseRequest(text, pages, index) {
   }
 
   const step = stepNumber(words);
-  const rest = withoutStep(words);
+  const rest = withoutStepType(withoutStep(words), pages, step);
   // "step 3", "go to step 3", "take me to the third step"
   if (step !== null && (rest === "" || rest.split(" ").every((w) => LEAD.has(w)))) {
     return { kind: "action", action: "step", step, words };
