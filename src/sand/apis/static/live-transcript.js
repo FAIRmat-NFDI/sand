@@ -12,21 +12,22 @@
 //   discarded one is closed without flushing.
 // Audio chunks go to their recording's own connection (sendLiveChunk).
 let liveConn = null;
-// Gets the text of the running recording whenever it grows, the words
-// not yet final included.
-let textHandler = () => {};
+// Get the text of the running recording whenever it grows: the whole
+// text, the utterance still open (not yet given to the final handlers)
+// with its words not yet final, and the recording (its connection).
+const textHandlers = [];
 
 export function onLiveText(handler) {
-  textHandler = handler;
+  textHandlers.push(handler);
 }
 
-// Gets each utterance of the running recording as it ends: what was said
+// Get each utterance of the running recording as it ends: what was said
 // between two pauses, and the recording it belongs to (its connection,
-// to tell two recordings apart).
-let finalHandler = () => {};
+// to tell two recordings apart). Called in the order registered.
+const finalHandlers = [];
 
 export function onLiveFinal(handler) {
-  finalHandler = handler;
+  finalHandlers.push(handler);
 }
 
 const liveTranscriptEl = document.getElementById("live-transcript");
@@ -122,7 +123,7 @@ export function startLiveTranscript() {
     const utteranceEnded = () => {
       const said = conn.utterance;
       conn.utterance = "";
-      if (said && !conn.stopped) finalHandler(said, conn);
+      if (said && !conn.stopped) for (const handler of finalHandlers) handler(said, conn);
     };
     if (msg.type === "UtteranceEnd") {
       utteranceEnded();
@@ -148,7 +149,10 @@ export function startLiveTranscript() {
         liveInterimEl.textContent = alt.transcript || "";
       }
       if (!conn.stopped) {
-        textHandler(msg.is_final ? conn.finals : conn.finals + " " + (alt.transcript || ""));
+        const interim = msg.is_final ? "" : alt.transcript || "";
+        const text = msg.is_final ? conn.finals : conn.finals + " " + interim;
+        const open = (conn.utterance + " " + interim).trim();
+        for (const handler of textHandlers) handler(text, open, conn);
       }
     }
   };

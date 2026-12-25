@@ -3,15 +3,12 @@
 // The recording runs on. Nothing happens outside a recording. The
 // deciding is decide-logic.js; this file does what it decides.
 
-import { shownPages, showStep } from "../lab.js";
+import { chatReply, shownPages, showStep } from "../lab.js";
 import { onLiveFinal } from "../live-transcript.js";
 import { beep } from "../voice/feedback.js";
 import { finished, heard, requested, startLog } from "./assistant-log.js";
 import { OUT_OF_SCOPE, answer, feedbackLine } from "./assistant-logic.js";
 import { HOLD_MS, decideHoldExpired, decidePiece, newState, pageAsked } from "./decide-logic.js";
-
-const chatEl = document.getElementById("lab-chat");
-const KEPT = 8; // turns shown; the older ones go
 
 // the state of the conversation, in one recording: it never carries
 // over to another
@@ -54,21 +51,6 @@ export function dropAssistantLog(recording) {
   logs.delete(recording);
 }
 
-function say(words, reply) {
-  const turn = document.createElement("li");
-  turn.className = "lab-chat-turn";
-  const you = document.createElement("span");
-  you.className = "lab-chat-you";
-  you.textContent = words;
-  const sand = document.createElement("span");
-  sand.className = "lab-chat-sand";
-  sand.textContent = reply;
-  turn.append(you, sand);
-  chatEl.append(turn);
-  while (chatEl.children.length > KEPT) chatEl.firstChild.remove();
-  chatEl.scrollTop = chatEl.scrollHeight;
-}
-
 // the reply to one request, after doing what it asks
 function act(request) {
   const { pages, index } = shownPages();
@@ -95,7 +77,7 @@ function host(recording, now) {
     take(words, request, why, sure) {
       const { reply, ok } = act(request);
       if (log) requested(log, now, { words, sure, request, reply, taken: true, why });
-      say(words, reply);
+      chatReply(words, reply);
       beep(ok ? "ok" : "error");
     },
     skip(words, request, why, sure) {

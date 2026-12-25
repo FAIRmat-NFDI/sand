@@ -2529,9 +2529,7 @@ body.lab-mode .card {
   font-size: var(--chip-font, 1.2vw);
 }
 
-.lab-step-unfilled h3,
-.lab-label,
-.lab-notes::before {
+.lab-step-unfilled h3 {
   font-size: clamp(11px, 0.95vw, 14px);
   font-weight: 600;
   letter-spacing: 0.1em;
@@ -2587,7 +2585,7 @@ body.lab-mode .section-record {
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto auto auto auto auto auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
   column-gap: 8px;
   color: #14181f;
 }
@@ -2599,11 +2597,10 @@ body.lab-mode .voice-checks { grid-row: 2; }
 body.lab-mode .record-status { grid-row: 3; }
 body.lab-mode .lab-idle,
 body.lab-mode .recording-step { grid-row: 4; }
-body.lab-mode .lab-label { grid-row: 5; }
-body.lab-mode .live-transcript { grid-row: 6; }
-body.lab-mode .lab-chat { grid-row: 7; }
-body.lab-mode .lab-notes { grid-row: 8; align-self: end; }
-body.lab-mode #unsent-recordings { grid-row: 9; }
+body.lab-mode .lab-chat { grid-row: 5; }
+body.lab-mode #unsent-recordings { grid-row: 6; }
+/* the full view's live text: the chat shows the words here */
+body.lab-mode .live-transcript { display: none !important; }
 
 .lab-idle,
 body.lab-mode .is-recording .record-status {
@@ -2678,126 +2675,96 @@ body.lab-mode .section-record:has(.voice-recording) .record-status::after {
   content: "say \201Chey sand stop recording\201D";
 }
 
-.lab-label {
-  margin-top: clamp(8px, 1.6vh, 18px);
-}
-
-/* three lines at rest, four at most: a long note shows its last words
-   (lab.js keeps it scrolled to the end). Shown also before the relay
-   answers: the room is kept. */
-body.lab-mode .live-transcript,
-body.lab-mode .live-transcript[hidden] {
-  display: block !important;
-  margin: 6px 0 0;
-  padding: 0;
-  background: none;
-  border: none;
-  font-size: clamp(30px, 3.5vw, 58px);
-  font-weight: 600;
-  line-height: 1.22;
-  min-height: 3.66em;
-  max-height: 4.88em;
-  overflow: hidden;
+/* The chat: what was said at this step and what sand replied, oldest
+   at the top, the newest in view. Your words on the right, sand's on
+   the left. One size, readable from the box. */
+.lab-chat {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 4px 2px 8px;
+  overflow-y: auto;
+  font-size: clamp(22px, 2.2vw, 34px);
+  line-height: 1.3;
   color: #14181f;
 }
 
-body.lab-mode .live-transcript .interim {
-  color: #8a93a1;
-  font-style: normal;
-  font-weight: 400;
-}
-
-body.lab-mode .section-record:not(.is-recording) #live-final:empty::before {
-  content: "Nothing is being recorded.";
+.lab-chat:empty::before {
+  content: "Nothing said at this step yet.";
+  margin: auto;
   color: #b3bac5;
   font-weight: 400;
 }
 
-/* what was asked of sand during the recording and what it answered:
-   the newest at the bottom, as a chat */
-.lab-chat {
-  list-style: none;
-  max-height: 30vh;
-  overflow-y: auto;
-  margin-top: 10px;
-  font-size: clamp(16px, 1.5vw, 24px);
-  line-height: 1.35;
+.lab-bubble {
+  position: relative;
+  max-width: 88%;
+  padding: 10px 16px;
+  border-radius: 18px;
+  overflow-wrap: anywhere;
 }
 
-.lab-chat:empty {
-  display: none;
+/* yours, on the right */
+.lab-bubble-note,
+.lab-bubble-pending,
+.lab-bubble-piece,
+.lab-bubble-typing {
+  align-self: flex-end;
+  background: #e3f0ff;
+  border-bottom-right-radius: 6px;
 }
 
-.lab-chat-turn {
-  padding: 4px 0;
+/* being spoken: not final yet */
+.lab-bubble-typing {
+  background: none;
+  border: 2px dashed #c2cbd8;
+  color: #7a8494;
 }
 
-.lab-chat-you {
-  display: block;
-  color: #5b6472;
+/* a recording whose words are still on their way */
+.lab-bubble-pending .lab-bubble-text {
+  color: #7a8494;
+  font-style: italic;
+  font-size: 0.8em;
 }
 
-.lab-chat-you::before {
-  content: "You: ";
-}
-
-.lab-chat-sand {
-  display: block;
-  color: #14181f;
+/* sand's, on the left */
+.lab-bubble-reply {
+  align-self: flex-start;
+  background: #f0f2f5;
+  border-bottom-left-radius: 6px;
   font-weight: 600;
 }
 
-.lab-chat-sand::before {
-  content: "Sand: ";
+.lab-bubble-reply::before {
+  content: "sand";
+  display: block;
+  margin-bottom: 2px;
+  font-size: 0.55em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
   color: #2A4CDF;
 }
 
-/* the speaking history: the newest first, the older ones by scrolling
-   inside it (before or after the work in the box) */
-.lab-notes {
-  list-style: none;
-  max-height: 100%;
-  overflow-y: auto;
-  margin-top: 12px;
-  border-top: 1px solid #e3e6eb;
-  font-size: clamp(14px, 1.25vw, 20px);
-  line-height: 1.35;
-  color: #2b323d;
+/* the words said to sand, as «…» in the stored note */
+.lab-said {
+  color: #2A4CDF;
+  font-weight: 600;
 }
 
-.lab-notes:empty {
-  display: none;
-}
-
-/* the heading stays while the notes scroll under it */
-.lab-notes::before {
-  content: "Speaking history of this step";
+.lab-bubble-time {
   display: block;
-  position: sticky;
-  top: 0;
-  padding: 8px 0 4px;
-  background: #fff;
-}
-
-.lab-note {
-  display: flex;
-  gap: 14px;
-  padding: 5px 0;
-}
-
-.lab-note:nth-child(n+3) {
+  margin-top: 2px;
+  font-size: 0.5em;
   color: #6f7885;
-}
-
-.lab-note-time {
-  flex: none;
-  color: #5b6472;
+  text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-.lab-note-pending .lab-note-text {
-  color: #6b7079;
-  font-style: italic;
+.lab-bubble-reply .lab-bubble-time {
+  text-align: left;
 }
 
 /* the recording's label, under the timer */
