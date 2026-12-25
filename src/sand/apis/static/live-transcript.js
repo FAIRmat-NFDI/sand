@@ -13,7 +13,8 @@
 // Audio chunks go to their recording's own connection (sendLiveChunk).
 let liveConn = null;
 // Get the text of the running recording whenever it grows: the whole
-// text, the words not yet final apart, and the recording (its connection).
+// text, the utterance still open (not yet given to the final handlers)
+// with its words not yet final, and the recording (its connection).
 const textHandlers = [];
 
 export function onLiveText(handler) {
@@ -150,7 +151,8 @@ export function startLiveTranscript() {
       if (!conn.stopped) {
         const interim = msg.is_final ? "" : alt.transcript || "";
         const text = msg.is_final ? conn.finals : conn.finals + " " + interim;
-        for (const handler of textHandlers) handler(text, interim, conn);
+        const open = (conn.utterance + " " + interim).trim();
+        for (const handler of textHandlers) handler(text, open, conn);
       }
     }
   };

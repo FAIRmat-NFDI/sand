@@ -39,10 +39,10 @@ test("the words sand took are marked from the wake word to their end", () => {
   const entries = [piece("spin coating at 3000. Hi, Sand. Go to step 5.")];
   markRequest(entries, "Go to step 5.");
   assert.deepEqual(pieceParts(entries[0]), [{ text: "spin coating at 3000. ", said: false }, { text: "Hi, Sand. Go to step 5.", said: true }]);
-  // two requests in one piece, marked one after the other
+  // two requests in one piece, marked in the order they were said
   const two = [piece("Hi Sand, go to step 3. Hi Sand, what is the material name?")];
-  markRequest(two, "what is the material name?");
   markRequest(two, "go to step 3.");
+  markRequest(two, "what is the material name?");
   assert.deepEqual(pieceParts(two[0]).map((p) => [p.said, p.text]), [[true, "Hi Sand, go to step 3."], [false, " "], [true, "Hi Sand, what is the material name?"]]);
 });
 
@@ -55,6 +55,19 @@ test("a request held over a pause spans two pieces; a follow-up is a whole piece
   markRequest(follow, "annealing temperature in step 2");
   assert.deepEqual(pieceParts(follow[2]), [{ text: "annealing temperature in step 2", said: true }]);
   assert.deepEqual(follow[0].marks, []);
+});
+
+test("held words whose rest never came are marked in their own piece", () => {
+  const entries = [piece("the film is dry. Hi sand, I want to know"), piece("pass me the pipette")];
+  markRequest(entries, "I want to know");
+  assert.deepEqual(pieceParts(entries[0]).map((p) => [p.said, p.text]), [[false, "the film is dry. "], [true, "Hi sand, I want to know"]]);
+  assert.deepEqual(entries[1].marks, []);
+  // the same words said twice: the later one is marked
+  const twice = [piece("Hi sand go to step 2. Hi sand go to step 2.")];
+  markRequest(twice, "go to step 2.");
+  assert.deepEqual(twice[0].marks, [{ from: 22, to: 43 }]);
+  markRequest(twice, "go to step 2.");
+  assert.deepEqual(twice[0].marks, [{ from: 0, to: 21 }, { from: 22, to: 43 }]);
 });
 
 test("words that are not in the pieces mark nothing", () => {

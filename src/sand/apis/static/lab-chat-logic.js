@@ -38,32 +38,45 @@ export function chatItems(notes, recordings, shownLabel, interim) {
   return items;
 }
 
+// the last place of `part` in `text` outside the marks, or -1
+function lastFree(text, part, marks) {
+  let at = text.lastIndexOf(part);
+  while (at >= 0 && marks.some((m) => at < m.to && at + part.length > m.from)) at = text.lastIndexOf(part, at - 1);
+  return at;
+}
+
 // The words sand took as a request, marked in the piece bubbles they
 // came from, as «…» in the stored note: from the wake word before them
 // to their end. A request may span the end of one piece and the next
-// (held and joined), or be a whole piece (a follow-up).
+// (held and joined), or be a whole piece (a follow-up). Pieces without
+// the words are skipped (held words whose rest never came).
 export function markRequest(entries, words) {
   let rest = words.trim();
+  let tail = false; // the end of the words found: the rest is older
   for (let i = entries.length - 1; i >= 0 && rest; i--) {
     const entry = entries[i];
     if (entry.kind !== "piece") continue;
-    const limit = Math.min(entry.text.length, ...entry.marks.map((m) => m.from));
-    const head = entry.text.slice(0, limit);
-    let from;
-    let to;
-    const at = head.lastIndexOf(rest);
-    if (at >= 0) {
-      from = at;
-      to = at + rest.length;
+    const { text, marks } = entry;
+    let from = lastFree(text, rest, marks);
+    let to = from + rest.length;
+    if (from >= 0) {
       rest = "";
-    } else if (rest.endsWith(head.trim())) {
+    } else {
+      // the whole free start of the piece is the end of the words
+      const free = text.slice(0, Math.min(text.length, ...marks.map((m) => m.from))).trim();
+      if (!free || !rest.endsWith(free)) {
+        if (tail) break;
+        continue;
+      }
       from = 0;
-      to = head.trimEnd().length;
-      rest = rest.slice(0, rest.length - head.trim().length).trim();
-    } else break;
-    const wake = WAKE_AT_END.exec(head.slice(0, from));
-    if (wake) from = wake.index;
-    entry.marks.unshift({ from, to });
+      to = free.length;
+      rest = rest.slice(0, rest.length - free.length).trim();
+      tail = true;
+    }
+    const before = Math.max(0, ...marks.filter((m) => m.to <= from).map((m) => m.to));
+    const wake = WAKE_AT_END.exec(text.slice(before, from));
+    if (wake) from = before + wake.index;
+    marks.unshift({ from, to });
   }
 }
 

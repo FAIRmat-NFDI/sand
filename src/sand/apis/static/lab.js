@@ -35,6 +35,7 @@ let inputs = []; // the sheet's notes, at the last load
 let recordings = [];
 let interim = "";
 let follow = true;
+let chatHeight = 0; // of the last render: a scroll with another height is the browser's, not the user's
 const KEPT_RECORDINGS = 20;
 
 function el(tag, className, text) {
@@ -108,6 +109,7 @@ function renderChat() {
   const notes = labNotes(notesOfStep(inputs, label));
   chatEl.replaceChildren(...chatItems(notes, recordings, label, interim).map(bubble));
   if (follow) chatEl.scrollTop = chatEl.scrollHeight;
+  chatHeight = chatEl.scrollHeight;
 }
 
 function recordingOf(conn) {
@@ -162,11 +164,12 @@ function onPiece(piece, conn) {
   renderChat();
 }
 
-function onText(text, words, conn) {
+// the utterance still open: it becomes a piece bubble when it ends
+function onText(text, open, conn) {
   const recording = recordingOf(conn);
   if (!recording || !recording.running) return;
   const was = interim;
-  interim = words.trim();
+  interim = open;
   if (interim !== was) renderChat();
 }
 
@@ -282,6 +285,7 @@ export function initLab() {
   onLiveText(onText);
   // scrolled up to read: the chat stays; back at the end: it follows again
   chatEl.addEventListener("scroll", () => {
+    if (chatEl.scrollHeight !== chatHeight) return;
     follow = chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 40;
   });
   window.addEventListener("resize", fit);
