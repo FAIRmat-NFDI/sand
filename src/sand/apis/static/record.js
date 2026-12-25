@@ -5,7 +5,7 @@ import { experimentUrl, loginRefused, sessionState } from "./api.js";
 import { dropAssistantLog, endAssistant, startAssistantLog, takeAssistantLog } from "./assistant/assistant.js";
 import { lockExperimentSelect, requireExperiment } from "./experiments.js";
 import { reportNewInput } from "./inputs.js";
-import { labChatDiscarded, labChatSaved, labChatStarted, labChatStopped, labStepLabel } from "./lab.js";
+import { labChatDiscarded, labChatSaved, labChatStarted, labChatStopped, labChatTranscribed, labStepLabel } from "./lab.js";
 import { recordingStepText } from "./lab-logic.js";
 import {
   clearLivePanel,
@@ -177,6 +177,7 @@ export async function startRecording(stillWanted = () => true) {
       finalizing -= 1;
       renderUnsent();
     }
+    labChatTranscribed(myConn, liveTranscript);
     // nothing reaches the log once the stop began: taken here, with the rest
     const assistant = takeAssistantLog(myConn);
     const blob = new Blob(recorded, { type: mimeType });
@@ -213,7 +214,7 @@ export async function startRecording(stillWanted = () => true) {
 
   const myConn = startLiveTranscript();
   startAssistantLog(myConn, stepLabel);
-  labChatStarted(myConn, stepLabel);
+  labChatStarted(myConn, experiment.entry_id, stepLabel);
   // timeslice: periodic chunks feed the live stream; the local blob is
   // assembled from the same chunks, so the stored audio is unchanged
   recorder.start(250);

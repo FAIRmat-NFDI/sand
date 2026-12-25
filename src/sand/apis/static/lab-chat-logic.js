@@ -8,25 +8,34 @@ import { GAP, GREETINGS, NAMES } from "./voice/commands.js";
 // a wake word that ends a stretch of text: "… Hi, Sand." before the request
 const WAKE_AT_END = new RegExp(`(?<![a-z])(${GREETINGS})${GAP}(${NAMES})[^a-z]*$`, "i");
 
-// A recording of this session: {entryId, label, running, startedAt,
-// entries: [{kind: "piece", text, marks: [{from, to}]} | {kind: "reply",
-// text, words}]}. Its pieces stay separate bubbles: the one stored text
+// A recording of this session: {draft, entryId, label, running, whole,
+// startedAt, entries: [{kind: "piece", text, marks: [{from, to}]} |
+// {kind: "reply", text, words}]}. `draft` is the entry id of the draft
+// it was made in. Its pieces stay separate bubbles: the one stored text
 // is the full view's. A recording is shown with the step it was made at,
 // or whatever step is shown while it runs.
 function bubblesOf(recording, time) {
   return recording.entries.map((entry, i) => ({ ...entry, time: i === 0 ? time : "" }));
 }
 
+const noteBubble = (note) => ({ kind: note.pending ? "pending" : "note", text: note.text, time: note.datetime });
+
 // notes: the shown step's stored notes, newest first (labNotes);
-// recordings: this session's, oldest first; interim: the words being
-// spoken, not final yet
-export function chatItems(notes, recordings, shownLabel, interim) {
+// recordings: this session's, oldest first; draft: the entry id of the
+// shown draft; interim: the words being spoken, not final yet
+export function chatItems(notes, recordings, draft, shownLabel, interim) {
+  // a step label is in every draft: only this draft's recordings
+  recordings = recordings.filter((r) => r.draft === draft);
   const byEntry = new Map(recordings.filter((r) => r.entryId).map((r) => [r.entryId, r]));
   const items = [];
   for (const note of [...notes].reverse()) {
     const recording = byEntry.get(note.id);
-    if (recording) items.push(...bubblesOf(recording, note.datetime));
-    else items.push({ kind: note.pending ? "pending" : "note", text: note.text, time: note.datetime });
+    if (recording?.whole) items.push(...bubblesOf(recording, note.datetime));
+    else {
+      // no pieces, or not all of them: the stored text is the note
+      items.push(noteBubble(note));
+      if (recording) items.push(...bubblesOf(recording, "").filter((entry) => entry.kind === "reply"));
+    }
   }
   const placed = new Set(notes.map((n) => n.id));
   for (const recording of recordings) {
@@ -36,6 +45,19 @@ export function chatItems(notes, recordings, shownLabel, interim) {
   }
   if (interim) items.push({ kind: "typing", text: interim, time: "" });
   return items;
+}
+
+const spaced = (text) => text.replace(/\s+/g, " ").trim();
+
+// The words of a stopped recording's live transcript that no piece
+// holds: those made final after the stop. "" when the pieces hold it
+// all; null when there is no transcript (no relay, or it broke off) or
+// the pieces are not its start, so the pieces cannot stand for the note.
+export function wordsAfterPieces(entries, transcript) {
+  const full = spaced(transcript);
+  const said = spaced(entries.filter((e) => e.kind === "piece").map((e) => e.text).join(" "));
+  if (!full || !full.startsWith(said)) return null;
+  return full.slice(said.length).trim();
 }
 
 // the last place of `part` in `text` outside the marks, or -1

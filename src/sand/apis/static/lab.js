@@ -7,7 +7,7 @@
 
 import { selectedExperiment } from "./experiments.js";
 import { addInputsListener } from "./inputs.js";
-import { chatItems, markRequest, pieceParts } from "./lab-chat-logic.js";
+import { chatItems, markRequest, pieceParts, wordsAfterPieces } from "./lab-chat-logic.js";
 import { gotText, labNotes, labPages, notesOfStep, pageIndex, rowLayout, sheetTerms, stepStrip } from "./lab-logic.js";
 import { clearLiveTranscript, onLiveFinal, onLiveText, setLiveTerms } from "./live-transcript.js";
 
@@ -107,7 +107,8 @@ function bubble(item) {
 function renderChat() {
   const label = pages[index]?.label || "";
   const notes = labNotes(notesOfStep(inputs, label));
-  chatEl.replaceChildren(...chatItems(notes, recordings, label, interim).map(bubble));
+  const draft = selectedExperiment()?.entry_id;
+  chatEl.replaceChildren(...chatItems(notes, recordings, draft, label, interim).map(bubble));
   if (follow) chatEl.scrollTop = chatEl.scrollHeight;
   chatHeight = chatEl.scrollHeight;
 }
@@ -116,9 +117,10 @@ function recordingOf(conn) {
   return recordings.find((r) => r.conn === conn);
 }
 
-// record.js: a recording starts, with the label of its step ("" in the full view)
-export function labChatStarted(conn, label) {
-  recordings.push({ conn, label, startedAt: new Date().toISOString(), running: true, entryId: null, entries: [] });
+// record.js: a recording starts in this draft (its entry id), with the
+// label of its step ("" in the full view)
+export function labChatStarted(conn, draft, label) {
+  recordings.push({ conn, draft, label, startedAt: new Date().toISOString(), running: true, whole: false, entryId: null, entries: [] });
   recordings = recordings.slice(-KEPT_RECORDINGS);
   interim = "";
   follow = true;
@@ -130,6 +132,18 @@ export function labChatStopped(conn) {
   const recording = recordingOf(conn);
   if (recording) recording.running = false;
   interim = "";
+  renderChat();
+}
+
+// record.js: the stopped recording's whole live transcript is here ("":
+// there is none). The words made final after the stop become its last
+// piece; if the pieces cannot be made whole, the stored note is shown.
+export function labChatTranscribed(conn, transcript) {
+  const recording = recordingOf(conn);
+  if (!recording) return;
+  const rest = wordsAfterPieces(recording.entries, transcript);
+  recording.whole = rest !== null;
+  if (rest) recording.entries.push({ kind: "piece", text: rest, marks: [] });
   renderChat();
 }
 
