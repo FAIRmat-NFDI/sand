@@ -4,17 +4,20 @@
 // deciding is decide-logic.js; this file does what it decides.
 
 import { chatReply, shownPages, showStep } from "../lab.js";
-import { onLiveFinal } from "../live-transcript.js";
+import { onLiveFinal, onLiveText } from "../live-transcript.js";
 import { beep } from "../voice/feedback.js";
 import { finished, heard, requested, startLog } from "./assistant-log.js";
 import { OUT_OF_SCOPE, answer, feedbackLine } from "./assistant-logic.js";
-import { HOLD_MS, decideHoldExpired, decidePiece, newState, pageAsked } from "./decide-logic.js";
+import { decideHoldExpired, decidePiece, decideSpeaking, holdDue, newState, pageAsked } from "./decide-logic.js";
+
+const UNFINISHED = "Sorry, I did not catch the rest.";
 
 // the state of the conversation, in one recording: it never carries
 // over to another
 let state = newState();
 let stateIn = null;
 let holdTimer = null;
+let spoken = ""; // the open utterance, as last seen
 // the log of each running recording, by its live connection
 const logs = new Map();
 
@@ -67,6 +70,7 @@ function act(request) {
     return { reply: feedbackLine({ ...request, step: position }), ok: true };
   }
   if (request.kind === "query") return { reply: answer(request, pages).text, ok: true };
+  if (request.kind === "unfinished") return { reply: UNFINISHED, ok: false };
   return { reply: OUT_OF_SCOPE, ok: false };
 }
 
@@ -103,19 +107,33 @@ function onPiece(piece, recording) {
   const log = logs.get(recording);
   const now = performance.now();
   if (log) heard(log, piece, now, state.pending);
+  decidePiece(state, piece, now, host(recording, now));
+  armHold(recording);
+}
+
+// held words: more may still come; if not, they are what they were
+function armHold(recording) {
   clearTimeout(holdTimer);
   holdTimer = null;
-  decidePiece(state, piece, now, host(recording, now));
-  if (state.held) {
-    // the rest may still come; if not, the words are what they were
-    holdTimer = setTimeout(() => {
-      holdTimer = null;
-      if (recording !== stateIn || !document.body.classList.contains("lab-mode")) return;
-      decideHoldExpired(state, performance.now(), host(recording, performance.now()));
-    }, HOLD_MS);
-  }
+  if (!state.held) return;
+  holdTimer = setTimeout(() => {
+    holdTimer = null;
+    if (recording !== stateIn || !document.body.classList.contains("lab-mode")) return;
+    decideHoldExpired(state, performance.now(), host(recording, performance.now()));
+  }, Math.max(0, holdDue(state) - performance.now()));
+}
+
+// A piece only comes when its utterance ends. While it is being spoken
+// the open utterance grows: the held words' silence has not begun.
+function onText(text, open, recording) {
+  const grew = open && open !== spoken;
+  spoken = open;
+  if (recording !== stateIn || !state.held || !grew) return;
+  decideSpeaking(state, performance.now());
+  armHold(recording);
 }
 
 export function initAssistant() {
   onLiveFinal(onPiece);
+  onLiveText(onText);
 }

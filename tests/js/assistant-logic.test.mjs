@@ -99,6 +99,9 @@ test("matchColumn is strict enough", () => {
   assert.equal(matchColumn("rotation speed", headers), "Rotation speed [rpm]");
   assert.equal(matchColumn("rotation spede", headers), "Rotation speed [rpm]");
   assert.equal(matchColumn("solvent name", headers), null); // two equally close
+  // a numbered header, no number said: matched with misheard words around it; a header that is only a number matches nothing by that
+  assert.equal(matchColumn("material name in step noise new", ["Material name 1"]), "Material name 1");
+  assert.equal(matchColumn("material", ["1"]), null);
   assert.equal(matchColumn("solvent 2 name", ["Solvent 1 name"]), null); // another number
   assert.equal(matchColumn("sample area", ["Sample", "Sample area [cm^2]"]), "Sample area [cm^2]"); // exact beats contained
   assert.equal(matchColumn("material", ["Material name", "Material name 1"]), "Material name");
@@ -198,4 +201,8 @@ test("words that only start a request look unfinished; understood ones are whole
   for (const text of ["hi sand, what is empty", "hi sand, what is the current step", "hi sand, which step is this", "hi sand, back", "hi sand, what is missing"]) assert.equal(unfinished(text), false, text);
   // understood, but no request ends on its last word
   for (const text of ["hi sand, what is", "hi sand, what is empty in"]) assert.equal(unfinished(text), true, text);
+  // understood as "what is here?", but one opening word is a start; "in step" waits for its number
+  for (const text of ["hi sand, what", "hi sand, what material name in step", "hi sand, what is empty for step"]) assert.equal(unfinished(text), true, text);
+  // one word that is a command is whole; so is a step number heard as "to" or "for"
+  for (const text of ["hi sand, back", "hi sand, next", "hi sand, go to step to", "hi sand, what is in step for"]) assert.equal(unfinished(text), false, text);
 });

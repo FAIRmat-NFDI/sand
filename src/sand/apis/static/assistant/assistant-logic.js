@@ -50,13 +50,17 @@ function numberOf(word) {
 
 // "step three", "step 3rd", "step to", "the third step" → the number;
 // null when no step is numbered ("which step is this" names none)
+// the first "step" with a number after (or before) it: "in step, noise,
+// in step nine" names step 9
 function stepMatch(words) {
   for (const re of [STEP_N, N_STEP]) {
-    const m = words.match(re);
-    const step = m && numberOf(m[1]);
-    if (step !== null && step !== undefined) return { step, re };
+    for (const m of words.matchAll(new RegExp(re.source, "g"))) {
+      const step = numberOf(m[1]);
+      if (step !== null && step !== undefined) return { step, text: m[0] };
+    }
   }
-  if (INFO.test(words)) return { step: 0, re: INFO };
+  const info = words.match(INFO);
+  if (info) return { step: 0, text: info[0] };
   return null;
 }
 
@@ -67,7 +71,7 @@ function stepNumber(words) {
 function withoutStep(words) {
   const m = stepMatch(words);
   if (!m) return words;
-  return words.replace(m.re, " ").replace(/\s+/g, " ").trim();
+  return words.replace(m.text, " ").replace(/\s+/g, " ").trim();
 }
 
 // "step 3 spin coating", "step 9, evaporation", "the spin coating step
@@ -113,18 +117,21 @@ const subset = (a, b) => a.every((w) => b.includes(w));
 
 // Exact name: 3. The user said some of the header's words ("material"
 // for "Material name"): 2. The user said more words than the header
-// ("sub batch" for "Batch"): 0.8, so a close other header ("Subbatch",
-// 0.89) wins. Else by edit distance. A header with another number
-// ("Solvent 1 name" for "solvent 2 name") never matches.
+// ("sub batch" for "Batch", or misheard words around it): 0.8, so a
+// close other header ("Subbatch", 0.89) wins. Else by edit distance. A
+// header with another number ("Solvent 1 name" for "solvent 2 name")
+// never matches; with no number said, the header's number is not
+// missed, but the unnumbered header comes first ("Material name"
+// before "Material name 1").
 function score(want, have) {
   if (have === want) return 3;
   if (digits(want) && digits(have) && digits(want) !== digits(have)) return 0;
   const w = want.split(" ");
-  const h = have.split(" ");
-  // no number said: "Material name" before "Material name 1"
-  const numbered = !digits(want) && digits(have) ? 0.1 : 0;
-  if (subset(w, h)) return 2 - numbered;
-  if (subset(h, w)) return 0.8 - numbered;
+  const numbered = !digits(want) && digits(have);
+  const h = have.split(" ").filter((x) => !(numbered && /^\d+$/.test(x)));
+  const later = numbered ? 0.01 : 0;
+  if (h.length && subset(w, h)) return 2 - later;
+  if (h.length && subset(h, w)) return 0.8 - later;
   return 1 - editDistance(have, want) / Math.max(have.length, want.length);
 }
 
@@ -175,7 +182,17 @@ const DANGLING = new Set(["is", "are", "the", "a", "an", "and", "of", "in", "for
 export function looksUnfinished(text, request) {
   const words = normalise(text).split(" ").filter(Boolean);
   if (!words.length) return true;
-  if (request.kind !== "unknown") return DANGLING.has(words[words.length - 1]);
+  const last = words[words.length - 1];
+  // "in step" | "for step": the number is still to come
+  if (words.length >= 2 && last === "step" && DANGLING.has(words[words.length - 2])) return true;
+  if (request.kind !== "unknown") {
+    // "go to step to": the last word is the step's number, heard as "to"
+    const step = stepMatch(words.join(" "));
+    if (step && words.join(" ").endsWith(step.text)) return false;
+    // "what" alone is understood as "what is here?", but it is a start
+    if (words.length === 1 && request.kind !== "action" && OPENING.has(last)) return true;
+    return DANGLING.has(last);
+  }
   return words.every((w) => OPENING.has(w));
 }
 
@@ -327,15 +344,18 @@ export function valueFree(request, pages) {
   if (request.kind !== "action" && request.kind !== "query") return false;
   if (request.kind === "action" && /_note$/.test(request.action)) return false;
   if (request.query === "column" && stepNumber(normalise(request.words)) === null && !QUESTION.test(request.words)) return false;
-  let words = normalise(request.words);
-  words = withoutStep(words);
-  if (request.column) {
-    if (!onlyTheColumn(words, request.column)) return false;
-    for (const n of plain(request.column).match(/\d+/g) || []) words = words.replace(n, " ");
-  }
-  if (/\d/.test(words)) return false;
-  if (words.split(" ").some((w) => NUMBERS[w] !== undefined && !/^(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)$/.test(w))) return false;
-  return !UNIT.test(words);
+  if (request.column && !onlyTheColumn(withoutStep(normalise(request.words)), request.column)) return false;
+  return !carriesValue(request);
+}
+
+// a number (not the step's, not the column's own), a number word or a
+// unit in the words: "rotation speed 4000", "130 degrees"
+export function carriesValue(request) {
+  let words = withoutStep(normalise(request.words));
+  if (request.column) for (const n of plain(request.column).match(/\d+/g) || []) words = words.replace(n, " ");
+  if (/\d/.test(words)) return true;
+  if (words.split(" ").some((w) => NUMBERS[w] !== undefined && !/^(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)$/.test(w))) return true;
+  return UNIT.test(words);
 }
 
 // the chat panel's line for a page action

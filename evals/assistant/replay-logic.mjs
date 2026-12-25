@@ -3,7 +3,7 @@
 // (assistant/decide-logic.js); here the host only records. Pure: tested
 // with node.
 
-import { HOLD_MS, decideHoldExpired, decidePiece, newState, pageAsked } from "../../src/sand/apis/static/assistant/decide-logic.js";
+import { decideHoldExpired, decidePiece, holdDue, newState, pageAsked } from "../../src/sand/apis/static/assistant/decide-logic.js";
 
 // pieces: [{text, at?}] in order, `at` in seconds. Time passes only
 // between two pieces that both have one: a piece without is right after
@@ -24,7 +24,7 @@ export function decide(pieces, pages, index) {
   };
   // the browser's hold timer: it fires when no piece came in time
   const holdTimer = (now) => {
-    if (state.held && now - state.held.at > HOLD_MS) decideHoldExpired(state, state.held.at + HOLD_MS, host);
+    if (state.held && now > holdDue(state)) decideHoldExpired(state, holdDue(state), host);
   };
   let now = 0;
   let lastAt = null;
