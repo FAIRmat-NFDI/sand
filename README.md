@@ -203,6 +203,16 @@ code, restart `poe start` and `poe cpuworker`.
 recording: for work at the glove box. Pick the step with Prev and Next
 before your hands go in.
 
+**The right side is a chat.** Your words are on the right: the step's
+earlier notes with their time, then, while you record, each stretch of
+speech as its own bubble as the transcriber closes it, and the words
+being spoken in a dashed bubble that turns solid. What you said to sand
+is shown in blue between «…», and sand's reply follows on the left. A
+recording keeps its bubbles piece by piece; the full view shows its one
+text. Going to another step while recording keeps your running words in
+view; the earlier notes shown are the step's. Scroll up to read; the
+chat follows the newest words again once you are back at the bottom.
+
 **A recording is labelled with the step on the screen when you start
 it**, e.g. "2: Spin Coating". While it records, the line under the timer
 shows the label.
@@ -225,8 +235,8 @@ shows the label.
 In the lab view, while a recording runs, you can ask sand to change the
 step on the screen or to read something from the draft, without touching
 anything. Say **"hi sand"** or **"hey sand"**, then the request, then
-pause. The recording runs on; the request is answered on the right, under
-the live text, and a beep says it was understood (voice mode on) or not.
+pause. The recording runs on; the request is answered in the chat on
+the right, and a beep says it was understood (voice mode on) or not.
 
 | Say | What happens |
 |---|---|
