@@ -8,9 +8,10 @@ import { onLiveFinal } from "../live-transcript.js";
 import { beep } from "../voice/feedback.js";
 import { finished, heard, requested, startLog } from "./assistant-log.js";
 import { OUT_OF_SCOPE, answer, feedbackLine } from "./assistant-logic.js";
-import { HOLD_MS, decideHoldExpired, decidePiece, newState, pageAsked } from "./decide-logic.js";
+import { decideHoldExpired, decidePiece, holdDue, newState, pageAsked } from "./decide-logic.js";
 
 const chatEl = document.getElementById("lab-chat");
+const UNFINISHED = "Sorry, I did not catch the rest.";
 const KEPT = 8; // turns shown; the older ones go
 
 // the state of the conversation, in one recording: it never carries
@@ -85,6 +86,7 @@ function act(request) {
     return { reply: feedbackLine({ ...request, step: position }), ok: true };
   }
   if (request.kind === "query") return { reply: answer(request, pages).text, ok: true };
+  if (request.kind === "unfinished") return { reply: UNFINISHED, ok: false };
   return { reply: OUT_OF_SCOPE, ok: false };
 }
 
@@ -125,12 +127,12 @@ function onPiece(piece, recording) {
   holdTimer = null;
   decidePiece(state, piece, now, host(recording, now));
   if (state.held) {
-    // the rest may still come; if not, the words are what they were
+    // more may still come; if not, the words are what they were
     holdTimer = setTimeout(() => {
       holdTimer = null;
       if (recording !== stateIn || !document.body.classList.contains("lab-mode")) return;
       decideHoldExpired(state, performance.now(), host(recording, performance.now()));
-    }, HOLD_MS);
+    }, Math.max(0, holdDue(state) - now));
   }
 }
 

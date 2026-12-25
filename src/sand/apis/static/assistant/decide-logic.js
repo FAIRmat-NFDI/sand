@@ -1,11 +1,28 @@
 // What a piece of the live transcript asks of the assistant, with what
-// came before it: a wake word waiting for its request, a request cut by a
-// pause and waiting for its rest, the follow-up window after a reply.
+// came before it: a wake word waiting for its request, a request waiting
+// for the silence that ends it, the follow-up window after a reply.
 // Pure: the host acts (assistant.js shows the step and replies; a replay
 // can record instead). Tested with node.
+//
+// The transcriber cuts speech at every short pause, so a question often
+// comes in pieces ("What" | "material name?" | "in step nine"). A
+// question is therefore held and joined with the pieces that follow,
+// until a silence ends it: SETTLE_MS after words that make a request,
+// HOLD_MS after words that only start one. A command ("go to step 5",
+// "next") is done at once.
 
 import { stopSaidIn } from "../voice/commands.js";
-import { looksUnfinished, parseRequest, valueFree } from "./assistant-logic.js";
+import { carriesValue, looksUnfinished, parseRequest, valueFree } from "./assistant-logic.js";
+
+// A piece after held words is their rest when the words only started a
+// request (anything may follow "I want to know"); after a whole question
+// only when it still makes a question without a value in it ("what is
+// the material name" | "in step 9", misheard words between allowed) or
+// one that goes on ("… | in step"), not dictation or a command of its own.
+function continues(held, words, joined) {
+  if (held.unfinished || looksUnfinished(words, joined)) return true;
+  return joined.kind === "query" && !carriesValue(joined);
+}
 import { requestsIn } from "./wake-logic.js";
 
 // after a reply: the next piece may be a request without the wake word
@@ -13,9 +30,32 @@ export const FOLLOW_UP_MS = 15000;
 // after words that only start a request: their rest may follow the pause
 // ("I want to know" | "the material name in step 9")
 export const HOLD_MS = 4000;
+// after a question: it may go on ("what is the material name" | "in step 9")
+export const SETTLE_MS = 2000;
+// a question is answered with what there is after this, pieces or not
+export const MAX_HOLD_MS = 10000;
 
 export function newState() {
   return { pending: false, held: null, followUpUntil: 0 };
+}
+
+// when the held words are acted on if nothing more comes (held: {words,
+// sure, at: the first piece's time, last: the last piece's, unfinished})
+export function holdDue(state) {
+  const { at, last, unfinished } = state.held;
+  return Math.min(at + MAX_HOLD_MS, last + (unfinished ? HOLD_MS : SETTLE_MS));
+}
+
+// a command is done at once; so is an unsure wake word with no request
+// (nothing to wait for: it is skipped); everything else waits for silence
+function actsAtOnce(request, sure, unfinished) {
+  if (unfinished) return false;
+  if (request.kind === "action" || request.kind === "yes" || request.kind === "no") return true;
+  return !sure && request.kind === "unknown";
+}
+
+function hold(state, words, sure, request, at, now) {
+  state.held = { words, sure, at, last: now, unfinished: looksUnfinished(words, request) };
 }
 
 // host.shown() → {pages, index}; host.take(words, request, why, sure)
@@ -36,12 +76,29 @@ function decideRequest(state, words, request, sure, why, now, host) {
   state.followUpUntil = now + FOLLOW_UP_MS;
 }
 
-// the held request's time is up: it is what it was
-export function decideHoldExpired(state, now, host) {
+// The held words, when their silence came or something else followed:
+// a request is acted on; words that only start one get the "did not
+// catch the rest" line (kind "unfinished").
+function decideHeld(state, why, now, host) {
   const held = state.held;
-  if (!held) return;
   state.held = null;
-  decideRequest(state, held.words, parse(held.words, host), held.sure, "held, nothing followed", now, host);
+  const request = parse(held.words, host);
+  if (held.unfinished) {
+    if (!held.sure) {
+      host.skip(held.words, request, "unsure wake word, no request", held.sure);
+      return;
+    }
+    host.take(held.words, { kind: "unfinished", words: request.words }, why, held.sure);
+    state.followUpUntil = now + FOLLOW_UP_MS;
+    return;
+  }
+  decideRequest(state, held.words, request, held.sure, why, now, host);
+}
+
+// the held words' time is up (the host's timer, at holdDue)
+export function decideHoldExpired(state, now, host) {
+  if (!state.held) return;
+  decideHeld(state, "held, nothing followed", now, host);
 }
 
 export function decidePiece(state, piece, now, host) {
@@ -51,17 +108,26 @@ export function decidePiece(state, piece, now, host) {
   // no wake word in it, none waiting, not the stop command
   const bare = !found.requests.length && !wasPending && !found.pending && !stopSaidIn(piece);
   if (state.held) {
+    // the timer should have fired: a late piece is not the rest
+    if (now > holdDue(state)) decideHeld(state, "held, nothing followed", holdDue(state), host);
+  }
+  if (state.held) {
     const held = state.held;
-    state.held = null;
-    if (bare && now - held.at <= HOLD_MS) {
-      const words = `${held.words} ${piece.trim()}`;
-      // "I want to know" | "the" | "rotation speed": still waiting
-      const request = parse(words, host);
-      if (looksUnfinished(words, request)) state.held = { words, sure: held.sure, at: held.at };
-      else decideRequest(state, words, request, held.sure, "joined with the piece after the pause", now, host);
+    const words = `${held.words} ${piece.trim()}`;
+    const request = bare ? parse(words, host) : null;
+    if (bare && continues(held, words, request)) {
+      // "go to" | "step 5": a command, done; a question waits for its silence
+      if (actsAtOnce(request, held.sure, looksUnfinished(words, request))) {
+        state.held = null;
+        decideRequest(state, words, request, held.sure, "joined with the piece after the pause", now, host);
+        return;
+      }
+      hold(state, words, held.sure, request, held.at, now);
+      if (now >= held.at + MAX_HOLD_MS) decideHeld(state, "held, the longest wait", now, host);
       return;
     }
-    decideRequest(state, held.words, parse(held.words, host), held.sure, "held, something else followed", now, host);
+    // the piece is something else: the held words stand, the piece is read on its own
+    decideHeld(state, "held, something else followed", now, host);
   }
   if (bare && now < state.followUpUntil) {
     followUp(state, piece, now, host);
@@ -71,8 +137,8 @@ export function decidePiece(state, piece, now, host) {
     const endsThePiece = i === found.requests.length - 1 && !found.pending;
     // parsed here, one by one: a taken step action moves the shown step
     const request = parse(words, host);
-    if (endsThePiece && looksUnfinished(words, request)) {
-      state.held = { words, sure, at: now };
+    if (endsThePiece && !actsAtOnce(request, sure, looksUnfinished(words, request))) {
+      hold(state, words, sure, request, now, now);
       return;
     }
     decideRequest(state, words, request, sure, sure ? "wake word" : "unsure wake word", now, host);

@@ -251,11 +251,13 @@ says it cannot answer: name the column fully.
   can answer. I only know this draft."
 - **Going to another step to look does not change your note.** Its label
   stays the step you started on; what you say decides what is updated.
-- **A pause right after "hi sand" is fine:** the next thing you say is
-  the request. **A pause in the middle is fine too:** after "hi sand, I
-  want to know …" sand waits a few seconds for the rest before it
-  answers. A question it cannot answer at all gets its sorry line after
-  that wait.
+- **Pauses are fine.** The next thing you say after "hi sand" is the
+  request. A question is answered about two seconds after you stop
+  speaking, so you can hesitate in the middle ("what's the material name
+  … in step … nine"): the pieces are read as one question. After words
+  that only start a request ("hi sand, I want to know") sand waits four
+  seconds; if nothing follows, it says it did not catch the rest. A
+  command ("go to step 5", "next") is done at once.
 - **The step's name next to its number is fine:** "go to step 3,
   evaporation" and "the spin coating step 2" mean step 3 and step 2.
 - "Hi sand" is often transcribed as "hi Sam", "hey send" or the like.

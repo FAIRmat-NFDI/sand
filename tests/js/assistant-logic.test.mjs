@@ -198,4 +198,8 @@ test("words that only start a request look unfinished; understood ones are whole
   for (const text of ["hi sand, what is empty", "hi sand, what is the current step", "hi sand, which step is this", "hi sand, back", "hi sand, what is missing"]) assert.equal(unfinished(text), false, text);
   // understood, but no request ends on its last word
   for (const text of ["hi sand, what is", "hi sand, what is empty in"]) assert.equal(unfinished(text), true, text);
+  // understood as "what is here?", but one opening word is a start; "in step" waits for its number
+  for (const text of ["hi sand, what", "hi sand, what material name in step", "hi sand, what is empty for step"]) assert.equal(unfinished(text), true, text);
+  // one word that is a command is whole
+  for (const text of ["hi sand, back", "hi sand, next"]) assert.equal(unfinished(text), false, text);
 });
