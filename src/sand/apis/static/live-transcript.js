@@ -33,9 +33,17 @@ const liveTranscriptEl = document.getElementById("live-transcript");
 const liveFinalEl = document.getElementById("live-final");
 const liveInterimEl = document.getElementById("live-interim");
 
+// the open sheet's words, for the transcriber to listen for (lab.js
+// sets them from the pages; the relay adds them to its key terms)
+let sheetTerms = [];
+export function setLiveTerms(terms) {
+  sheetTerms = terms;
+}
+
 function liveTranscriptUrl() {
   const url = new URL("api/live-transcript", window.location.href);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  for (const term of sheetTerms) url.searchParams.append("term", term);
   return url.toString();
 }
 

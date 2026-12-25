@@ -7,8 +7,8 @@
 
 import { selectedExperiment } from "./experiments.js";
 import { addInputsListener } from "./inputs.js";
-import { gotText, labNotes, labPages, notesOfStep, pageIndex, rowLayout, stepStrip } from "./lab-logic.js";
-import { clearLiveTranscript } from "./live-transcript.js";
+import { gotText, labNotes, labPages, notesOfStep, pageIndex, rowLayout, sheetTerms, stepStrip } from "./lab-logic.js";
+import { clearLiveTranscript, setLiveTerms } from "./live-transcript.js";
 
 const enterBtn = document.getElementById("lab-btn");
 const exitBtn = document.getElementById("lab-exit-btn");
@@ -183,11 +183,14 @@ export function showLab(experiment, view) {
   enterBtn.hidden = !view;
   if (!experiment || !view) {
     if (!experiment || view === null) setLab(false); // not while the view is read
+    // another draft or no sheet: the last sheet's words are not its words
+    if (!experiment || view === null || experiment.entry_id !== shownSheet) setLiveTerms([]);
     return;
   }
   const position = shownSheet === experiment.entry_id ? pages[index]?.position : 0;
   shownSheet = experiment.entry_id;
   pages = labPages(view);
+  setLiveTerms(sheetTerms(view));
   index = pageIndex(pages, position);
   render();
 }

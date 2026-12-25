@@ -66,6 +66,57 @@ export function labPages(view) {
   return [infoPage(view), ...(view.steps || []).map(stepPage)];
 }
 
+const MAX_TERMS = 60; // the relay keeps fewer still (services/deepgram.py)
+const MAX_TERM_LENGTH = 50;
+
+// A word the transcriber needs help with: two words or more, or a name
+// with a digit or a capital inside ("PbI2", "DMSO"), or a long one
+// ("Evaporation"). Everyday words ("Date", "Notes", "Glass") only cost
+// budget, and a number in a name ("Time 1", "Solvent 1 name") is said
+// as the bare name.
+function worthTelling(term) {
+  if (/\s/.test(term)) return true;
+  if (/\d|^.+[A-Z]/.test(term)) return true;
+  return term.length >= 8;
+}
+
+const MAX_PER_COLUMN = 6; // a column of sample names must not use up the budget
+
+// a column's name without its unit, then its values one by one
+function columnWords(column) {
+  const values = column.values ? column.values.map((v) => v.value) : [column.value];
+  return [column.name, ...values.filter(Boolean).slice(0, MAX_PER_COLUMN)];
+}
+
+// The sheet's words the transcriber is told to listen for: step types,
+// column names without their units, materials and other text values.
+// From the sheet view, not the pages: a page shows a varying column as
+// "A / B / C" or "4 different values", the words are in the view.
+// Numbers and short everyday words are left out ("3000", "Notes").
+export function sheetTerms(view) {
+  const info = view.info || {};
+  const steps = view.steps || [];
+  const stepLabels = new Set(steps.map((s) => s.label));
+  const raw = [...(info.fields || []), ...(info.unfilled || [])].flatMap(columnWords);
+  // an Experiment Info column that varies is no field
+  raw.push(...(view.variations || []).filter((v) => !stepLabels.has(v.step)).flatMap(columnWords));
+  for (const step of steps) {
+    raw.push((step.step_type || step.label).replace(/^\d+[.:]\s*/, ""), step.material, step.layer);
+    raw.push(...[...step.params, ...(step.unfilled || [])].flatMap(columnWords));
+  }
+  const seen = new Set();
+  const terms = [];
+  for (const text of raw.filter(Boolean)) {
+    const term = text.trim().replace(/\s+\d+(?=\s|$)/g, "");
+    if (!/^\p{L}/u.test(term) || term.length < 3 || term.length > MAX_TERM_LENGTH) continue;
+    if (!worthTelling(term) || seen.has(term.toLowerCase())) continue;
+    seen.add(term.toLowerCase());
+    terms.push(term);
+    if (terms.length === MAX_TERMS) break;
+  }
+  return terms;
+}
+
 const ONE_COLUMN = 9; // more rows than this go in two columns
 
 // How a page's rows are laid out so that all are in view: in sheet

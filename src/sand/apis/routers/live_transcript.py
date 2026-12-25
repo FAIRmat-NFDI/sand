@@ -19,6 +19,7 @@ UtteranceEnd.
 
 import asyncio
 import json
+import logging
 from contextlib import suppress
 from http import HTTPStatus
 
@@ -27,6 +28,9 @@ from fastapi import APIRouter, WebSocket
 
 from sand.apis.deps import token_from_cookie
 from sand.services.deepgram import deepgram_url
+
+logger = logging.getLogger(__name__)
+MAX_TERMS_SENT = 200  # more than any sheet sends; the rest is not read
 
 router = APIRouter()
 
@@ -93,12 +97,18 @@ async def live_transcript(browser_ws: WebSocket) -> None:
         await browser_ws.close(code=4401, reason='invalid NOMAD token')
         return
 
-    url = deepgram_url(app.state.deepgram_model, app.state.deepgram_keyterms)
+    # the sheet's own words, sent by the page (`term`, repeated)
+    sheet_terms = browser_ws.query_params.getlist('term')[:MAX_TERMS_SENT]
+    url = deepgram_url(
+        app.state.deepgram_model, app.state.deepgram_keyterms, sheet_terms
+    )
     try:
         deepgram_ws = await websockets.connect(
             url, additional_headers={'Authorization': f'Token {api_key}'}
         )
-    except Exception:
+    except Exception as exc:
+        # a refused key term list ends here too: say what Deepgram said
+        logger.warning('live transcript: could not connect to Deepgram: %r', exc)
         await browser_ws.close(code=1011, reason='could not reach Deepgram')
         return
 

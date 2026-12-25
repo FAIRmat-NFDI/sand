@@ -255,7 +255,11 @@ says it cannot answer: name the column fully.
   the request.
 - "Hi sand" is often transcribed as "hi Sam", "hey send" or the like.
   Sand still acts on a request after those; if what follows is no
-  request ("hey Sam, pass me the pipette"), sand stays quiet.
+  request ("hey Sam, pass me the pipette"), sand stays quiet. To be
+  heard better, sand tells the live transcriber to listen for "hi
+  sand", "hey sand", "step", and the open sheet's own words: its step
+  types, column names and materials ("spin coating", "annealing
+  temperature", "PbI2").
 - **Said again without "hi sand":** for 15 seconds after sand replied,
   a request can be repeated or followed up without the wake word ("hi
   sand, what is the annealing temperature?" … "annealing temperature in
