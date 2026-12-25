@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { FOLLOW_UP_MS, HOLD_MS, MAX_HOLD_MS, SETTLE_MS, decideHoldExpired, decidePiece, holdDue, newState, pageAsked } from "../../src/sand/apis/static/assistant/decide-logic.js";
+import { FOLLOW_UP_MS, HOLD_MS, MAX_HOLD_MS, SETTLE_MS, decideHoldExpired, decidePiece, decideSpeaking, holdDue, newState, pageAsked } from "../../src/sand/apis/static/assistant/decide-logic.js";
 
 const PAGES = [
   { position: 0, label: "Experiment Info", title: "Experiment Info", sub: [], rows: [{ name: "Batch", value: "b" }], unfilled: [] },
@@ -92,6 +92,7 @@ test("the rest comes too late, or with its own wake word: the held words stand a
   let state = newState();
   decidePiece(state, "Hi sand, I want to know", 1000, host);
   decidePiece(state, "what is the rotation speed", 1000 + HOLD_MS + 1, host);
+  decideHoldExpired(state, holdDue(state), host);
   // held → did not catch (opens the window) → the late piece is a follow-up
   assert.deepEqual(taken.map((t) => [t.kind, t.why]), [["unfinished", "held, nothing followed"], ["query", "follow-up window"]]);
 
@@ -252,9 +253,76 @@ test("the follow-up window: a plain request without the wake word, in time", () 
   decideHoldExpired(state, holdDue(state), host);
   decidePiece(state, "annealing temperature in step 2", 5000, host);
   decidePiece(state, "rotation speed 4000 for all samples", 6000, host);
-  decidePiece(state, "go to step 3", 5000 + FOLLOW_UP_MS + 1, host); // the follow-up at 5000 re-armed the window
+  decidePiece(state, "go to step 3", 6000 + FOLLOW_UP_MS + 1, host); // the follow-up, answered at 6000, re-armed the window
   assert.deepEqual(taken.map((t) => [t.kind, t.why]), [["query", "held, nothing followed"], ["query", "follow-up window"]]);
   assert.deepEqual(skipped.map((s) => s.why), ["follow-up window: not a plain request"]);
+});
+
+test("a question in the follow-up window waits for its silence too, and is joined", () => {
+  const { taken, skipped, host } = recorder();
+  const state = newState();
+  decidePiece(state, "Hi sand, next", 1000, host);
+  decidePiece(state, "what", 2000, host);
+  assert.equal(taken.length, 1); // not the step summary at once
+  assert.ok(state.held.window);
+  decidePiece(state, "material name in step 3", 3000, host);
+  assert.equal(taken.length, 1);
+  decideHoldExpired(state, holdDue(state), host);
+  assert.deepEqual(taken.slice(1).map((t) => [t.kind, t.step, t.column, t.why]), [["query", 3, "Material name 1", "follow-up window"]]);
+  // a command is still done at once
+  decidePiece(state, "go to step 3", 6000, host);
+  assert.equal(taken[2].kind, "action");
+  assert.equal(state.held, null);
+  // words that may start a question and nothing after them: silence, no sorry line
+  decidePiece(state, "what", 7000, host);
+  decideHoldExpired(state, holdDue(state), host);
+  assert.equal(taken.length, 3);
+  assert.equal(skipped.at(-1).why, "follow-up window: no request");
+  // joined words must still be a plain request: dictation stays dictation
+  decidePiece(state, "the", 12000, host);
+  decidePiece(state, "film looks dry", 13000, host);
+  assert.equal(taken.length, 3);
+  assert.equal(state.held, null);
+});
+
+test("a dangling word after a whole question does not let dictation in", () => {
+  const { taken, skipped, host } = recorder();
+  const state = newState();
+  decidePiece(state, "Hi sand, what is empty", 1000, host);
+  decidePiece(state, "in", 2000, host);
+  assert.ok(state.held.unfinished);
+  decidePiece(state, "rotation speed 4000 for all samples", 3000, host);
+  // the question as it was whole; the dictation read on its own
+  assert.deepEqual(taken.map((t) => [t.kind, t.words, t.column]), [["query", "what is empty", undefined]]);
+  assert.deepEqual(skipped.map((s) => s.why), ["follow-up window: not a plain request"]);
+  // a step after the dangling word is still its rest
+  decidePiece(state, "Hi sand, what is empty", 30000, host);
+  decidePiece(state, "in", 31000, host);
+  decidePiece(state, "step 3", 32000, host);
+  decideHoldExpired(state, holdDue(state), host);
+  assert.deepEqual([taken[1].kind, taken[1].step], ["query", 3]);
+  // words that only started a request: a value after them is dictation as well
+  decidePiece(state, "Hi sand, I want to know", 60000, host);
+  decidePiece(state, "rotation speed 4000 for all samples", 61000, host);
+  assert.deepEqual(taken.slice(2).map((t) => t.kind), ["unfinished"]);
+});
+
+test("while the user speaks, the silence has not begun; the longest wait still counts", () => {
+  const { taken, host } = recorder();
+  const state = newState();
+  decidePiece(state, "Hi sand, what is empty", 1000, host);
+  assert.equal(holdDue(state), 1000 + SETTLE_MS);
+  decideSpeaking(state, 2500); // "in step three, evaporation" is being said
+  assert.equal(holdDue(state), 2500 + SETTLE_MS);
+  decideSpeaking(state, 4200);
+  decidePiece(state, "in step three, evaporation", 5500, host);
+  decideHoldExpired(state, holdDue(state), host);
+  assert.deepEqual(taken.map((t) => [t.kind, t.step]), [["query", 3]]);
+  // speaking on and on: answered with what there is
+  decidePiece(state, "Hi sand, what is empty", 30000, host);
+  decideSpeaking(state, 30000 + MAX_HOLD_MS - 100);
+  assert.equal(holdDue(state), 30000 + MAX_HOLD_MS);
+  decideSpeaking(newState(), 1000); // nothing held: nothing to do
 });
 
 test("the stop command is nobody's follow-up and joins nothing", () => {

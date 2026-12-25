@@ -30,12 +30,20 @@ export function newState() {
 }
 
 // The held words: {words, sure, request (parsed), at: the first piece's
-// time, last: the last piece's, unfinished, whole: the last words that
-// made a whole request ("what is empty" before "what is empty in"), or
-// null}. Acted on when nothing more comes, at holdDue.
+// time, last: when words were last heard, unfinished, whole: the last
+// words that made a whole request with their parse ("what is empty"
+// before "what is empty in"), or null, window: said without a wake word
+// in the follow-up window}. Acted on when nothing more comes, at holdDue.
 export function holdDue(state) {
   const { at, last, unfinished } = state.held;
   return Math.min(at + MAX_HOLD_MS, last + (unfinished ? HOLD_MS : SETTLE_MS));
+}
+
+// The user is speaking (the host sees the open utterance grow): the
+// silence has not begun. The longest wait still counts from the first
+// piece.
+export function decideSpeaking(state, now) {
+  if (state.held) state.held.last = now;
 }
 
 // a command is done at once; so is an unsure wake word with no request
@@ -46,10 +54,10 @@ function actsAtOnce(request, sure, unfinished) {
   return !sure && request.kind === "unknown";
 }
 
-function hold(state, words, sure, request, at, now) {
+function hold(state, words, sure, request, at, now, window) {
   const unfinished = looksUnfinished(words, request);
-  const whole = !unfinished && request.kind !== "unknown" ? words : (state.held?.whole ?? null);
-  state.held = { words, sure, request, at, last: now, unfinished, whole };
+  const whole = !unfinished && request.kind !== "unknown" ? { words, request } : (state.held?.whole ?? null);
+  state.held = { words, sure, request, at, last: now, unfinished, whole, window };
 }
 
 // a piece that goes on with the question ("in step 3"), not one of its own ("step 3", "next")
@@ -60,14 +68,19 @@ const isCommand = (request) => request.kind === "action" || request.kind === "ye
 // request (anything may follow "I want to know"), or when sand did not
 // understand the words yet ("what is the material" | "name" | "in step
 // 3", the column on another step). After a whole question only when the
-// joined words are the same question, with a value nowhere in them
-// ("what is the material name" | "in step 9", misheard words between
-// allowed): dictation and a command of its own are not its rest.
+// joined words are the same question ("what is the material name" | "in
+// step 9", misheard words between allowed): a command of its own is not
+// its rest. Also not after the question got a dangling word ("what is
+// empty" | "in"): the question it was still counts. A piece with a
+// value in it is dictation, whatever was held.
 function continues(held, joined, alone) {
-  if (held.unfinished) return true;
-  if (carriesValue(joined) || isCommand(joined)) return false;
-  if (isCommand(alone) && !JOINS_ON.test(alone.words)) return false;
-  const was = held.request;
+  if (carriesValue(joined)) return false;
+  const was = held.unfinished ? held.whole?.request : held.request;
+  if (!was) return true;
+  if (!held.unfinished) {
+    if (isCommand(joined)) return false;
+    if (isCommand(alone) && !JOINS_ON.test(alone.words)) return false;
+  }
   if (was.kind === "unknown") return true;
   return joined.kind === "query" && joined.query === was.query && (joined.column ?? null) === (was.column ?? null);
 }
@@ -90,6 +103,24 @@ function decideRequest(state, words, request, sure, why, now, host) {
   state.followUpUntil = now + FOLLOW_UP_MS;
 }
 
+// without the wake word: taken only when the grammar understands all of
+// it and it carries no value
+function decideFollowUp(state, words, request, now, host) {
+  if (!valueFree(request, host.shown().pages)) {
+    const why = request.kind === "unknown" ? "follow-up window: no request" : "follow-up window: not a plain request";
+    host.skip(words, request, why, false);
+    return;
+  }
+  host.take(words, request, "follow-up window", false);
+  state.followUpUntil = now + FOLLOW_UP_MS;
+}
+
+// held words that are a request now: by the rule of how they were said
+function decideSettled(state, held, words, request, why, now, host) {
+  if (held.window) decideFollowUp(state, words, request, now, host);
+  else decideRequest(state, words, request, held.sure, why, now, host);
+}
+
 // The held words, when their silence came or something else followed:
 // a request is acted on; words that only start one are answered as the
 // whole request they were before ("what is empty" | "in"), else get the
@@ -99,20 +130,21 @@ function decideHeld(state, why, now, host, quiet = false) {
   const held = state.held;
   state.held = null;
   if (held.unfinished && held.whole) {
-    decideRequest(state, held.whole, parse(held.whole, host), held.sure, why, now, host);
+    decideSettled(state, held, held.whole.words, parse(held.whole.words, host), why, now, host);
     return;
   }
   const request = parse(held.words, host);
   if (held.unfinished) {
     if (!held.sure || quiet) {
-      host.skip(held.words, request, quiet ? "held, a new request followed" : "unsure wake word, no request", held.sure);
+      const silent = held.window ? "follow-up window: no request" : "unsure wake word, no request";
+      host.skip(held.words, request, quiet ? "held, a new request followed" : silent, held.sure);
       return;
     }
     host.take(held.words, { kind: "unfinished", words: request.words }, why, held.sure);
     state.followUpUntil = now + FOLLOW_UP_MS;
     return;
   }
-  decideRequest(state, held.words, request, held.sure, why, now, host);
+  decideSettled(state, held, held.words, request, why, now, host);
 }
 
 // the held words' time is up (the host's timer, at holdDue)
@@ -139,10 +171,10 @@ export function decidePiece(state, piece, now, host) {
       // "go to" | "step 5": a command, done; a question waits for its silence
       if (actsAtOnce(request, held.sure, looksUnfinished(words, request))) {
         state.held = null;
-        decideRequest(state, words, request, held.sure, "joined with the piece after the pause", now, host);
+        decideSettled(state, held, words, request, "joined with the piece after the pause", now, host);
         return;
       }
-      hold(state, words, held.sure, request, held.at, now);
+      hold(state, words, held.sure, request, held.at, now, held.window);
       if (now >= held.at + MAX_HOLD_MS) decideHeld(state, "held, the longest wait", now, host);
       return;
     }
@@ -158,24 +190,25 @@ export function decidePiece(state, piece, now, host) {
     // parsed here, one by one: a taken step action moves the shown step
     const request = parse(words, host);
     if (endsThePiece && !actsAtOnce(request, sure, looksUnfinished(words, request))) {
-      hold(state, words, sure, request, now, now);
+      hold(state, words, sure, request, now, now, false);
       return;
     }
     decideRequest(state, words, request, sure, sure ? "wake word" : "unsure wake word", now, host);
   });
 }
 
-// taken only when the grammar understands all of it and it carries no value
+// A piece without the wake word, in the window after a reply. A command
+// is done at once and dictation is left alone, as decideFollowUp says; a
+// question, or words that may start one ("what"), wait for their silence
+// as after a wake word.
 function followUp(state, piece, now, host) {
-  const { pages, index } = host.shown();
-  const request = parseRequest(piece, pages, index);
-  if (!valueFree(request, pages)) {
-    const why = request.kind === "unknown" ? "follow-up window: no request" : "follow-up window: not a plain request";
-    host.skip(piece, request, why, false);
+  const request = parse(piece, host);
+  const unfinished = looksUnfinished(piece, request);
+  if (!unfinished && (isCommand(request) || !valueFree(request, host.shown().pages))) {
+    decideFollowUp(state, piece, request, now, host);
     return;
   }
-  host.take(piece, request, "follow-up window", false);
-  state.followUpUntil = now + FOLLOW_UP_MS;
+  hold(state, piece, false, request, now, now, true);
 }
 
 // The page a step action asks for: its index, or -1 when the sheet has
