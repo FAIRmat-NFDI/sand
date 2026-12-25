@@ -13,16 +13,6 @@
 
 import { stopSaidIn } from "../voice/commands.js";
 import { carriesValue, looksUnfinished, parseRequest, valueFree } from "./assistant-logic.js";
-
-// A piece after held words is their rest when the words only started a
-// request (anything may follow "I want to know"); after a whole question
-// only when it still makes a question without a value in it ("what is
-// the material name" | "in step 9", misheard words between allowed) or
-// one that goes on ("… | in step"), not dictation or a command of its own.
-function continues(held, words, joined) {
-  if (held.unfinished || looksUnfinished(words, joined)) return true;
-  return joined.kind === "query" && !carriesValue(joined);
-}
 import { requestsIn } from "./wake-logic.js";
 
 // after a reply: the next piece may be a request without the wake word
@@ -39,8 +29,10 @@ export function newState() {
   return { pending: false, held: null, followUpUntil: 0 };
 }
 
-// when the held words are acted on if nothing more comes (held: {words,
-// sure, at: the first piece's time, last: the last piece's, unfinished})
+// The held words: {words, sure, request (parsed), at: the first piece's
+// time, last: the last piece's, unfinished, whole: the last words that
+// made a whole request ("what is empty" before "what is empty in"), or
+// null}. Acted on when nothing more comes, at holdDue.
 export function holdDue(state) {
   const { at, last, unfinished } = state.held;
   return Math.min(at + MAX_HOLD_MS, last + (unfinished ? HOLD_MS : SETTLE_MS));
@@ -55,7 +47,29 @@ function actsAtOnce(request, sure, unfinished) {
 }
 
 function hold(state, words, sure, request, at, now) {
-  state.held = { words, sure, at, last: now, unfinished: looksUnfinished(words, request) };
+  const unfinished = looksUnfinished(words, request);
+  const whole = !unfinished && request.kind !== "unknown" ? words : (state.held?.whole ?? null);
+  state.held = { words, sure, request, at, last: now, unfinished, whole };
+}
+
+// a piece that goes on with the question ("in step 3"), not one of its own ("step 3", "next")
+const JOINS_ON = /^(in|for|of|on|at|and|the|from)\b/;
+const isCommand = (request) => request.kind === "action" || request.kind === "yes" || request.kind === "no";
+
+// A piece after held words is their rest when the words only started a
+// request (anything may follow "I want to know"), or when sand did not
+// understand the words yet ("what is the material" | "name" | "in step
+// 3", the column on another step). After a whole question only when the
+// joined words are the same question, with a value nowhere in them
+// ("what is the material name" | "in step 9", misheard words between
+// allowed): dictation and a command of its own are not its rest.
+function continues(held, joined, alone) {
+  if (held.unfinished) return true;
+  if (carriesValue(joined) || isCommand(joined)) return false;
+  if (isCommand(alone) && !JOINS_ON.test(alone.words)) return false;
+  const was = held.request;
+  if (was.kind === "unknown") return true;
+  return joined.kind === "query" && joined.query === was.query && (joined.column ?? null) === (was.column ?? null);
 }
 
 // host.shown() → {pages, index}; host.take(words, request, why, sure)
@@ -77,15 +91,21 @@ function decideRequest(state, words, request, sure, why, now, host) {
 }
 
 // The held words, when their silence came or something else followed:
-// a request is acted on; words that only start one get the "did not
-// catch the rest" line (kind "unfinished").
-function decideHeld(state, why, now, host) {
+// a request is acted on; words that only start one are answered as the
+// whole request they were before ("what is empty" | "in"), else get the
+// "did not catch the rest" line (kind "unfinished"); quiet: not even
+// that (the user started over with a new wake word).
+function decideHeld(state, why, now, host, quiet = false) {
   const held = state.held;
   state.held = null;
+  if (held.unfinished && held.whole) {
+    decideRequest(state, held.whole, parse(held.whole, host), held.sure, why, now, host);
+    return;
+  }
   const request = parse(held.words, host);
   if (held.unfinished) {
-    if (!held.sure) {
-      host.skip(held.words, request, "unsure wake word, no request", held.sure);
+    if (!held.sure || quiet) {
+      host.skip(held.words, request, quiet ? "held, a new request followed" : "unsure wake word, no request", held.sure);
       return;
     }
     host.take(held.words, { kind: "unfinished", words: request.words }, why, held.sure);
@@ -115,7 +135,7 @@ export function decidePiece(state, piece, now, host) {
     const held = state.held;
     const words = `${held.words} ${piece.trim()}`;
     const request = bare ? parse(words, host) : null;
-    if (bare && continues(held, words, request)) {
+    if (bare && continues(held, request, parse(piece, host))) {
       // "go to" | "step 5": a command, done; a question waits for its silence
       if (actsAtOnce(request, held.sure, looksUnfinished(words, request))) {
         state.held = null;
@@ -127,7 +147,7 @@ export function decidePiece(state, piece, now, host) {
       return;
     }
     // the piece is something else: the held words stand, the piece is read on its own
-    decideHeld(state, "held, something else followed", now, host);
+    decideHeld(state, "held, something else followed", now, host, Boolean(found.requests.length || found.pending));
   }
   if (bare && now < state.followUpUntil) {
     followUp(state, piece, now, host);

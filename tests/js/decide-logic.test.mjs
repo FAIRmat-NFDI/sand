@@ -99,7 +99,58 @@ test("the rest comes too late, or with its own wake word: the held words stand a
   state = newState();
   decidePiece(state, "Hi sand, I want to know", 1000, host);
   decidePiece(state, "Hi sand, next step.", 2000, host);
-  assert.deepEqual(taken.map((t) => [t.kind, t.why]), [["unfinished", "held, something else followed"], ["action", "wake word"]]);
+  assert.deepEqual(taken.map((t) => [t.kind, t.why]), [["action", "wake word"]]); // the start is dropped quietly
+});
+
+test("a step number heard as a word is a whole command, done at once", () => {
+  const { taken, host } = recorder();
+  const state = newState();
+  decidePiece(state, "Hi Sand, go to step to.", 1000, host);
+  assert.equal(state.held, null);
+  assert.deepEqual(taken.map((t) => [t.kind, t.step]), [["action", 2]]);
+});
+
+test("dictation with a value, or another question, is not the rest of a question", () => {
+  const { taken, skipped, host } = recorder();
+  const state = newState();
+  decidePiece(state, "Hi Sand, what is empty?", 1000, host);
+  decidePiece(state, "rotation speed 4000 for", 2500, host); // ends on a word no request ends on, but carries a value
+  decidePiece(state, "all samples.", 4000, host);
+  assert.deepEqual(taken.map((t) => [t.kind, t.why]), [["query", "held, something else followed"]]);
+  assert.equal(taken[0].words, "what is empty?");
+  assert.equal(skipped.length, 2);
+  // a question with a dangling end, then dictation without a value: the question as it was
+  decidePiece(state, "Hi Sand, what is empty", 30000, host);
+  decidePiece(state, "annealing temperature of the", 31000, host);
+  assert.deepEqual(taken.slice(1).map((t) => [t.kind, t.words]), [["query", "what is empty"]]);
+  // "next step" right after a question is a command of its own
+  decidePiece(state, "Hi Sand, what is the rotation speed?", 60000, host);
+  decidePiece(state, "next step", 61000, host);
+  assert.deepEqual(taken.slice(2).map((t) => [t.kind, t.why]), [["query", "held, something else followed"], ["action", "follow-up window"]]);
+});
+
+test("a question whose column is on another step grows piece by piece", () => {
+  const { taken, host } = recorder();
+  const state = newState();
+  decidePiece(state, "Hi Sand, what is the material", 1000, host); // no material column on step 2: not understood yet
+  decidePiece(state, "name", 2500, host);
+  decidePiece(state, "in step 3.", 4000, host);
+  decideHoldExpired(state, holdDue(state), host);
+  assert.deepEqual(taken.map((t) => [t.kind, t.step, t.column]), [["query", 3, "Material name 1"]]);
+});
+
+test("a question that went on into nothing is answered as it was; a fresh wake word drops a start quietly", () => {
+  const { taken, skipped, host } = recorder();
+  const state = newState();
+  decidePiece(state, "Hi Sand, what is empty", 1000, host);
+  decidePiece(state, "in", 2500, host);
+  assert.ok(state.held.unfinished);
+  decideHoldExpired(state, holdDue(state), host);
+  assert.deepEqual(taken.map((t) => [t.kind, t.words]), [["query", "what is empty"]]);
+  decidePiece(state, "Hi Sand, I want to know", 30000, host);
+  decidePiece(state, "Hi Sand, go to step 3.", 31000, host);
+  assert.deepEqual(taken.slice(1).map((t) => t.kind), ["action"]);
+  assert.deepEqual(skipped.map((s) => s.why), ["held, a new request followed"]);
 });
 
 test("dictation or a command right after a question is not its rest", () => {

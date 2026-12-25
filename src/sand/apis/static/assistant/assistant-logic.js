@@ -130,8 +130,8 @@ function score(want, have) {
   const numbered = !digits(want) && digits(have);
   const h = have.split(" ").filter((x) => !(numbered && /^\d+$/.test(x)));
   const later = numbered ? 0.01 : 0;
-  if (subset(w, h)) return 2 - later;
-  if (subset(h, w)) return 0.8 - later;
+  if (h.length && subset(w, h)) return 2 - later;
+  if (h.length && subset(h, w)) return 0.8 - later;
   return 1 - editDistance(have, want) / Math.max(have.length, want.length);
 }
 
@@ -186,6 +186,9 @@ export function looksUnfinished(text, request) {
   // "in step" | "for step": the number is still to come
   if (words.length >= 2 && last === "step" && DANGLING.has(words[words.length - 2])) return true;
   if (request.kind !== "unknown") {
+    // "go to step to": the last word is the step's number, heard as "to"
+    const step = stepMatch(words.join(" "));
+    if (step && words.join(" ").endsWith(step.text)) return false;
     // "what" alone is understood as "what is here?", but it is a start
     if (words.length === 1 && request.kind !== "action" && OPENING.has(last)) return true;
     return DANGLING.has(last);
