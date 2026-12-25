@@ -73,9 +73,35 @@ test("a complete request is not held; only the last request of a piece can be", 
   decidePiece(state, "Hi sand, go to step 3.", 1000, host);
   assert.equal(state.held, null);
   assert.equal(taken[0].kind, "action");
-  decidePiece(state, "Hi sand, blah blah. Hi sand, what is the rotation speed in step 2?", 2000, host);
+  decidePiece(state, "Hi sand, what is the. Hi sand, what is the rotation speed in step 2?", 2000, host);
   assert.equal(state.held, null);
   assert.deepEqual(taken.slice(1).map((t) => t.kind), ["unknown", "query"]);
+});
+
+test("only words that start a request are held; other unknown words get their answer at once", () => {
+  const { taken, skipped, host } = recorder();
+  const state = newState();
+  decidePiece(state, "Hi sand, hmm.", 1000, host);
+  assert.equal(state.held, null);
+  assert.equal(taken[0].kind, "unknown"); // the sorry line, now
+  // the dictation after it stays dictation (the follow-up guard)
+  decidePiece(state, "rotation speed 3000 for all samples.", 2000, host);
+  assert.equal(taken.length, 1);
+  assert.equal(skipped.length, 1);
+  decidePiece(state, "Hi sand, what is the boiling point of ethanol?", 3000, host);
+  assert.equal(state.held, null);
+  assert.equal(taken[1].kind, "unknown");
+});
+
+test("the rest comes in two pieces: held on while it still only starts a request", () => {
+  const { taken, host } = recorder();
+  const state = newState();
+  decidePiece(state, "Hi sand, I want to know", 1000, host);
+  decidePiece(state, "the", 2000, host);
+  assert.equal(state.held.words, "I want to know the");
+  assert.equal(state.held.at, 1000); // the wait counts from the first piece
+  decidePiece(state, "rotation speed in step 2", 3000, host);
+  assert.deepEqual(taken.map((t) => [t.kind, t.column]), [["query", "Rotation speed [rpm]"]]);
 });
 
 test("an unsure wake word with no request stays silent, held or not", () => {
@@ -83,9 +109,10 @@ test("an unsure wake word with no request stays silent, held or not", () => {
   const state = newState();
   decidePiece(state, "Hey Sam, pass me", 1000, host);
   decidePiece(state, "the pipette.", 2000, host);
+  decidePiece(state, "Hey Sam, what is the", 3000, host);
+  decidePiece(state, "time, do you think?", 4000, host);
   assert.deepEqual(taken, []);
-  assert.equal(skipped.length, 1);
-  assert.equal(skipped[0].words, "pass me the pipette.");
+  assert.deepEqual(skipped.map((s) => s.words), ["pass me", "what is the time, do you think?"]);
 });
 
 test("the follow-up window: a plain request without the wake word, in time", () => {

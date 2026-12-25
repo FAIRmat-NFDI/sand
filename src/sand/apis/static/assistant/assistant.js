@@ -28,6 +28,7 @@ export function startAssistantLog(recording, stepLabel) {
 
 // record.js: the recording is uploaded; what to send, or null
 export function takeAssistantLog(recording) {
+  ended(recording);
   const log = logs.get(recording);
   logs.delete(recording);
   return finished(log);
@@ -35,7 +36,19 @@ export function takeAssistantLog(recording) {
 
 // record.js: the recording is discarded, its log with it
 export function dropAssistantLog(recording) {
+  ended(recording);
   logs.delete(recording);
+}
+
+// the recording is over: words still held are logged as such, not acted on
+function ended(recording) {
+  if (recording !== stateIn) return;
+  const log = logs.get(recording);
+  if (state.held && log) {
+    const { words, sure } = state.held;
+    requested(log, performance.now(), { words, sure, request: null, reply: null, taken: false, why: "held, the recording ended" });
+  }
+  reset();
 }
 
 function say(words, reply) {
@@ -111,7 +124,8 @@ function onPiece(piece, recording) {
     // the rest may still come; if not, the words are what they were
     holdTimer = setTimeout(() => {
       holdTimer = null;
-      if (recording === stateIn) decideHoldExpired(state, performance.now(), host(recording, performance.now()));
+      if (recording !== stateIn || !document.body.classList.contains("lab-mode")) return;
+      decideHoldExpired(state, performance.now(), host(recording, performance.now()));
     }, HOLD_MS);
   }
 }

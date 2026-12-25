@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { OUT_OF_SCOPE, answer, feedbackLine, grounded, matchColumn, normalise, parseRequest, valueFree } from "../../src/sand/apis/static/assistant/assistant-logic.js";
+import { OUT_OF_SCOPE, answer, feedbackLine, grounded, looksUnfinished, matchColumn, normalise, parseRequest, valueFree } from "../../src/sand/apis/static/assistant/assistant-logic.js";
 
 const PAGES = [
   { position: 0, label: "Experiment Info", title: "Experiment Info", sub: ["42 samples"], rows: [{ name: "Batch", value: "275nmPbI2" }], unfilled: ["Notes"] },
@@ -180,4 +180,17 @@ test("lead phrases are dropped, the step's own type next to its number too", () 
   assert.equal(parse("I want to know the rotation speed in step 2, spin coating").column, "Rotation speed [rpm]");
   // another step's type next to the number is not understood: no guess
   assert.equal(parse("go to step 1 spin coating").kind, "unknown");
+  // only right next to the number: the type elsewhere is a word of its own
+  const pages = [...PAGES, { position: 3, label: "3: Evaporation", title: "3. Evaporation", sub: [], rows: [{ name: "Evaporation rate [A/s]", value: "1" }, { name: "Deposition rate check", value: "ok" }], unfilled: [] }];
+  assert.equal(parseRequest("what is the evaporation rate in step 3", pages, 2).column, "Evaporation rate [A/s]");
+  assert.equal(parseRequest("go to step 3, evaporation", pages, 2).action, "step");
+  // a hyphen in the title, said with or without it
+  const ozone = [...PAGES, { position: 7, label: "7: Cleaning UV-Ozone", title: "7. Cleaning UV-Ozone", sub: [], rows: [], unfilled: ["Time [minute]"] }];
+  assert.equal(parseRequest("go to step 7 cleaning UV-Ozone", ozone, 2).action, "step");
+  assert.equal(parseRequest("go to step 7 cleaning uv ozone", ozone, 2).action, "step");
+});
+
+test("words that only start a request look unfinished", () => {
+  for (const text of ["Hi sand, I want to know", "hi sand, what is the", "hi sand, go to", "hi sand, step", "hi sand, what is empty in"]) assert.equal(looksUnfinished(text), true, text);
+  for (const text of ["hi sand, hmm", "hi sand, what is the boiling point of ethanol", "go to step 3", "rotation speed"]) assert.equal(looksUnfinished(text), false, text);
 });
