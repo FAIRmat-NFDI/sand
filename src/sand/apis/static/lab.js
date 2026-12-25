@@ -1,14 +1,15 @@
 // The lab view: the page reduced for work at the glove box. On the left
 // one step of the sheet with every column of it in view, on the right
-// the Record card: whether it records, the live transcript in a big
-// font, what was said before. The rest of the page is hidden
-// (styles.css, body.lab-mode). The user picks the step before the
-// hands go in.
+// the Record card: whether it records, and a chat of what was said, your
+// words on the right, sand's replies on the left. The rest of the page
+// is hidden (styles.css, body.lab-mode). The user picks the step before
+// the hands go in.
 
 import { selectedExperiment } from "./experiments.js";
 import { addInputsListener } from "./inputs.js";
+import { chatItems, markRequest, pieceParts } from "./lab-chat-logic.js";
 import { gotText, labNotes, labPages, notesOfStep, pageIndex, rowLayout, sheetTerms, stepStrip } from "./lab-logic.js";
-import { clearLiveTranscript, setLiveTerms } from "./live-transcript.js";
+import { clearLiveTranscript, onLiveFinal, onLiveText, setLiveTerms } from "./live-transcript.js";
 
 const enterBtn = document.getElementById("lab-btn");
 const exitBtn = document.getElementById("lab-exit-btn");
@@ -21,14 +22,20 @@ const chipsEl = document.getElementById("lab-step-chips");
 const prevBtn = document.getElementById("lab-prev-btn");
 const nextBtn = document.getElementById("lab-next-btn");
 const stripEl = document.getElementById("lab-strip");
-const notesEl = document.getElementById("lab-notes");
-const liveEl = document.getElementById("live-transcript");
+const chatEl = document.getElementById("lab-chat");
 
 let pages = [];
 let index = 0;
 let shownSheet = null; // entry id of the sheet the pages are of
 let withText = new Set(); // ids of the notes with their text, at the last load
 let inputs = []; // the sheet's notes, at the last load
+// this session's recordings, oldest first (lab-chat-logic.js), by their
+// live connection; the words being spoken; whether the chat follows
+// its end (not while the user scrolled up to read)
+let recordings = [];
+let interim = "";
+let follow = true;
+const KEPT_RECORDINGS = 20;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -82,23 +89,92 @@ function noteTime(datetime) {
   return parsed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-// The shown step's speaking history in normal font, the newest first,
-// under the live transcript.
-function renderNotes() {
-  const notes = labNotes(notesOfStep(inputs, pages[index]?.label || ""));
-  notesEl.replaceChildren(...notes.map((note) => {
-    const li = el("li", note.pending ? "lab-note lab-note-pending" : "lab-note");
-    li.append(el("span", "lab-note-time", noteTime(note.datetime)), el("span", "lab-note-text", note.text));
-    return li;
-  }));
+function bubble(item) {
+  const li = el("li", "lab-bubble lab-bubble-" + item.kind);
+  const text = el("span", "lab-bubble-text");
+  if (item.kind === "piece") {
+    for (const part of pieceParts(item)) {
+      if (part.said) text.append("\u00ab", el("span", "lab-said", part.text), "\u00bb");
+      else text.append(part.text);
+    }
+  } else text.textContent = item.kind === "pending" ? "transcribing\u2026" : item.text;
+  li.append(text);
+  if (item.time) li.append(el("span", "lab-bubble-time", noteTime(item.time)));
+  return li;
 }
 
-// A note that got its text is no longer the big live text: it would be
-// shown twice. Only a note of the shown step counts: another step's is
-// not in this history.
+function renderChat() {
+  const label = pages[index]?.label || "";
+  const notes = labNotes(notesOfStep(inputs, label));
+  chatEl.replaceChildren(...chatItems(notes, recordings, label, interim).map(bubble));
+  if (follow) chatEl.scrollTop = chatEl.scrollHeight;
+}
+
+function recordingOf(conn) {
+  return recordings.find((r) => r.conn === conn);
+}
+
+// record.js: a recording starts, with the label of its step ("" in the full view)
+export function labChatStarted(conn, label) {
+  recordings.push({ conn, label, startedAt: new Date().toISOString(), running: true, entryId: null, entries: [] });
+  recordings = recordings.slice(-KEPT_RECORDINGS);
+  interim = "";
+  follow = true;
+  renderChat();
+}
+
+// record.js: the recording stopped; its pieces stay with its step
+export function labChatStopped(conn) {
+  const recording = recordingOf(conn);
+  if (recording) recording.running = false;
+  interim = "";
+  renderChat();
+}
+
+// record.js: discarded, its words with it
+export function labChatDiscarded(conn) {
+  recordings = recordings.filter((r) => r.conn !== conn);
+  interim = "";
+  renderChat();
+}
+
+// record.js: stored as this note; the chat keeps its pieces where the note is
+export function labChatSaved(conn, entryId) {
+  const recording = recordingOf(conn);
+  if (recording) recording.entryId = entryId;
+  renderChat();
+}
+
+// assistant.js: sand's reply to the words it took from the last piece(s)
+export function chatReply(words, reply) {
+  const recording = recordings.find((r) => r.running) || recordings[recordings.length - 1];
+  if (!recording) return;
+  markRequest(recording.entries, words);
+  recording.entries.push({ kind: "reply", text: reply, words });
+  renderChat();
+}
+
+function onPiece(piece, conn) {
+  const recording = recordingOf(conn);
+  if (!recording || !recording.running) return;
+  recording.entries.push({ kind: "piece", text: piece.trim(), marks: [] });
+  interim = "";
+  renderChat();
+}
+
+function onText(text, words, conn) {
+  const recording = recordingOf(conn);
+  if (!recording || !recording.running) return;
+  const was = interim;
+  interim = words.trim();
+  if (interim !== was) renderChat();
+}
+
+// A note that got its text is no longer the full view's live text: it
+// would be shown twice. Only a note of the shown step counts.
 function showNotes(experiment, items) {
   inputs = items;
-  renderNotes();
+  renderChat();
   const got = notesOfStep(gotText(items, withText), pages[index]?.label || "");
   withText = new Set(items.filter((item) => item.text).map((item) => item.entry_id));
   if (got.length && document.body.classList.contains("lab-mode")) clearLiveTranscript();
@@ -124,7 +200,8 @@ function render() {
   prevBtn.disabled = index === 0;
   nextBtn.disabled = index === pages.length - 1;
   renderStrip();
-  renderNotes();
+  follow = true;
+  renderChat();
   fit();
 }
 
@@ -201,10 +278,12 @@ export function initLab() {
   prevBtn.addEventListener("click", () => go(-1));
   nextBtn.addEventListener("click", () => go(1));
   addInputsListener(showNotes);
+  onLiveFinal(onPiece);
+  onLiveText(onText);
+  // scrolled up to read: the chat stays; back at the end: it follows again
+  chatEl.addEventListener("scroll", () => {
+    follow = chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 40;
+  });
   window.addEventListener("resize", fit);
   document.fonts?.ready.then(fit); // the page's font is wider than the fallback
-  // the live transcript has a few lines in the lab view: the last words stay in view
-  new MutationObserver(() => {
-    liveEl.scrollTop = liveEl.scrollHeight;
-  }).observe(liveEl, { childList: true, characterData: true, subtree: true });
 }

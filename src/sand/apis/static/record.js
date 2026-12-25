@@ -5,7 +5,7 @@ import { experimentUrl, loginRefused, sessionState } from "./api.js";
 import { dropAssistantLog, endAssistant, startAssistantLog, takeAssistantLog } from "./assistant/assistant.js";
 import { lockExperimentSelect, requireExperiment } from "./experiments.js";
 import { reportNewInput } from "./inputs.js";
-import { labStepLabel } from "./lab.js";
+import { labChatDiscarded, labChatSaved, labChatStarted, labChatStopped, labStepLabel } from "./lab.js";
 import { recordingStepText } from "./lab-logic.js";
 import {
   clearLivePanel,
@@ -131,11 +131,13 @@ export async function startRecording(stillWanted = () => true) {
 
   recorder.onstop = async () => {
     endAssistant(myConn);
+    labChatStopped(myConn);
     if (recorder.discardRequested) {
       // close this recording's relay without flushing: nothing is saved,
       // and it gives up the panel, so no late finals repaint it
       stopLiveTranscript(myConn, true);
       dropAssistantLog(myConn);
+      labChatDiscarded(myConn);
       stream.getTracks().forEach((t) => t.stop());
       if (mediaRecorder === recorder) {
         // only reset shared state if no newer recording took over
@@ -192,6 +194,7 @@ export async function startRecording(stillWanted = () => true) {
       label,
       assistant,
       time: new Date(),
+      conn: myConn, // the chat's bubbles of it
     };
     let outcome = "unsent";
     try {
@@ -210,6 +213,7 @@ export async function startRecording(stillWanted = () => true) {
 
   const myConn = startLiveTranscript();
   startAssistantLog(myConn, stepLabel);
+  labChatStarted(myConn, stepLabel);
   // timeslice: periodic chunks feed the live stream; the local blob is
   // assembled from the same chunks, so the stored audio is unchanged
   recorder.start(250);
@@ -254,7 +258,8 @@ function audioExtension(blob) {
 
 // Resolves to "saved", "login" (NOMAD did not accept the login) or
 // "failed". Shows the error itself, except for "login".
-async function uploadAudio(blobOrFile, experiment, transcript, label, assistant = null) {
+// `saved.entryId` gets the new entry's id when it is saved
+async function uploadAudio(blobOrFile, experiment, transcript, label, assistant = null, saved = {}) {
   if (!experiment) return "failed";
   pendingUploads += 1;
   renderUnsent();
@@ -265,7 +270,7 @@ async function uploadAudio(blobOrFile, experiment, transcript, label, assistant 
   });
   await previous;
   try {
-    return await sendAudio(blobOrFile, experiment, transcript, label, assistant);
+    return await sendAudio(blobOrFile, experiment, transcript, label, assistant, saved);
   } finally {
     pendingUploads -= 1;
     if (pendingUploads === 0) {
@@ -278,7 +283,7 @@ async function uploadAudio(blobOrFile, experiment, transcript, label, assistant 
   }
 }
 
-async function sendAudio(blobOrFile, experiment, transcript, label, assistant) {
+async function sendAudio(blobOrFile, experiment, transcript, label, assistant, saved = {}) {
   recordBtn.disabled = true;
   uploadBtn.disabled = true;
   statusEl.textContent = "Uploading audio to NOMAD...";
@@ -304,7 +309,8 @@ async function sendAudio(blobOrFile, experiment, transcript, label, assistant) {
       loginRefused();
       return "login";
     }
-    const saved = await reportNewInput(
+    if (res.ok) saved.entryId = (await res.clone().json().catch(() => ({}))).entry_id || null;
+    const stored = await reportNewInput(
       audioEntryEl,
       res,
       "Audio upload failed",
@@ -312,8 +318,8 @@ async function sendAudio(blobOrFile, experiment, transcript, label, assistant) {
       "View audio entry on NOMAD"
     );
     // a label typed meanwhile for the next recording is kept
-    if (saved && labelInput.value.trim() === label) labelInput.value = "";
-    return saved ? "saved" : "failed";
+    if (stored && labelInput.value.trim() === label) labelInput.value = "";
+    return stored ? "saved" : "failed";
   } catch (err) {
     showError("Network error: " + err.message);
     return "failed";
@@ -324,8 +330,10 @@ async function sendAudio(blobOrFile, experiment, transcript, label, assistant) {
 
 // Resolves to "saved" or "unsent".
 async function uploadRecording(item) {
-  const result = await uploadAudio(item.blob, item.experiment, item.transcript, item.label, item.assistant);
+  const saved = {};
+  const result = await uploadAudio(item.blob, item.experiment, item.transcript, item.label, item.assistant, saved);
   if (result === "saved") {
+    if (item.conn && saved.entryId) labChatSaved(item.conn, saved.entryId);
     unsent = unsent.filter((other) => other !== item);
   } else {
     if (!unsent.includes(item)) {

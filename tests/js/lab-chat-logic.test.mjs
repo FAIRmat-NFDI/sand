@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { chatItems, markRequest, pieceParts } from "../../src/sand/apis/static/lab-chat-logic.js";
+
+const piece = (text) => ({ kind: "piece", text, marks: [] });
+// the shown step's notes as labNotes gives them: newest first
+const NOTES = [
+  { id: "c", datetime: "2026-12-25T11:35:00Z", text: "", pending: true },
+  { id: "b", datetime: "2026-12-25T11:33:00Z", text: "then annealing", pending: false },
+  { id: "a", datetime: "2026-12-25T11:31:00Z", text: "spin coating at 3000", pending: false },
+];
+
+test("the step's stored notes come oldest first, a note without text as transcribing", () => {
+  const items = chatItems(NOTES, [], "2: Spin Coating", "");
+  assert.deepEqual(items.map((i) => [i.kind, i.text]), [["note", "spin coating at 3000"], ["note", "then annealing"], ["pending", ""]]);
+  assert.equal(items[0].time, "2026-12-25T11:31:00Z");
+});
+
+test("a running recording's pieces and replies follow, the words being spoken last", () => {
+  const running = { conn: 1, label: "3: Evaporation", running: true, startedAt: "2026-12-25T11:40:00Z", entryId: null, entries: [piece("Hi Sand, go to step 5."), { kind: "reply", text: "→ step 5", words: "go to step 5." }, piece("the film is dry")] };
+  const items = chatItems(NOTES, [running], "2: Spin Coating", "and the thick");
+  assert.deepEqual(items.slice(3).map((i) => [i.kind, i.text]), [["piece", "Hi Sand, go to step 5."], ["reply", "→ step 5"], ["piece", "the film is dry"], ["typing", "and the thick"]]);
+  assert.equal(items[3].time, "2026-12-25T11:40:00Z"); // the first bubble carries the time
+  assert.equal(items[4].time, "");
+});
+
+test("a stopped recording stays with its step, piece by piece, where its note is", () => {
+  const done = { conn: 1, label: "2: Spin Coating", running: false, startedAt: "2026-12-25T11:34:00Z", entryId: null, entries: [piece("one"), piece("two")] };
+  // not yet stored: after the notes, on its own step only
+  assert.deepEqual(chatItems(NOTES, [done], "2: Spin Coating", "").slice(3).map((i) => i.text), ["one", "two"]);
+  assert.equal(chatItems([], [done], "3: Evaporation", "").length, 0); // another step: its own notes, not this recording
+  // stored as note b: its pieces stand where b is, the one text is not shown
+  const stored = { ...done, entryId: "b" };
+  assert.deepEqual(chatItems(NOTES, [stored], "2: Spin Coating", "").map((i) => i.text), ["spin coating at 3000", "one", "two", ""]);
+});
+
+test("the words sand took are marked from the wake word to their end", () => {
+  const entries = [piece("spin coating at 3000. Hi, Sand. Go to step 5.")];
+  markRequest(entries, "Go to step 5.");
+  assert.deepEqual(pieceParts(entries[0]), [{ text: "spin coating at 3000. ", said: false }, { text: "Hi, Sand. Go to step 5.", said: true }]);
+  // two requests in one piece, marked one after the other
+  const two = [piece("Hi Sand, go to step 3. Hi Sand, what is the material name?")];
+  markRequest(two, "what is the material name?");
+  markRequest(two, "go to step 3.");
+  assert.deepEqual(pieceParts(two[0]).map((p) => [p.said, p.text]), [[true, "Hi Sand, go to step 3."], [false, " "], [true, "Hi Sand, what is the material name?"]]);
+});
+
+test("a request held over a pause spans two pieces; a follow-up is a whole piece", () => {
+  const entries = [piece("the film is dry. Hi sand, I want to know"), piece("the material name in step 3.")];
+  markRequest(entries, "I want to know the material name in step 3.");
+  assert.deepEqual(pieceParts(entries[0]), [{ text: "the film is dry. ", said: false }, { text: "Hi sand, I want to know", said: true }]);
+  assert.deepEqual(pieceParts(entries[1]), [{ text: "the material name in step 3.", said: true }]);
+  const follow = [piece("Hi sand, what is the annealing temperature?"), { kind: "reply", text: "…", words: "" }, piece("annealing temperature in step 2")];
+  markRequest(follow, "annealing temperature in step 2");
+  assert.deepEqual(pieceParts(follow[2]), [{ text: "annealing temperature in step 2", said: true }]);
+  assert.deepEqual(follow[0].marks, []);
+});
+
+test("words that are not in the pieces mark nothing", () => {
+  const entries = [piece("the film is dry")];
+  markRequest(entries, "go to step 5");
+  assert.deepEqual(entries[0].marks, []);
+  assert.deepEqual(pieceParts(entries[0]), [{ text: "the film is dry", said: false }]);
+});
