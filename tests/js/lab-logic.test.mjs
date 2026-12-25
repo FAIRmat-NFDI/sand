@@ -177,24 +177,38 @@ test("the strip names every step by number and short name, the shown one marked"
 });
 
 test("the sheet's words for the transcriber: step types, columns, names; no numbers, no everyday words", () => {
-  const terms = sheetTerms(labPages(VIEW));
+  const terms = sheetTerms(VIEW);
   assert.ok(terms.includes("Spin Coating"), terms);
   assert.ok(terms.includes("Annealing"), terms);
   assert.ok(terms.includes("PbI2"), terms);
-  assert.ok(terms.includes("Annealing time"), terms); // the unit gone
+  assert.ok(terms.includes("Annealing time"), terms); // the name, not the header with its unit
+  assert.ok(terms.includes("Absorber"), terms);
   assert.ok(!terms.includes("Experiment Info"));
-  assert.ok(terms.every((t) => /^\p{L}/u.test(t) && !/\[/.test(t) && !/different values$/.test(t)), terms);
+  assert.ok(terms.every((t) => /^\p{L}/u.test(t) && !/\[/.test(t)), terms);
   assert.equal(new Set(terms.map((t) => t.toLowerCase())).size, terms.length);
 
-  const page = (rows, unfilled = [], sub = []) => [{ position: 1, title: "1. Step", sub, rows: rows.map(([name, value]) => ({ name, value })), unfilled }];
-  const of = (...args) => sheetTerms(page(...args));
-  assert.deepEqual(of([["Solvent 1 name", "Ethanol · some empty"]]), ["Solvent name"]); // the number gone; "Ethanol" needs no help
-  assert.deepEqual(of([["Solvent 1 name", "Chlorobenzene · some empty"]]), ["Solvent name", "Chlorobenzene"]); // the partly-filled suffix gone
-  assert.deepEqual(of([["Notes", "yes"], ["Date", "Glass"], ["Time 1", "3000 rpm"]]), []); // everyday words, numbers
-  assert.deepEqual(of([["Material", "Ethanol / DMSO / IPA"]], ["Thickness"], ["3 samples"]), ["Material", "Thickness"]); // a list, a count
-  assert.deepEqual(of([["Note", "x".repeat(60)]]), []); // too long for a key term
-  const many = page(Array.from({ length: 80 }, (_, i) => [`Column number ${i}`, ""]));
+  const step = (params, unfilled = []) => ({
+    steps: [{
+      position: 1,
+      step_type: "Dip",
+      label: "1: Dip",
+      params: params.map(([name, ...values], i) => param("C1" + i, name, values.map((v) => [v, ALL]))),
+      unfilled: unfilled.map((name, i) => column("C2" + i, name)),
+    }],
+  });
+  const of = (...args) => sheetTerms(step(...args));
+  assert.deepEqual(of([["Solvent 1 name", "Ethanol", null]]), ["Solvent name"]); // the number gone; "Ethanol" needs no help
+  assert.deepEqual(of([["Notes", "yes"], ["Date", "Glass"], ["Time 1", "3000"]]), []); // everyday words, numbers
+  assert.deepEqual(of([["Note", "x".repeat(60)]], ["Thickness"]), ["Thickness"]); // too long for a key term
+  // a varying column: each value is a word of its own, however many
+  assert.deepEqual(of([["Solvent", "Chlorobenzene", "Isopropanol", "Acetone", "Toluene", "DMSO"]]), ["Chlorobenzene", "Isopropanol", "DMSO"]);
+  // but one column does not use up the budget
+  assert.equal(of([["Sample", ...Array.from({ length: 30 }, (_, i) => `Batch ${String.fromCharCode(65 + i)}x`)]]).length, 6);
+  const many = step([], Array.from({ length: 80 }, (_, i) => `Column number ${i}`));
   assert.equal(sheetTerms(many).length, 1); // "Column number N" is one name said many ways
-  const distinct = page(Array.from({ length: 80 }, (_, i) => [`Column ${String.fromCharCode(65 + (i % 26))}${Math.floor(i / 26)} name`, ""]));
+  const distinct = step([], Array.from({ length: 80 }, (_, i) => `Column ${String.fromCharCode(65 + (i % 26))}${Math.floor(i / 26)} name`));
   assert.equal(sheetTerms(distinct).length, 60);
+  // a varying Experiment Info column counts, a step's is not told twice
+  assert.deepEqual(sheetTerms({ variations: [{ ...param("C004", "Substrate type", [["Glass FTO", [3]], ["Glass ITO", [4]]]), step: "Experiment Info" }] }), ["Substrate type", "Glass FTO", "Glass ITO"]);
+  assert.deepEqual(sheetTerms({}), []);
 });

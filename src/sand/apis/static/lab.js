@@ -183,12 +183,14 @@ export function showLab(experiment, view) {
   enterBtn.hidden = !view;
   if (!experiment || !view) {
     if (!experiment || view === null) setLab(false); // not while the view is read
+    // another draft or no sheet: the last sheet's words are not its words
+    if (!experiment || view === null || experiment.entry_id !== shownSheet) setLiveTerms([]);
     return;
   }
   const position = shownSheet === experiment.entry_id ? pages[index]?.position : 0;
   shownSheet = experiment.entry_id;
   pages = labPages(view);
-  setLiveTerms(sheetTerms(pages));
+  setLiveTerms(sheetTerms(view));
   index = pageIndex(pages, position);
   render();
 }

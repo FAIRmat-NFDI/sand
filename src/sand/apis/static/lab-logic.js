@@ -80,25 +80,36 @@ function worthTelling(term) {
   return term.length >= 8;
 }
 
+const MAX_PER_COLUMN = 6; // a column of sample names must not use up the budget
+
+// a column's name without its unit, then its values one by one
+function columnWords(column) {
+  const values = column.values ? column.values.map((v) => v.value) : [column.value];
+  return [column.name, ...values.filter(Boolean).slice(0, MAX_PER_COLUMN)];
+}
+
 // The sheet's words the transcriber is told to listen for: step types,
 // column names without their units, materials and other text values.
-// Numbers, counts, lists and short everyday words are left out ("3000
-// rpm", "42 samples", "2 different values", "Ethanol / DMSO", "Notes").
-export function sheetTerms(pages) {
-  const raw = [];
-  for (const page of pages) {
-    if (page.position) raw.push(page.title.replace(/^\d+[.:]\s*/, ""));
-    raw.push(...page.sub);
-    for (const name of [...page.rows.map((r) => r.name), ...page.unfilled]) raw.push(name.replace(/\s*\[.*?\]/g, ""));
-    for (const r of page.rows) raw.push(r.value.replace(new RegExp(SOME_EMPTY + "$"), ""));
+// From the sheet view, not the pages: a page shows a varying column as
+// "A / B / C" or "4 different values", the words are in the view.
+// Numbers and short everyday words are left out ("3000", "Notes").
+export function sheetTerms(view) {
+  const info = view.info || {};
+  const steps = view.steps || [];
+  const stepLabels = new Set(steps.map((s) => s.label));
+  const raw = [...(info.fields || []), ...(info.unfilled || [])].flatMap(columnWords);
+  // an Experiment Info column that varies is no field
+  raw.push(...(view.variations || []).filter((v) => !stepLabels.has(v.step)).flatMap(columnWords));
+  for (const step of steps) {
+    raw.push((step.step_type || step.label).replace(/^\d+[.:]\s*/, ""), step.material, step.layer);
+    raw.push(...[...step.params, ...(step.unfilled || [])].flatMap(columnWords));
   }
   const seen = new Set();
   const terms = [];
-  for (const text of raw) {
+  for (const text of raw.filter(Boolean)) {
     const term = text.trim().replace(/\s+\d+(?=\s|$)/g, "");
     if (!/^\p{L}/u.test(term) || term.length < 3 || term.length > MAX_TERM_LENGTH) continue;
-    if (/\d different values$/.test(term) || term.includes(" / ") || !worthTelling(term)) continue;
-    if (seen.has(term.toLowerCase())) continue;
+    if (!worthTelling(term) || seen.has(term.toLowerCase())) continue;
     seen.add(term.toLowerCase());
     terms.push(term);
     if (terms.length === MAX_TERMS) break;
