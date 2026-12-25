@@ -190,7 +190,12 @@ test("lead phrases are dropped, the step's own type next to its number too", () 
   assert.equal(parseRequest("go to step 7 cleaning uv ozone", ozone, 2).action, "step");
 });
 
-test("words that only start a request look unfinished", () => {
-  for (const text of ["Hi sand, I want to know", "hi sand, what is the", "hi sand, go to", "hi sand, step", "hi sand, what is empty in"]) assert.equal(looksUnfinished(text), true, text);
-  for (const text of ["hi sand, hmm", "hi sand, what is the boiling point of ethanol", "go to step 3", "rotation speed"]) assert.equal(looksUnfinished(text), false, text);
+test("words that only start a request look unfinished; understood ones are whole", () => {
+  const unfinished = (text) => looksUnfinished(text, parseRequest(text, PAGES, 2));
+  for (const text of ["Hi sand, I want to know", "hi sand, what is the", "hi sand, go to", "hi sand, step", "hi sand, what is empty in step"]) assert.equal(unfinished(text), true, text);
+  for (const text of ["hi sand, hmm", "hi sand, what is the boiling point of ethanol", "go to step 3", "rotation speed"]) assert.equal(unfinished(text), false, text);
+  // every word may start a request, but the grammar understands them: whole
+  for (const text of ["hi sand, what is empty", "hi sand, what is the current step", "hi sand, which step is this", "hi sand, back", "hi sand, what is missing"]) assert.equal(unfinished(text), false, text);
+  // understood, but no request ends on its last word
+  for (const text of ["hi sand, what is", "hi sand, what is empty in"]) assert.equal(unfinished(text), true, text);
 });

@@ -67,6 +67,25 @@ test("the rest comes too late, or with its own wake word: the held words stand a
   assert.deepEqual(taken.map((t) => [t.kind, t.why]), [["unknown", "held, something else followed"], ["action", "wake word"]]);
 });
 
+test("a request the grammar understands is answered at once, not joined with dictation", () => {
+  const { taken, host } = recorder();
+  const state = newState();
+  decidePiece(state, "Hi sand, what is empty?", 1000, host);
+  assert.equal(state.held, null);
+  assert.deepEqual(taken.map((t) => [t.kind, t.why]), [["query", "wake word"]]);
+  // dictation right after: not part of the request, and no request itself
+  decidePiece(state, "rotation speed 4000 for all samples", 2000, host);
+  assert.equal(taken.length, 1);
+  decidePiece(state, "Hi sand, what is the current step?", 30000, host);
+  assert.equal(state.held, null);
+  assert.equal(taken.length, 2);
+  // understood, but cut on a word no request ends on: the rest is waited for
+  decidePiece(state, "Hi sand, what is empty in", 60000, host);
+  assert.ok(state.held);
+  decidePiece(state, "step 3", 61000, host);
+  assert.deepEqual([taken[2].kind, taken[2].step], ["query", 3]);
+});
+
 test("a complete request is not held; only the last request of a piece can be", () => {
   const { taken, host } = recorder();
   const state = newState();

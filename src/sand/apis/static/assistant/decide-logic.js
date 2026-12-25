@@ -20,9 +20,12 @@ export function newState() {
 
 // host.shown() → {pages, index}; host.take(words, request, why, sure)
 // acts and replies; host.skip(words, request, why, sure) only logs.
-function decideRequest(state, words, sure, why, now, host) {
+function parse(words, host) {
   const { pages, index } = host.shown();
-  const request = parseRequest(words, pages, index);
+  return parseRequest(words, pages, index);
+}
+
+function decideRequest(state, words, request, sure, why, now, host) {
   // "hey Sam, pass me the pipette": a colleague's name and no request in
   // the words is talk to people, not to sand
   if (!sure && request.kind === "unknown") {
@@ -38,7 +41,7 @@ export function decideHoldExpired(state, now, host) {
   const held = state.held;
   if (!held) return;
   state.held = null;
-  decideRequest(state, held.words, held.sure, "held, nothing followed", now, host);
+  decideRequest(state, held.words, parse(held.words, host), held.sure, "held, nothing followed", now, host);
 }
 
 export function decidePiece(state, piece, now, host) {
@@ -53,11 +56,12 @@ export function decidePiece(state, piece, now, host) {
     if (bare && now - held.at <= HOLD_MS) {
       const words = `${held.words} ${piece.trim()}`;
       // "I want to know" | "the" | "rotation speed": still waiting
-      if (looksUnfinished(words)) state.held = { words, sure: held.sure, at: held.at };
-      else decideRequest(state, words, held.sure, "joined with the piece after the pause", now, host);
+      const request = parse(words, host);
+      if (looksUnfinished(words, request)) state.held = { words, sure: held.sure, at: held.at };
+      else decideRequest(state, words, request, held.sure, "joined with the piece after the pause", now, host);
       return;
     }
-    decideRequest(state, held.words, held.sure, "held, something else followed", now, host);
+    decideRequest(state, held.words, parse(held.words, host), held.sure, "held, something else followed", now, host);
   }
   if (bare && now < state.followUpUntil) {
     followUp(state, piece, now, host);
@@ -65,11 +69,13 @@ export function decidePiece(state, piece, now, host) {
   }
   found.requests.forEach(({ words, sure }, i) => {
     const endsThePiece = i === found.requests.length - 1 && !found.pending;
-    if (endsThePiece && looksUnfinished(words)) {
+    // parsed here, one by one: a taken step action moves the shown step
+    const request = parse(words, host);
+    if (endsThePiece && looksUnfinished(words, request)) {
       state.held = { words, sure, at: now };
       return;
     }
-    decideRequest(state, words, sure, sure ? "wake word" : "unsure wake word", now, host);
+    decideRequest(state, words, request, sure, sure ? "wake word" : "unsure wake word", now, host);
   });
 }
 

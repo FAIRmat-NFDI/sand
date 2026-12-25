@@ -162,12 +162,21 @@ const LAST_STEP = /^(go\s+to\s+)?(the\s+)?(last|final)\s+step$/;
 const LEAD = new Set(["go", "goto", "to", "the", "open", "show", "switch", "jump", "take", "me", "move", "lets", "back", "now", "on"]);
 
 // Words that start a request and say nothing yet: "what is the", "go
-// to", "step". Cut here by a pause, the rest is still to come. The lead
-// phrases ("I want to know") normalise to nothing, which counts too.
+// to", "step". The lead phrases ("I want to know") normalise to
+// nothing, which counts too.
 const OPENING = new Set([...LEAD, "what", "whats", "which", "how", "many", "much", "is", "are", "of", "in", "for", "and", "a", "an", "step", "steps", "i", "read", "about", "this", "that", "current", "empty", "missing"]);
-export function looksUnfinished(text) {
-  const words = normalise(text);
-  return !words || words.split(" ").every((w) => OPENING.has(w));
+// no request ends on these: "what is", "what is empty in"
+const DANGLING = new Set(["is", "are", "the", "a", "an", "and", "of", "in", "for", "on", "at", "to"]);
+
+// Cut by a pause, the rest still to come? `request` is what the grammar
+// makes of the words. Understood words are a whole request ("what is
+// empty", "back") unless they end on a word no request ends on; words
+// not understood are unfinished when they only start a request.
+export function looksUnfinished(text, request) {
+  const words = normalise(text).split(" ").filter(Boolean);
+  if (!words.length) return true;
+  if (request.kind !== "unknown") return DANGLING.has(words[words.length - 1]);
+  return words.every((w) => OPENING.has(w));
 }
 
 const QUERIES = [

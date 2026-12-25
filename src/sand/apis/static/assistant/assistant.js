@@ -21,27 +21,17 @@ let holdTimer = null;
 // the log of each running recording, by its live connection
 const logs = new Map();
 
-// record.js: a recording starts (its live connection, the step label)
+// record.js: a recording starts (its live connection, the step label).
+// The conversation starts new with it.
 export function startAssistantLog(recording, stepLabel) {
+  reset();
+  stateIn = recording;
   if (recording) logs.set(recording, startLog(stepLabel, performance.now()));
 }
 
-// record.js: the recording is uploaded; what to send, or null
-export function takeAssistantLog(recording) {
-  ended(recording);
-  const log = logs.get(recording);
-  logs.delete(recording);
-  return finished(log);
-}
-
-// record.js: the recording is discarded, its log with it
-export function dropAssistantLog(recording) {
-  ended(recording);
-  logs.delete(recording);
-}
-
-// the recording is over: words still held are logged as such, not acted on
-function ended(recording) {
+// record.js: the recording stops, before its last text is waited for.
+// Words still held are logged as such, not acted on; no reply after this.
+export function endAssistant(recording) {
   if (recording !== stateIn) return;
   const log = logs.get(recording);
   if (state.held && log) {
@@ -49,6 +39,19 @@ function ended(recording) {
     requested(log, performance.now(), { words, sure, request: null, reply: null, taken: false, why: "held, the recording ended" });
   }
   reset();
+  stateIn = null;
+}
+
+// record.js: the recording is uploaded; what to send, or null
+export function takeAssistantLog(recording) {
+  const log = logs.get(recording);
+  logs.delete(recording);
+  return finished(log);
+}
+
+// record.js: the recording is discarded, its log with it
+export function dropAssistantLog(recording) {
+  logs.delete(recording);
 }
 
 function say(words, reply) {
@@ -108,8 +111,8 @@ function reset() {
 }
 
 function onPiece(piece, recording) {
-  if (recording !== stateIn) reset();
-  stateIn = recording;
+  // a recording that has stopped, or an older one
+  if (recording !== stateIn) return;
   // the lab view's assistant: in the full view the user clicks
   if (!document.body.classList.contains("lab-mode")) {
     reset();
