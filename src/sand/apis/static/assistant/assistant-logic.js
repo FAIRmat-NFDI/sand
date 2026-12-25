@@ -18,7 +18,8 @@ const NUMBERS = {
 const HEARD_NUMBERS = { to: 2, too: 2, for: 4, free: 3, tree: 3, won: 1 };
 
 const WAKE = /^(hey|hi|hello|ok|okay)?\s*sand[,.]?\s*/;
-const FILLER = /\b(please|pls|can you|could you|tell me|show me|give me|let me know)\b/g;
+// the longer phrases first: "can you tell me" before "can you"
+const FILLER = /\b(please|pls|i want to know|i would like to know|id like to know|i need to know|can you tell me|could you tell me|do you know|can you|could you|tell me|show me|give me|let me know)\b/g;
 
 // Deepgram writes "Next step." and "What's empty?": the sentence dot
 // goes (a decimal's stays), the apostrophe goes ("whats")
@@ -67,6 +68,21 @@ function withoutStep(words) {
   const m = stepMatch(words);
   if (!m) return words;
   return words.replace(m.re, " ").replace(/\s+/g, " ").trim();
+}
+
+// "step 3 spin coating", "step 9, evaporation", "the spin coating step
+// 2": the step's own type right next to its number says nothing more.
+// Said in one word ("spincoating") or with a hyphen ("UV-Ozone") too.
+function withoutStepType(words, pages, step) {
+  const page = step === null ? null : pages.find((p) => p.position === step);
+  const type = page && page.position ? plain(page.title.replace(/^\d+[.:]\s*/, "")) : "";
+  if (!type) return words;
+  const said = type.split(" ").join("[\\s-]?");
+  return words
+    .replace(new RegExp(`(\\bstep\\s+(?:number\\s+)?\\S+)[\\s,]+${said}\\b`), "$1")
+    .replace(new RegExp(`\\b${said}[\\s,]+(?=(?:the\\s+)?step\\b)`), "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 // a column header as said: no unit, no punctuation
@@ -145,6 +161,24 @@ const LAST_STEP = /^(go\s+to\s+)?(the\s+)?(last|final)\s+step$/;
 // what may stand around "step 3" in a plain step command
 const LEAD = new Set(["go", "goto", "to", "the", "open", "show", "switch", "jump", "take", "me", "move", "lets", "back", "now", "on"]);
 
+// Words that start a request and say nothing yet: "what is the", "go
+// to", "step". The lead phrases ("I want to know") normalise to
+// nothing, which counts too.
+const OPENING = new Set([...LEAD, "what", "whats", "which", "how", "many", "much", "is", "are", "of", "in", "for", "and", "a", "an", "step", "steps", "i", "read", "about", "this", "that", "current", "empty", "missing"]);
+// no request ends on these: "what is", "what is empty in"
+const DANGLING = new Set(["is", "are", "the", "a", "an", "and", "of", "in", "for", "on", "at", "to"]);
+
+// Cut by a pause, the rest still to come? `request` is what the grammar
+// makes of the words. Understood words are a whole request ("what is
+// empty", "back") unless they end on a word no request ends on; words
+// not understood are unfinished when they only start a request.
+export function looksUnfinished(text, request) {
+  const words = normalise(text).split(" ").filter(Boolean);
+  if (!words.length) return true;
+  if (request.kind !== "unknown") return DANGLING.has(words[words.length - 1]);
+  return words.every((w) => OPENING.has(w));
+}
+
 const QUERIES = [
   [/^(what|which)(s| is)?\s+(the\s+)?(current\s+|this\s+)?step(\s+is\s+this|\s+am\s+i\s+on)?$/, "where"],
   [/^where\s+am\s+i$/, "where"],
@@ -170,7 +204,7 @@ export function parseRequest(text, pages, index) {
   }
 
   const step = stepNumber(words);
-  const rest = withoutStep(words);
+  const rest = withoutStep(withoutStepType(words, pages, step));
   // "step 3", "go to step 3", "take me to the third step"
   if (step !== null && (rest === "" || rest.split(" ").every((w) => LEAD.has(w)))) {
     return { kind: "action", action: "step", step, words };

@@ -252,7 +252,12 @@ says it cannot answer: name the column fully.
 - **Going to another step to look does not change your note.** Its label
   stays the step you started on; what you say decides what is updated.
 - **A pause right after "hi sand" is fine:** the next thing you say is
-  the request.
+  the request. **A pause in the middle is fine too:** after "hi sand, I
+  want to know …" sand waits a few seconds for the rest before it
+  answers. A question it cannot answer at all gets its sorry line after
+  that wait.
+- **The step's name next to its number is fine:** "go to step 3,
+  evaporation" and "the spin coating step 2" mean step 3 and step 2.
 - "Hi sand" is often transcribed as "hi Sam", "hey send" or the like.
   Sand still acts on a request after those; if what follows is no
   request ("hey Sam, pass me the pipette"), sand stays quiet. To be
@@ -289,6 +294,22 @@ request (the words, how it understood them, its reply), so a request
 that went wrong can be traced. Entries are only added, never changed. They hold your words, so they
 stay in the draft's upload: sending a batch to NOMAD sends the Excel
 only.
+
+**Measuring the assistant.** `evals/assistant/replay.mjs` replays
+pieces of a live transcript through the assistant's own deciding code,
+with no model and no browser, and prints how many requests it noticed, how many
+it got right, the step and column accuracy, and every miss with its
+reason. `evals/assistant/cases.json` is a synthetic set that also runs
+in the tests. For a lab session, `--from-events <dir>` turns a draft's
+assistant event files into a case file whose expected answers are then
+filled by hand; `--view` is the draft's sheet view from the API
+(`/api/input-collections/<upload>/sheet-view?collection_entry_id=...`),
+from which the pages are built as the lab view builds them:
+
+```sh
+node evals/assistant/replay.mjs evals/assistant/cases.json
+node evals/assistant/replay.mjs --from-events sheet_edit/ --view sheet-view.json > session.json
+```
 
 ## Voice mode
 

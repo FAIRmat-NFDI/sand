@@ -2,7 +2,7 @@
 // an audio file, and keeping a recording whose upload failed.
 
 import { experimentUrl, loginRefused, sessionState } from "./api.js";
-import { dropAssistantLog, startAssistantLog, takeAssistantLog } from "./assistant/assistant.js";
+import { dropAssistantLog, endAssistant, startAssistantLog, takeAssistantLog } from "./assistant/assistant.js";
 import { lockExperimentSelect, requireExperiment } from "./experiments.js";
 import { reportNewInput } from "./inputs.js";
 import { labStepLabel } from "./lab.js";
@@ -130,6 +130,7 @@ export async function startRecording(stillWanted = () => true) {
   };
 
   recorder.onstop = async () => {
+    endAssistant(myConn);
     if (recorder.discardRequested) {
       // close this recording's relay without flushing: nothing is saved,
       // and it gives up the panel, so no late finals repaint it

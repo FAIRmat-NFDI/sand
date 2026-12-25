@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { OUT_OF_SCOPE, answer, feedbackLine, grounded, matchColumn, normalise, parseRequest, valueFree } from "../../src/sand/apis/static/assistant/assistant-logic.js";
+import { OUT_OF_SCOPE, answer, feedbackLine, grounded, looksUnfinished, matchColumn, normalise, parseRequest, valueFree } from "../../src/sand/apis/static/assistant/assistant-logic.js";
 
 const PAGES = [
   { position: 0, label: "Experiment Info", title: "Experiment Info", sub: ["42 samples"], rows: [{ name: "Batch", value: "275nmPbI2" }], unfilled: ["Notes"] },
@@ -169,4 +169,33 @@ test("a follow-up without the wake word: a request only when it carries no value
   assert.equal(free("step 2 solvent 1 volume 80 microlitres"), false);
   assert.equal(free("how I am going to do the current step is spin at three thousand"), false);
   assert.equal(free("what is the boiling point of ethanol"), false);
+});
+
+test("lead phrases are dropped, the step's own type next to its number too", () => {
+  assert.equal(normalise("Hi sand, I want to know the material name"), "the material name");
+  assert.equal(normalise("sand, can you tell me what is empty"), "what is empty");
+  assert.deepEqual(parse("go to step 2, spin coating"), { kind: "action", action: "step", step: 2, words: "go to step 2 spin coating" });
+  assert.equal(parse("go to step 2 spincoating").action, "step");
+  assert.equal(parse("the spin coating step 2").action, "step");
+  assert.equal(parse("I want to know the rotation speed in step 2, spin coating").column, "Rotation speed [rpm]");
+  // another step's type next to the number is not understood: no guess
+  assert.equal(parse("go to step 1 spin coating").kind, "unknown");
+  // only right next to the number: the type elsewhere is a word of its own
+  const pages = [...PAGES, { position: 3, label: "3: Evaporation", title: "3. Evaporation", sub: [], rows: [{ name: "Evaporation rate [A/s]", value: "1" }, { name: "Deposition rate check", value: "ok" }], unfilled: [] }];
+  assert.equal(parseRequest("what is the evaporation rate in step 3", pages, 2).column, "Evaporation rate [A/s]");
+  assert.equal(parseRequest("go to step 3, evaporation", pages, 2).action, "step");
+  // a hyphen in the title, said with or without it
+  const ozone = [...PAGES, { position: 7, label: "7: Cleaning UV-Ozone", title: "7. Cleaning UV-Ozone", sub: [], rows: [], unfilled: ["Time [minute]"] }];
+  assert.equal(parseRequest("go to step 7 cleaning UV-Ozone", ozone, 2).action, "step");
+  assert.equal(parseRequest("go to step 7 cleaning uv ozone", ozone, 2).action, "step");
+});
+
+test("words that only start a request look unfinished; understood ones are whole", () => {
+  const unfinished = (text) => looksUnfinished(text, parseRequest(text, PAGES, 2));
+  for (const text of ["Hi sand, I want to know", "hi sand, what is the", "hi sand, go to", "hi sand, step", "hi sand, what is empty in step"]) assert.equal(unfinished(text), true, text);
+  for (const text of ["hi sand, hmm", "hi sand, what is the boiling point of ethanol", "go to step 3", "rotation speed"]) assert.equal(unfinished(text), false, text);
+  // every word may start a request, but the grammar understands them: whole
+  for (const text of ["hi sand, what is empty", "hi sand, what is the current step", "hi sand, which step is this", "hi sand, back", "hi sand, what is missing"]) assert.equal(unfinished(text), false, text);
+  // understood, but no request ends on its last word
+  for (const text of ["hi sand, what is", "hi sand, what is empty in"]) assert.equal(unfinished(text), true, text);
 });
