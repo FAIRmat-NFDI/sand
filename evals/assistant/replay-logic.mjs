@@ -73,18 +73,24 @@ function differences(expect, got) {
 }
 
 // Each expected request paired with a taken one: the first free one it
-// fully matches, else the first free one of its kind, else none. What
-// is left over on the taken side was dictation taken by mistake.
-// → {pairs: [{want, got}], extra: [got]}
+// fully matches, else the first free one of its kind, else none. All
+// full matches are made first, so a missed request never takes the
+// match of a later one. What is left over on the taken side was
+// dictation taken by mistake. → {pairs: [{want, got}], extra: [got]}
 export function align(expected, taken) {
   const free = [...taken];
-  const pairs = expected.map((want) => {
-    let i = free.findIndex((got) => got && !differences(want, got.request).length);
-    if (i < 0) i = free.findIndex((got) => got && got.request.kind === want.kind);
-    const got = i < 0 ? null : free[i];
-    if (i >= 0) free[i] = null;
-    return { want, got };
-  });
+  const pairs = expected.map((want) => ({ want, got: null }));
+  const pair = (fits) => {
+    for (const p of pairs) {
+      if (p.got) continue;
+      const i = free.findIndex((got) => got && fits(p.want, got.request));
+      if (i < 0) continue;
+      p.got = free[i];
+      free[i] = null;
+    }
+  };
+  pair((want, request) => !differences(want, request).length);
+  pair((want, request) => request.kind === want.kind);
   return { pairs, extra: free.filter(Boolean) };
 }
 

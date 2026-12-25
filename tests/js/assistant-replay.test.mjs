@@ -51,6 +51,15 @@ test("expected and taken requests are paired by content, not by position", () =>
   // a label with its unit is the same column
   const unit = judge({ id: "u", heard: ["Hi Sand, rotation speed in step 2."], expect: { kind: "query", query: "column", step: 2, column: "Rotation speed [rpm]" } }, DATA.pages, 2);
   assert.deepEqual(unit.misses, []);
+  // a missed request does not take the match of the one after it
+  const missed = judge({
+    id: "m",
+    heard: ["Hi Sand, go to step 2."],
+    expect: [{ kind: "action", action: "step", step: 1 }, { kind: "action", action: "step", step: 2 }],
+  }, DATA.pages, 3);
+  assert.deepEqual(missed.misses, ['request 1 not noticed: {"kind":"action","action":"step","step":1}']);
+  const s = score([missed]);
+  assert.deepEqual([s.noticed, s.right, s.stepsRight], [1, 1, 1]);
   const { pairs, extra } = align([], []);
   assert.deepEqual([pairs, extra], [[], []]);
 });
