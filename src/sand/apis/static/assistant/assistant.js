@@ -83,7 +83,8 @@ function host(recording) {
     read(words, sure, read) {
       const { pages, index } = shownPages();
       readWords(words, sure, pages, index).then((reading) => {
-        if (recording !== stateIn || !inLabView()) return;
+        if (recording !== stateIn) return;
+        if (!inLabView()) return reset();
         decideReading(state, read, reading, performance.now(), host(recording));
         arm(recording);
       });
@@ -105,7 +106,8 @@ function host(recording) {
 }
 
 function reset() {
-  state = newState();
+  // the readings keep counting: one still on its way is of no new request
+  state = { ...newState(), reads: state.reads };
   clearTimeout(timer);
   timer = null;
 }
@@ -120,7 +122,8 @@ function arm(recording) {
   if (due === Infinity) return;
   timer = setTimeout(() => {
     timer = null;
-    if (recording !== stateIn || !inLabView()) return;
+    if (recording !== stateIn) return;
+    if (!inLabView()) return reset();
     decideTime(state, performance.now(), host(recording));
     arm(recording);
   }, Math.max(0, due - performance.now()));

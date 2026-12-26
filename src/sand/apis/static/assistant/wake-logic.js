@@ -10,10 +10,10 @@ const WAKE = new RegExp(`(?<![a-z])(${GREETINGS})${GAP}(${NAMES})(?![a-z])[^a-z0
 // heard as sand itself, not as a colleague's name ("Sam", "Sandra") or a
 // word ("send")
 const SURELY = /^(sand|sands|sandy|zand)$/i;
-// A greeting and any word: "Hi, son.", "High sand," are sand's name
-// misheard more often than talk. Whether it was for sand is the reader's
-// to say.
-const GREETED = new RegExp(`(?<![a-z])(${GREETINGS}|high)${GAP}[a-z]`, "i");
+// A greeting that starts a sentence, or "high" before a word sand's name
+// is heard as: "Hi, son.", "High sand," are sand's name misheard more
+// often than talk. Whether it was for sand is the reader's to say.
+const GREETED = new RegExp(`(?:^|[.?!,]\\s*)((?:${GREETINGS})${GAP}[a-z]|high${GAP}(?:${NAMES}|son|sun)(?![a-z]))`, "i");
 
 const NOT_CALLED = { words: null, sure: false, named: false, pending: false };
 
@@ -48,6 +48,6 @@ export function called(piece, pending = false) {
     return { words: sure ? after : text.slice(wakes[0].index).trim(), sure, named: true, pending: false };
   }
   const greeted = GREETED.exec(text);
-  if (greeted) return { words: text.slice(greeted.index).trim(), sure: false, named: false, pending: false };
+  if (greeted) return { words: text.slice(greeted.index + greeted[0].indexOf(greeted[1])).trim(), sure: false, named: false, pending: false };
   return NOT_CALLED;
 }

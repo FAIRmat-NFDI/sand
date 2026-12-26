@@ -29,7 +29,10 @@ export function newState() {
 // The open request: {words, sure (sand's name was heard), named (a name
 // sand's is taken for was heard), at: the first piece's time, last: when
 // words were last heard, pieces: the times of its pieces, read: the
-// number of its last reading asked, reading: that reading once it came}.
+// number of its last reading asked, reading: that reading once it came,
+// queue: pieces heard while the first reading is awaited, before: the
+// words, pieces, reading and last as they were before the last piece
+// was joined}.
 //
 // host.read(words, sure, read): ask the reader; its answer comes back
 //   through decideReading with the same `read`.
@@ -37,7 +40,7 @@ export function newState() {
 // host.skip(open, why): only log.
 
 function open(state, words, { sure, named }, now, host) {
-  state.open = { words, sure, named, at: now, last: now, pieces: [now], read: 0, reading: null };
+  state.open = { words, sure, named, at: now, last: now, pieces: [now], read: 0, reading: null, queue: [], before: null };
   ask(state, host);
 }
 
@@ -72,7 +75,11 @@ function settle(state, now, host, superseded = false) {
     host.take(o, requests, why);
     state.followUpUntil = now + FOLLOW_UP_MS;
   };
-  if (!reading) return host.skip(o, superseded ? "called again before it was read" : "not read");
+  if (!reading) {
+    // the reader is slow: said to sand by name, it gets a line
+    if (o.sure && !superseded) return reply([{ kind: "failed" }], "not read in time");
+    return host.skip(o, superseded ? "called again before it was read" : "not read in time");
+  }
   if (reading.failed) return o.sure && !superseded ? reply([{ kind: "failed" }], "the reader failed") : host.skip(o, "the reader failed");
   if (!reading.complete && (!reading.requests.length || unknown(reading.requests))) {
     // "hi sand, what is the" and nothing more
@@ -92,13 +99,44 @@ function advance(state, now, host) {
   if (state.open && now >= dueAt(state)) settle(state, now, host);
 }
 
+const known = (reading) => (reading.requests ?? []).filter((r) => r.kind !== "unknown");
+// more may follow these words: they are cut, or a question that may go on
+const mayGoOn = (reading) => !reading.failed && (!reading.complete || known(reading).some((r) => r.kind === "query"));
+
+function join(state, text, now, host) {
+  const o = state.open;
+  o.before = { words: o.words, pieces: o.pieces, reading: o.reading, last: o.last };
+  o.words = `${o.words} ${text.trim()}`;
+  o.pieces = [...o.pieces, now];
+  o.last = now;
+  ask(state, host);
+}
+
 // the reader's answer to host.read: {for_sand, complete, requests}, or
 // {failed: true}. One for words that have changed since is dropped.
 export function decideReading(state, read, reading, now, host) {
   const o = state.open;
   if (!o || o.read !== read) return;
   o.reading = reading;
-  advance(state, now, host);
+  const before = o.before;
+  o.before = null;
+  // The joined piece was not the request's rest when the request is
+  // what it was without it ("what is empty" | "rotation speed 4000 for
+  // all samples"): the piece is the note's, the request stands.
+  if (before?.reading && known(before.reading).length && (reading.failed || JSON.stringify(known(reading)) === JSON.stringify(known(before.reading)) || !known(reading).length)) {
+    Object.assign(o, before);
+  }
+  const queued = o.queue;
+  o.queue = [];
+  if (queued.length && mayGoOn(o.reading)) {
+    // heard while the reading was awaited: its rest, read again
+    for (const { text, at } of queued) join(state, text, at, host);
+    return;
+  }
+  if (queued.length) settle(state, now, host);
+  else advance(state, now, host);
+  // a command was done: what was said after it is a piece of its own
+  for (const { text, at } of queued) decidePiece(state, text, at, host);
 }
 
 // the host's timer, at dueAt
@@ -117,7 +155,7 @@ export function decidePiece(state, piece, now, host) {
   const call = called(piece, state.pending);
   state.pending = call.pending;
   // sand's name: a new request, whatever was open
-  if (call.named) {
+  if (call.named || call.pending) {
     if (state.open) settle(state, now, host, true);
     if (call.words) open(state, call.words, call, now, host);
     return;
@@ -127,10 +165,11 @@ export function decidePiece(state, piece, now, host) {
   if (state.open && now >= state.open.at + MAX_HOLD_MS) settle(state, now, host);
   if (state.open) {
     const o = state.open;
-    o.words = `${o.words} ${piece.trim()}`;
-    o.last = now;
-    o.pieces.push(now);
-    ask(state, host);
+    // not read yet: whether this piece is its rest is known when it is
+    if (!o.reading) {
+      o.queue.push({ text: piece, at: now });
+      o.last = now;
+    } else join(state, piece, now, host);
     return;
   }
   // a retry without the call, or a call misheard: the reader says

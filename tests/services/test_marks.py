@@ -97,3 +97,19 @@ def test_the_note_without_what_was_said_to_sand():
         'spin coating at 3000 rpm for all samples. then annealing at 100 degrees. '
         'annealing temperature in step 6? Hey Sam, pass me the pipette.'
     )
+
+
+def test_a_call_that_is_no_wake_word_is_marked_from_the_requests_words():
+    # "Hi, son": sand's name misheard; what was said before it is the note's
+    piece = 'The speed is 4000. Hi, son. Go to step five.'
+    taken = [Utterance(piece, words='Hi, son. Go to step five.')]
+    assert (
+        mark_requests(piece, taken) == 'The speed is 4000. «Hi, son. Go to step five.»'
+    )
+    # the words go on in the next piece: this piece's end is their start
+    first = 'Okay. Hi, son. What is the'
+    taken = [Utterance(first, words='Hi, son. What is the material name?')]
+    assert mark_requests(first, taken) == 'Okay. «Hi, son. What is the»'
+    # words that are not in the piece: the whole piece, as before
+    taken = [Utterance('go to step 5.', words='something else')]
+    assert mark_requests('dry. go to step 5.', taken) == 'dry. «go to step 5.»'

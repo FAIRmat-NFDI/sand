@@ -84,6 +84,13 @@ def test_the_models_answer_is_checked_into_the_list_of_requests():
         {'kind': 'query', 'query': 'empty'},
         {'kind': 'unknown'},
     ]
+    # a step written as 5.0 or "5" is a 5
+    loose = [{**GO, 'step': 2.0}, {**GO, 'step': '2'}, {**GO, 'step': True}]
+    assert checked({'for_sand': True, 'requests': loose})['requests'] == [
+        GO,
+        GO,
+        {'kind': 'unknown'},
+    ]
     # not for sand: no request, whatever the model listed
     assert checked({'for_sand': False, 'requests': [GO]})['requests'] == []
     assert (
@@ -133,6 +140,16 @@ async def test_a_model_that_fails_is_an_error_and_nonsense_is_no_request():
     with pytest.raises(ReaderError):
         await read(
             READER, 'next', STEPS, 0, called=True, transport=httpx.MockTransport(down)
+        )
+
+    def parts(request: httpx.Request) -> httpx.Response:
+        content = [{'type': 'text', 'text': '{}'}]
+        body = {'choices': [{'message': {'content': content}}]}
+        return httpx.Response(200, json=body)
+
+    with pytest.raises(ReaderError):
+        await read(
+            READER, 'next', STEPS, 0, called=True, transport=httpx.MockTransport(parts)
         )
     got = await read(
         READER, 'next', STEPS, 0, called=True, transport=model('I think so')

@@ -22,12 +22,17 @@ test("heard as a name or another word: named, not sure", () => {
 test("a greeting and any word may be the call misheard: the reader decides", () => {
   assert.deepEqual(called("Okay. Hi, son. What's the material in step four?"), { words: "Hi, son. What's the material in step four?", sure: false, named: false, pending: false });
   assert.deepEqual(called("High sand, go to step two."), { words: "High sand, go to step two.", sure: false, named: false, pending: false });
+  assert.deepEqual(called("The speed is 4000. Hi, son. Go to step five."), { words: "Hi, son. Go to step five.", sure: false, named: false, pending: false });
 });
 
 test("no call: nothing, the piece is just the note", () => {
   assert.deepEqual(called("go back to the previous sample and add 80 microlitres"), NOBODY);
   assert.deepEqual(called("the sand was dry"), NOBODY);
   assert.deepEqual(called("the humidity was high"), NOBODY);
+  // a greeting word inside a sentence calls nobody
+  assert.deepEqual(called("Anneal at high temperature for ten minutes."), NOBODY);
+  assert.deepEqual(called("The humidity was high, 45 percent."), NOBODY);
+  assert.deepEqual(called("we say hi sandwich"), NOBODY);
   assert.deepEqual(called(""), NOBODY);
 });
 

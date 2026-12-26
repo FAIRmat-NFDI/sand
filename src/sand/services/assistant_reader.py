@@ -94,6 +94,11 @@ def _request(raw: object) -> dict | None:
     if not isinstance(raw, dict):
         return None
     step = raw.get('step')
+    # 5.0 and "5" are a 5 too
+    if isinstance(step, float) and step.is_integer():
+        step = int(step)
+    elif isinstance(step, str) and step.isdecimal():
+        step = int(step)
     has_step = isinstance(step, int) and not isinstance(step, bool) and step >= 0
     kind = raw.get('kind')
     if kind == 'action' and raw.get('action') in ACTIONS:
@@ -165,7 +170,7 @@ async def read(  # noqa: PLR0913
             response = await client.post(
                 f'{reader.url.rstrip("/")}/chat/completions', json=body, headers=headers
             )
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
         raise ReaderError(f'the model is not reachable: {exc!r}') from exc
     if response.status_code != HTTPStatus.OK:
         raise ReaderError(f'the model answered {response.status_code}')
@@ -173,4 +178,6 @@ async def read(  # noqa: PLR0913
         text = response.json()['choices'][0]['message']['content'] or ''
     except (ValueError, KeyError, IndexError, TypeError) as exc:
         raise ReaderError('the model gave no answer') from exc
+    if not isinstance(text, str):
+        raise ReaderError('the model gave no text')
     return {**checked(_json(text)), 'seconds': round(time.monotonic() - start, 2)}

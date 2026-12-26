@@ -38,6 +38,10 @@ class Utterance:
 
     text: str
     pending: bool = False
+    # The request's words, when they start in this piece after a call
+    # that is no wake word ("Hi, son. Go to step 5"): what is said
+    # before them is the note's.
+    words: str = ''
 
 
 def _wrap(text: str, start: int, end: int) -> str:
@@ -61,6 +65,18 @@ def mark_stop(transcript: str) -> str:
     return _wrap(transcript, said.start(), end)
 
 
+def _words_start(said: str, utterance: Utterance) -> int:
+    """Where the request's words begin in the piece: its end is their
+    start. 0 (the whole piece) when they are not found."""
+    words = utterance.words.strip()
+    if not words:
+        return 0
+    for at in range(len(said)):
+        if said[at - 1 : at].strip() == '' and words.startswith(said[at:]):
+            return at
+    return 0
+
+
 def mark_requests(transcript: str, utterances: list[Utterance]) -> str:
     """Each utterance marked from its wake word to its end; a pending one
     whole, with the wake word that ends the text before it. Utterances
@@ -79,7 +95,7 @@ def mark_requests(transcript: str, utterances: list[Utterance]) -> str:
             from_ = wake.start() if wake else start
         else:
             wake = _WAKE.search(said)
-            from_ = start + (wake.start() if wake else 0)
+            from_ = start + (wake.start() if wake else _words_start(said, utterance))
         if not _free(marked, from_, end):
             cursor = end
             continue

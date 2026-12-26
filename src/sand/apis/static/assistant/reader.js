@@ -17,7 +17,8 @@ export async function readWords(words, sure, pages, index) {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!response.ok) return { failed: true };
-    return await response.json();
+    const reading = await response.json();
+    return Array.isArray(reading?.requests) ? reading : { failed: true };
   } catch {
     return { failed: true };
   }

@@ -195,8 +195,57 @@ test("nothing is held longer than the longest wait", () => {
   const late = talk();
   late.piece("Hi Sand, what is the", 1000);
   late.piece("annealing at 130 degrees", 1000 + MAX_HOLD_MS + 1);
-  assert.deepEqual(late.log.skipped.map((x) => x.why), ["not read"]);
-  assert.equal(late.log.reads.length, 1);
+  assert.deepEqual(late.log.taken.map((x) => [x.requests, x.why]), [[[{ kind: "failed" }], "not read in time"]]);
+  assert.equal(late.log.reads.length, 2); // the late piece, in the window after the line
+});
+
+test("dictation right after a request is not joined into it", () => {
+  // after a command, before its reading came: a piece of its own
+  const t = talk();
+  t.piece("Hi, Sand. Go to step five.", 1000);
+  t.piece("The rotation speed is 4000.", 1450);
+  assert.equal(t.log.reads.length, 1);
+  t.answer(forSand(go(5)), 1600);
+  assert.deepEqual(t.log.taken, [{ words: "Go to step five.", requests: [go(5)], why: "read", pieces: [1000] }]);
+  // the dictation is read in the window after the reply, and left alone
+  assert.equal(t.log.reads[1].words, "The rotation speed is 4000.");
+  t.answer(NOT_FOR_SAND, 2000);
+  assert.equal(t.log.taken.length, 1);
+  // after a question: joined to ask, and taken out again when the
+  // request is what it was without it
+  const q = talk();
+  q.piece("Hi Sand, what is empty?", 1000);
+  q.answer(forSand({ kind: "query", query: "empty" }), 1300);
+  q.piece("rotation speed 4000 for all samples.", 2000);
+  q.answer(forSand({ kind: "query", query: "empty" }), 2300);
+  q.time(1000 + SETTLE_MS);
+  assert.deepEqual(q.log.taken.map((x) => [x.words, x.pieces]), [["what is empty?", [1000]]]);
+  // heard while a question's reading is awaited: its rest
+  const rest = talk();
+  rest.piece("Hi Sand, what is the material name", 1000);
+  rest.piece("in step nine?", 1300);
+  rest.answerTo(1, forSand(column(2, "Material name")), 1500);
+  assert.equal(rest.log.reads[1].words, "what is the material name in step nine?");
+  rest.answer(forSand(column(9, "Material name")), 1900);
+  rest.time(1300 + SETTLE_MS);
+  assert.deepEqual(rest.log.taken.map((x) => [x.requests, x.pieces]), [[[column(9, "Material name")], [1000, 1300]]]);
+});
+
+test("the wake word alone while a request is open starts over", () => {
+  const t = talk();
+  t.piece("Hi, Sand. What is the material name?", 1000);
+  t.answer(forSand(column(2, "Material name")), 1300);
+  t.piece("Hi, Sand.", 2000);
+  // the question was whole: it is answered, not lost
+  assert.deepEqual(t.log.taken.map((x) => x.words), ["What is the material name?"]);
+  t.piece("Go to step five.", 2800);
+  assert.deepEqual(t.log.reads[1], { words: "Go to step five.", sure: true, read: 2 });
+  // in the window after a reply the wake word alone is not read
+  const w = talk();
+  w.piece("Hi Sand, next step.", 1000);
+  w.answer(forSand({ kind: "action", action: "next" }), 1300);
+  w.piece("Hi, Sand.", 3000);
+  assert.equal(w.log.reads.length, 1);
 });
 
 test("the stop command is left to the recorder", () => {
