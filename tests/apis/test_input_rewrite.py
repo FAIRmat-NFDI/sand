@@ -391,7 +391,10 @@ async def test_a_recording_carries_the_assistants_log(services):
             {'at': 2.0, 'text': 'go to step 5.', 'pending': True},
             {'at': 3.0, 'text': 'Hey Sand, stop recording.', 'pending': False},
         ],
-        'requests': [{'at': 2.0, 'words': 'go to step 5', 'taken': True}],
+        # decided after the piece (the reader's answer); `pieces` says which
+        'requests': [
+            {'at': 2.6, 'words': 'go to step 5', 'taken': True, 'pieces': [2.0]}
+        ],
     }
     async with api(services) as client:
         client._transport.app.state.deepgram_model = 'nova-3'

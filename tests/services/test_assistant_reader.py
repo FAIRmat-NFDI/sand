@@ -1,0 +1,147 @@
+"""The assistant's reader: the prompt, the check of the model's answer,
+and the call, against a fake model server."""
+
+import json
+
+import httpx
+import pytest
+
+from sand.services.assistant_reader import (
+    Reader,
+    ReaderError,
+    checked,
+    prompt,
+    read,
+)
+
+STEPS = [
+    {
+        'position': 0,
+        'title': 'Experiment Info',
+        'sub': ['42 samples'],
+        'columns': ['Batch'],
+    },
+    {
+        'position': 2,
+        'title': '2. Spin Coating',
+        'sub': ['PbI2', 'Absorber'],
+        'columns': ['Material name', 'Rotation speed [rpm]'],
+    },
+]
+READER = Reader(url='http://model/v1/', model='some-model', api_key='KEY')
+GO = {'kind': 'action', 'action': 'step', 'step': 2}
+
+
+def model(content: str, status: int = 200, seen: list | None = None):
+    def answer(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(request)
+        body = {'choices': [{'message': {'content': content}}]}
+        return httpx.Response(status, json=body)
+
+    return httpx.MockTransport(answer)
+
+
+def test_the_prompt_holds_the_sheet_without_values_and_the_step_shown():
+    text = prompt('go to step two', STEPS, 2, called=True)
+    assert (
+        'step 2: 2. Spin Coating (PbI2, Absorber): Material name; Rotation speed [rpm]'
+        in text
+    )
+    assert 'The step on the screen now: step 2' in text
+    assert 'Sand was called by name' in text
+    assert text.endswith('Said: go to step two')
+    unsure = prompt('hi son next', STEPS, 0, called=False)
+    assert 'Experiment Info (step 0)' in unsure
+    assert 'not clearly called' in unsure
+
+
+def test_the_models_answer_is_checked_into_the_list_of_requests():
+    column = {
+        'kind': 'query',
+        'query': 'column',
+        'step': 2,
+        'column': ' Material name ',
+    }
+    got = checked({'for_sand': True, 'complete': True, 'requests': [GO, column]})
+    assert got == {
+        'for_sand': True,
+        'complete': True,
+        'requests': [GO, {**column, 'column': 'Material name'}],
+    }
+    # what is not in the list is unknown, never passed on
+    odd = [
+        {'kind': 'action', 'action': 'delete'},
+        {'kind': 'action', 'action': 'step', 'step': 'two'},
+        {'kind': 'query', 'query': 'column', 'step': 2},
+        {'kind': 'query', 'query': 'empty', 'step': -1, 'value': '4000'},
+        'next',
+    ]
+    assert checked({'for_sand': True, 'requests': odd})['requests'] == [
+        {'kind': 'unknown'},
+        {'kind': 'unknown'},
+        {'kind': 'unknown'},
+        {'kind': 'query', 'query': 'empty'},
+        {'kind': 'unknown'},
+    ]
+    # not for sand: no request, whatever the model listed
+    assert checked({'for_sand': False, 'requests': [GO]})['requests'] == []
+    assert (
+        checked({'for_sand': True, 'complete': False, 'requests': []})['complete']
+        is False
+    )
+    assert checked('next step') == {'for_sand': False, 'complete': True, 'requests': []}
+
+
+@pytest.mark.asyncio
+async def test_the_model_is_asked_as_an_openai_chat_server():
+    seen = []
+    content = (
+        '```json\n'
+        + json.dumps({'for_sand': True, 'complete': True, 'requests': [GO]})
+        + '\n```'
+    )
+    got = await read(
+        READER,
+        'go to step two',
+        STEPS,
+        0,
+        called=True,
+        transport=model(content, seen=seen),
+    )
+    assert got['requests'] == [GO]
+    assert got['seconds'] >= 0
+    (request,) = seen
+    assert str(request.url) == 'http://model/v1/chat/completions'
+    assert request.headers['Authorization'] == 'Bearer KEY'
+    body = json.loads(request.content)
+    assert body['model'] == 'some-model'
+    assert body['temperature'] == 0
+    assert 'Said: go to step two' in body['messages'][0]['content']
+
+
+@pytest.mark.asyncio
+async def test_a_model_that_fails_is_an_error_and_nonsense_is_no_request():
+    with pytest.raises(ReaderError):
+        await read(
+            READER, 'next', STEPS, 0, called=True, transport=model('', status=500)
+        )
+
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError('down')
+
+    with pytest.raises(ReaderError):
+        await read(
+            READER, 'next', STEPS, 0, called=True, transport=httpx.MockTransport(down)
+        )
+    got = await read(
+        READER, 'next', STEPS, 0, called=True, transport=model('I think so')
+    )
+    assert got['requests'] == []
+    assert got['for_sand'] is False
+
+
+def test_a_reader_without_url_or_model_is_off():
+    assert not Reader(url='', model='m', api_key='').available
+    assert not Reader(url='http://model', model='', api_key='').available
+    assert READER.available

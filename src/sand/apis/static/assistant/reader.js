@@ -1,0 +1,24 @@
+// Asks sand's reader (a language model, POST api/assistant/read) what
+// the words ask for. The sheet goes as an outline: steps and column
+// names, no values.
+
+import { sheetOutline } from "./assistant-logic.js";
+
+const TIMEOUT_MS = 9000; // a little over the server's own limit
+
+// → {for_sand, complete, requests}, or {failed: true}: never throws
+// `sure`: sand's own name was heard before the words
+export async function readWords(words, sure, pages, index) {
+  try {
+    const response = await fetch("api/assistant/read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ said: words, called: sure, shown: pages[index]?.position ?? 0, steps: sheetOutline(pages) }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!response.ok) return { failed: true };
+    return await response.json();
+  } catch {
+    return { failed: true };
+  }
+}

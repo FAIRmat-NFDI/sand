@@ -93,6 +93,7 @@ NOMAD with sand.
 | **Keys** | the LLM provider's key, e.g. `GEMINI_API_KEY` | reading the updates (the edit job) |
 | | `GROQ_API_KEY` ([Groq](https://groq.com)) | transcribing recordings (Whisper) |
 | | optional: `DEEPGRAM_API_KEY` ([Deepgram](https://deepgram.com)) | the live transcript while recording. Without it there is none, but recordings are still transcribed (Groq) after they stop |
+| | optional: `SAND_ASSISTANT_LLM_KEY` | the lab view's assistant: the model that reads what you say to sand (any server with the OpenAI chat API; Gemini's works). Without it sand does not answer |
 | **sand** | branch `kit_lab` | the sheet editor described here |
 
 ### 1. A local NOMAD with the plugins
@@ -147,17 +148,25 @@ plugins:
         deepgram_model: 'nova-3'
         # default of the page's "save live transcript" toggle
         store_live_transcript: false
+        # optional, the lab view's assistant ("hi sand, go to step 5"):
+        # the model that reads what was said, on any server with the
+        # OpenAI chat API. The key: SAND_ASSISTANT_LLM_KEY where
+        # `poe start` runs, or here as assistant_llm_api_key: '...'.
+        # No URL or model = sand does not answer.
+        assistant_llm_url: 'https://generativelanguage.googleapis.com/v1beta/openai'
+        assistant_llm_model: 'gemini-2.5-flash'
 ```
 
-**Where each key goes.** Only the Deepgram key can be in `nomad.yaml`;
-the others are read from the environment only, so a key for them in
-`nomad.yaml` is ignored.
+**Where each key goes.** Only the Deepgram key and the assistant's can
+be in `nomad.yaml`; the others are read from the environment only, so a
+key for them in `nomad.yaml` is ignored.
 
 | Key | Read by | Where |
 |---|---|---|
 | the LLM's, e.g. `GEMINI_API_KEY` | the CPU worker (LiteLLM) | environment of `poe cpuworker` only |
 | `GROQ_API_KEY` | the CPU worker (nomad-voice-eln) | environment of `poe cpuworker` only |
 | Deepgram | the app (sand) | `deepgram_api_key` in `nomad.yaml`, else `DEEPGRAM_API_KEY` in the environment of `poe start` |
+| the assistant's model | the app (sand) | `assistant_llm_api_key` in `nomad.yaml`, else `SAND_ASSISTANT_LLM_KEY` in the environment of `poe start`. With Gemini it is the same key as `GEMINI_API_KEY`, under this name |
 
 > [!WARNING]
 > Do not commit real keys. A `nomad.yaml` holding the Deepgram key stays
@@ -173,6 +182,7 @@ docker compose up -d
 
 # 2. NOMAD itself: the API, the GUI and sand's page
 export DEEPGRAM_API_KEY=...     # optional: the live transcript runs here
+export SAND_ASSISTANT_LLM_KEY=...  # optional: the lab view's assistant asks its model from here
 uv run poe start
 
 # 3. the action worker: transcription, the edit job and its LLM calls
@@ -234,54 +244,55 @@ shows the label.
 
 In the lab view, while a recording runs, you can ask sand to change the
 step on the screen or to read something from the draft, without touching
-anything. Say **"hi sand"** or **"hey sand"**, then the request, then
-pause. The recording runs on; the request is answered in the chat on
-the right, and a beep says it was understood (voice mode on) or not.
+anything. Say **"hi sand"** or **"hey sand"**, then the request in your
+own words, then pause. The recording runs on; the request is answered in
+the chat on the right, and a beep says it was understood (voice mode on)
+or not.
 
-| Say | What happens |
+What you say is read by a language model, which only names the request:
+which step to show, which column to read. Sand then checks the request
+against the sheet and answers from the sheet itself, so a value sand
+says is always one the sheet holds. The model sees your words and the
+sheet's step and column names, not its values. This needs the
+assistant's model set up (`assistant_llm_url`, see the setup below);
+without it sand does not answer.
+
+| Say, for example | What happens |
 |---|---|
-| "hi sand, go to step 5" / "step five" / "the fifth step" / "step 5" | step 5 is shown |
+| "hi sand, go to step 5" / "please go back to step three" / "go to the evaporation" | that step is shown |
 | "hi sand, next step" / "previous step" / "go back" | the next or previous step is shown; at the last step, "next" answers "This is the last step." and nothing moves, as "previous" does at step 0 ("This is the first step.") |
-| "hi sand, go to experiment info" / "step 0" | the Experiment Info page is shown |
-| "hi sand, what is step 2 about" | "Step 2, Spin Coating, PbI2, Absorber. 8 values filled, 2 not filled." |
-| "hi sand, step 2 rotation speed" / "what is the rotation speed in step 2" | "Step 2, Spin Coating, rotation speed: 3000 rpm." |
+| "hi sand, go to experiment info" | the Experiment Info page is shown |
+| "hi sand, what is the rotation speed in step 2" | "Step 2, Spin Coating, rotation speed: 3000 rpm." |
 | "hi sand, rotation speed" (no step named) | the same, for the step on the screen |
-| "hi sand, what is empty in step 4" / "what is missing" | the columns not filled yet, and those filled for some samples only |
+| "hi sand, which fields are empty in step 4" | the columns not filled yet, and those filled for some samples only |
+| "hi sand, what is in step 6" | the step's filled values, and how many are not filled |
 | "hi sand, how many samples" | "42 samples." |
 | "hi sand, which step is this" | the step on the screen |
+| "hi sand, go to step 5 and tell me what is empty" | both, in that order |
 | "hey sand, stop recording" | stops, as in voice mode |
-
-Column names are matched to the draft's own headers, units aside:
-"solvent volume" finds "Solvent 1 volume [uL]". When two columns fit
-equally ("solvent name" with two solvents), sand asks for nothing and
-says it cannot answer: name the column fully.
 
 - **Sand knows only this draft.** A question about anything else ("what
   is the boiling point of ethanol") gets "Sorry, that is not something I
-  can answer. I only know this draft."
+  can answer. I only know this draft." It does not change the sheet
+  either: that is what your note is for.
 - **Going to another step to look does not change your note.** Its label
   stays the step you started on; what you say decides what is updated.
 - **A pause right after "hi sand" is fine:** the next thing you say is
-  the request. **A pause in the middle is fine too:** after "hi sand, I
-  want to know …" sand waits a few seconds for the rest before it
-  answers. A question it cannot answer at all gets its sorry line after
-  that wait.
-- **The step's name next to its number is fine:** "go to step 3,
-  evaporation" and "the spin coating step 2" mean step 3 and step 2.
-- "Hi sand" is often transcribed as "hi Sam", "hey send" or the like.
-  Sand still acts on a request after those; if what follows is no
-  request ("hey Sam, pass me the pipette"), sand stays quiet. To be
-  heard better, sand tells the live transcriber to listen for "hi
-  sand", "hey sand", "step", and the open sheet's own words: its step
-  types, column names and materials ("spin coating", "annealing
-  temperature", "PbI2").
+  the request. **A pause in the middle is fine too:** sand waits a few
+  seconds for the rest of a sentence, and a moment after a question in
+  case it goes on ("what is the material name" … "in step 9"). A command
+  is done as soon as it is understood.
+- **A misheard word is often still understood:** "step six of meeting"
+  on a sheet whose step 6 is Annealing, "spin coding", "solvent wine".
+- "Hi sand" is often transcribed as "hi Sam", "hi son" or the like.
+  Sand still acts when what follows is a request to it; if it is not
+  ("hey Sam, pass me the pipette"), sand stays quiet. When the call is
+  lost altogether, say it again. To be heard better, sand tells the live
+  transcriber to listen for "hi sand", "hey sand", "step", and the open
+  sheet's own words: its step types, column names and materials.
 - **Said again without "hi sand":** for 15 seconds after sand replied,
-  a request can be repeated or followed up without the wake word ("hi
-  sand, what is the annealing temperature?" … "annealing temperature in
-  step 6"). Only a plain request counts here: anything with a value in
-  it ("annealing temperature 130 for all samples") is dictation, and so
-  is a column name alone ("annealing temperature"); name the step or
-  ask it as a question.
+  a request can be repeated or followed up without the wake word. What
+  you dictate in that time is read by the model too, and left alone.
 - **What you said to sand is marked in the note,** not removed:
   `«Hi Sand, go to step 5.»`, `«Hey Sand, stop recording.»`. You see in
   the note what sand took as a request, and the model is told to skip
@@ -305,20 +316,17 @@ that went wrong can be traced. Entries are only added, never changed. They hold 
 stay in the draft's upload: sending a batch to NOMAD sends the Excel
 only.
 
-**Measuring the assistant.** `evals/assistant/replay.mjs` replays
-pieces of a live transcript through the assistant's own deciding code,
-with no model and no browser, and prints how many requests it noticed, how many
-it got right, the step and column accuracy, and every miss with its
-reason. `evals/assistant/cases.json` is a synthetic set that also runs
-in the tests. For a lab session, `--from-events <dir>` turns a draft's
-assistant event files into a case file whose expected answers are then
-filled by hand; `--view` is the draft's sheet view from the API
-(`/api/input-collections/<upload>/sheet-view?collection_entry_id=...`),
-from which the pages are built as the lab view builds them:
+**Measuring the assistant.** `evals/assistant/read_cases.py` asks a real
+model to read every case of `evals/assistant/cases.json` (words as a
+transcriber writes them, with what sand must make of each: a request,
+two, or none for dictation and talk to a colleague), through the same
+function and prompt the lab view uses, and prints how many it got right,
+the time per call and every miss. Run it for a new model before the lab
+uses it:
 
 ```sh
-node evals/assistant/replay.mjs evals/assistant/cases.json
-node evals/assistant/replay.mjs --from-events sheet_edit/ --view sheet-view.json > session.json
+SAND_ASSISTANT_LLM_KEY=... PYTHONPATH=src python evals/assistant/read_cases.py \
+    --url https://generativelanguage.googleapis.com/v1beta/openai --model gemini-2.5-flash
 ```
 
 ## Voice mode

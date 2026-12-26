@@ -4,6 +4,7 @@ each other: what two of them need is in `apis/shared`."""
 from fastapi import APIRouter
 
 from sand.apis.routers import (
+    assistant,
     decisions,
     edit_job,
     feedback,
@@ -21,3 +22,4 @@ router.include_router(decisions.router)
 router.include_router(sheet_content.router)
 router.include_router(send.router)
 router.include_router(feedback.router)
+router.include_router(assistant.router)

@@ -1,165 +1,214 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "node:test";
 
-import { FOLLOW_UP_MS, HOLD_MS, decideHoldExpired, decidePiece, newState, pageAsked } from "../../src/sand/apis/static/assistant/decide-logic.js";
+import { FOLLOW_UP_MS, HOLD_MS, MAX_HOLD_MS, SETTLE_MS, decidePiece, decideReading, decideSpeaking, decideTime, dueAt, newState, pageAsked } from "../../src/sand/apis/static/assistant/decide-logic.js";
 
-const PAGES = [
-  { position: 0, label: "Experiment Info", title: "Experiment Info", sub: [], rows: [{ name: "Batch", value: "b" }], unfilled: [] },
-  { position: 2, label: "2: Spin Coating", title: "2. Spin Coating", sub: [], rows: [{ name: "Rotation speed [rpm]", value: "3000 rpm" }, { name: "Annealing temperature [°C]", value: "100 °C" }], unfilled: [] },
-  { position: 3, label: "3: Evaporation", title: "3. Evaporation", sub: [], rows: [{ name: "Material name 1", value: "PbI2" }], unfilled: [] },
-];
+const go = (step) => ({ kind: "action", action: "step", step });
+const column = (step, name) => ({ kind: "query", query: "column", step, column: name });
+const forSand = (...requests) => ({ for_sand: true, complete: true, requests });
+const CUT = { for_sand: true, complete: false, requests: [] };
+const NOT_FOR_SAND = { for_sand: false, complete: true, requests: [] };
 
-// a host that records; the shown step does not move (the browser's does)
-function recorder(index = 1) {
-  const taken = [];
-  const skipped = [];
+// A conversation: pieces come, the reader answers when the test says
+// so, the timer fires when time passes. → what was read, taken, skipped
+function talk() {
+  const state = newState();
+  const log = { reads: [], taken: [], skipped: [] };
+  const host = {
+    read: (words, sure, read) => log.reads.push({ words, sure, read }),
+    take: (open, requests, why) => log.taken.push({ words: open.words, requests, why, pieces: open.pieces }),
+    skip: (open, why) => log.skipped.push({ words: open.words, why }),
+  };
   return {
-    taken,
-    skipped,
-    host: {
-      shown: () => ({ pages: PAGES, index }),
-      take: (words, request, why, sure) => taken.push({ words, kind: request.kind, step: request.step, column: request.column, why, sure }),
-      skip: (words, request, why) => skipped.push({ words, kind: request.kind, why }),
-    },
+    state,
+    log,
+    piece: (text, now) => decidePiece(state, text, now, host),
+    // the reader's answer to the last words asked
+    answer: (reading, now) => decideReading(state, log.reads[log.reads.length - 1].read, reading, now, host),
+    answerTo: (read, reading, now) => decideReading(state, read, reading, now, host),
+    time: (now) => decideTime(state, now, host),
+    speaking: (now) => decideSpeaking(state, now),
   };
 }
 
-test("a request cut by a pause waits for its rest and is parsed once, whole", () => {
-  const { taken, skipped, host } = recorder();
-  const state = newState();
-  decidePiece(state, "Hi, sand. I want to know", 1000, host);
-  assert.deepEqual(taken, []);
-  assert.ok(state.held);
-  decidePiece(state, "the material name in step 3.", 3000, host);
-  assert.equal(taken.length, 1);
-  assert.equal(taken[0].kind, "query");
-  assert.equal(taken[0].step, 3);
-  assert.equal(taken[0].column, "Material name 1");
-  assert.match(taken[0].why, /joined/);
-  assert.equal(state.held, null);
-  assert.deepEqual(skipped, []);
+test("a command is done when its reading comes", () => {
+  const t = talk();
+  t.piece("Hi Sand, go to step 3.", 1000);
+  assert.deepEqual(t.log.reads, [{ words: "go to step 3.", sure: true, read: 1 }]);
+  assert.equal(dueAt(t.state), Infinity); // the reader has not answered
+  t.answer(forSand(go(3)), 1500);
+  assert.deepEqual(t.log.taken, [{ words: "go to step 3.", requests: [go(3)], why: "read", pieces: [1000] }]);
+  assert.equal(t.state.open, null);
 });
 
-test("nothing follows: the held words are what they were, the sorry line", () => {
-  const { taken, host } = recorder();
-  const state = newState();
-  decidePiece(state, "Hi sand, I want to know", 1000, host);
-  decideHoldExpired(state, 1000 + HOLD_MS, host);
-  assert.equal(taken.length, 1);
-  assert.equal(taken[0].kind, "unknown");
-  assert.equal(taken[0].why, "held, nothing followed");
-  // the sorry line opened the follow-up window
-  assert.equal(state.followUpUntil, 1000 + HOLD_MS + FOLLOW_UP_MS);
+test("dictation is never read", () => {
+  const t = talk();
+  t.piece("annealing at 130 degrees for 10 minutes", 1000);
+  t.piece("the sand was dry", 2000);
+  assert.deepEqual(t.log.reads, []);
 });
 
-test("the rest comes too late, or with its own wake word: the held words stand alone", () => {
-  let { taken, host } = recorder();
-  let state = newState();
-  decidePiece(state, "Hi sand, I want to know", 1000, host);
-  decidePiece(state, "what is the rotation speed", 1000 + HOLD_MS + 1, host);
-  // held → sorry (opens the window) → the late piece is a follow-up
-  assert.deepEqual(taken.map((t) => [t.kind, t.why]), [["unknown", "held, something else followed"], ["query", "follow-up window"]]);
-
-  ({ taken, host } = recorder());
-  state = newState();
-  decidePiece(state, "Hi sand, I want to know", 1000, host);
-  decidePiece(state, "Hi sand, next step.", 2000, host);
-  assert.deepEqual(taken.map((t) => [t.kind, t.why]), [["unknown", "held, something else followed"], ["action", "wake word"]]);
+test("a question waits for its silence: it may go on", () => {
+  const t = talk();
+  t.piece("Hi Sand, what is the material name", 1000);
+  t.answer(forSand(column(2, "Material name")), 1400);
+  assert.deepEqual(t.log.taken, []);
+  assert.equal(dueAt(t.state), 1000 + SETTLE_MS);
+  // it goes on: joined and read again, the first reading is dropped
+  t.piece("in step 9?", 2000);
+  assert.equal(t.log.reads[1].words, "what is the material name in step 9?");
+  t.answerTo(1, forSand(column(2, "Material name")), 2100); // late, of the old words
+  assert.deepEqual(t.log.taken, []);
+  t.answer(forSand(column(9, "Material name")), 2400);
+  t.time(2000 + SETTLE_MS);
+  assert.deepEqual(t.log.taken, [{ words: "what is the material name in step 9?", requests: [column(9, "Material name")], why: "joined over a pause", pieces: [1000, 2000] }]);
 });
 
-test("a request the grammar understands is answered at once, not joined with dictation", () => {
-  const { taken, host } = recorder();
-  const state = newState();
-  decidePiece(state, "Hi sand, what is empty?", 1000, host);
-  assert.equal(state.held, null);
-  assert.deepEqual(taken.map((t) => [t.kind, t.why]), [["query", "wake word"]]);
-  // dictation right after: not part of the request, and no request itself
-  decidePiece(state, "rotation speed 4000 for all samples", 2000, host);
-  assert.equal(taken.length, 1);
-  decidePiece(state, "Hi sand, what is the current step?", 30000, host);
-  assert.equal(state.held, null);
-  assert.equal(taken.length, 2);
-  // understood, but cut on a word no request ends on: the rest is waited for
-  decidePiece(state, "Hi sand, what is empty in", 60000, host);
-  assert.ok(state.held);
-  decidePiece(state, "step 3", 61000, host);
-  assert.deepEqual([taken[2].kind, taken[2].step], ["query", 3]);
+test("the silence starts when the speaking stops", () => {
+  const t = talk();
+  t.piece("Hi Sand, what is the material name", 1000);
+  t.answer(forSand(column(2, "Material name")), 1400);
+  t.speaking(2400); // the open utterance grows: the user goes on
+  t.time(1000 + SETTLE_MS);
+  assert.deepEqual(t.log.taken, []);
+  assert.equal(dueAt(t.state), 2400 + SETTLE_MS);
+  // a reading that comes after the silence is acted on at once
+  const late = talk();
+  late.piece("Hi Sand, what is empty?", 1000);
+  late.answer(forSand({ kind: "query", query: "empty" }), 1000 + SETTLE_MS + 500);
+  assert.equal(late.log.taken.length, 1);
 });
 
-test("a complete request is not held; only the last request of a piece can be", () => {
-  const { taken, host } = recorder();
-  const state = newState();
-  decidePiece(state, "Hi sand, go to step 3.", 1000, host);
-  assert.equal(state.held, null);
-  assert.equal(taken[0].kind, "action");
-  decidePiece(state, "Hi sand, what is the. Hi sand, what is the rotation speed in step 2?", 2000, host);
-  assert.equal(state.held, null);
-  assert.deepEqual(taken.slice(1).map((t) => t.kind), ["unknown", "query"]);
+test("words cut by a pause wait for their rest", () => {
+  const t = talk();
+  t.piece("Hi Sand, can you go to", 1000);
+  t.answer(CUT, 1400);
+  assert.equal(dueAt(t.state), 1000 + HOLD_MS);
+  t.piece("step four?", 3000);
+  t.answer(forSand(go(4)), 3400);
+  assert.deepEqual(t.log.taken.map((x) => [x.words, x.requests]), [["can you go to step four?", [go(4)]]]);
+  // the rest never comes: said to sand by name, it says so
+  const alone = talk();
+  alone.piece("Hi Sand, what is the", 1000);
+  alone.answer(CUT, 1400);
+  alone.time(1000 + HOLD_MS);
+  assert.deepEqual(alone.log.taken.map((x) => [x.requests, x.why]), [[[{ kind: "unfinished" }], "the rest never came"]]);
+  // not sure it was sand: nothing
+  const unsure = talk();
+  unsure.piece("Hey Sam, can you", 1000);
+  unsure.answer(CUT, 1400);
+  unsure.time(1000 + HOLD_MS);
+  assert.deepEqual([unsure.log.taken, unsure.log.skipped], [[], [{ words: "Hey Sam, can you", why: "the rest never came" }]]);
 });
 
-test("only words that start a request are held; other unknown words get their answer at once", () => {
-  const { taken, skipped, host } = recorder();
-  const state = newState();
-  decidePiece(state, "Hi sand, hmm.", 1000, host);
-  assert.equal(state.held, null);
-  assert.equal(taken[0].kind, "unknown"); // the sorry line, now
-  // the dictation after it stays dictation (the follow-up guard)
-  decidePiece(state, "rotation speed 3000 for all samples.", 2000, host);
-  assert.equal(taken.length, 1);
-  assert.equal(skipped.length, 1);
-  decidePiece(state, "Hi sand, what is the boiling point of ethanol?", 3000, host);
-  assert.equal(state.held, null);
-  assert.equal(taken[1].kind, "unknown");
+test("the wake word, a pause, the request", () => {
+  const t = talk();
+  t.piece("spin coating done. Hi, Sand.", 1000);
+  assert.deepEqual(t.log.reads, []);
+  t.piece("Please go to step four.", 2500);
+  assert.deepEqual(t.log.reads, [{ words: "Please go to step four.", sure: true, read: 1 }]);
 });
 
-test("the rest comes in two pieces: held on while it still only starts a request", () => {
-  const { taken, host } = recorder();
-  const state = newState();
-  decidePiece(state, "Hi sand, I want to know", 1000, host);
-  decidePiece(state, "the", 2000, host);
-  assert.equal(state.held.words, "I want to know the");
-  assert.equal(state.held.at, 1000); // the wait counts from the first piece
-  decidePiece(state, "rotation speed in step 2", 3000, host);
-  assert.deepEqual(taken.map((t) => [t.kind, t.column]), [["query", "Rotation speed [rpm]"]]);
+test("a colleague's name: acted on only when the reader finds a request for sand", () => {
+  const t = talk();
+  t.piece("Hey Sam, pass me the pipette.", 1000);
+  t.answer(NOT_FOR_SAND, 1400);
+  assert.deepEqual([t.log.taken, t.log.skipped], [[], [{ words: "Hey Sam, pass me the pipette.", why: "not said to sand" }]]);
+  assert.equal(t.state.followUpUntil, 0);
+  t.piece("Hi, Sam. Please go to step four.", 5000);
+  t.answer(forSand(go(4)), 5400);
+  assert.deepEqual(t.log.taken.map((x) => x.requests), [[go(4)]]);
 });
 
-test("an unsure wake word with no request stays silent, held or not", () => {
-  const { taken, skipped, host } = recorder();
-  const state = newState();
-  decidePiece(state, "Hey Sam, pass me", 1000, host);
-  decidePiece(state, "the pipette.", 2000, host);
-  decidePiece(state, "Hey Sam, what is the", 3000, host);
-  decidePiece(state, "time, do you think?", 4000, host);
-  assert.deepEqual(taken, []);
-  assert.deepEqual(skipped.map((s) => s.words), ["pass me", "what is the time, do you think?"]);
+test("sand's own name and nothing it knows: the sorry line", () => {
+  const t = talk();
+  t.piece("Hi Sand, what is the boiling point of ethanol?", 1000);
+  t.answer(forSand({ kind: "unknown" }), 1400);
+  assert.deepEqual(t.log.taken.map((x) => [x.requests, x.why]), [[[{ kind: "unknown" }], "no request sand knows"]]);
+  const failed = talk();
+  failed.piece("Hi Sand, next step.", 1000);
+  failed.answer({ failed: true }, 1400);
+  assert.deepEqual(failed.log.taken.map((x) => x.requests), [[{ kind: "failed" }]]);
 });
 
-test("the follow-up window: a plain request without the wake word, in time", () => {
-  const { taken, skipped, host } = recorder();
-  const state = newState();
-  decidePiece(state, "Hi sand, what is the annealing temperature?", 1000, host);
-  decidePiece(state, "annealing temperature in step 2", 5000, host);
-  decidePiece(state, "rotation speed 4000 for all samples", 6000, host);
-  decidePiece(state, "go to step 3", 5000 + FOLLOW_UP_MS + 1, host); // the follow-up at 5000 re-armed the window
-  assert.deepEqual(taken.map((t) => [t.kind, t.why]), [["query", "wake word"], ["query", "follow-up window"]]);
-  assert.deepEqual(skipped.map((s) => s.why), ["follow-up window: not a plain request"]);
+test("a greeting that may be the call misheard is read, not named", () => {
+  const t = talk();
+  t.piece("Hi, son. Please go to the last step.", 1000);
+  assert.deepEqual(t.log.reads, [{ words: "Hi, son. Please go to the last step.", sure: false, read: 1 }]);
+  t.answer(forSand(go(9)), 1400);
+  assert.equal(t.log.taken.length, 1);
+  const talkToPeople = talk();
+  talkToPeople.piece("Hi everyone, we start with step two.", 1000);
+  talkToPeople.answer(NOT_FOR_SAND, 1400);
+  assert.deepEqual(talkToPeople.log.taken, []);
 });
 
-test("the stop command is nobody's follow-up and joins nothing", () => {
-  const { taken, host } = recorder();
-  const state = newState();
-  decidePiece(state, "Hi sand, I want to know", 1000, host);
-  decidePiece(state, "Hey sand, stop recording.", 2000, host);
-  assert.deepEqual(taken.map((t) => [t.kind, t.why]), [["unknown", "held, something else followed"]]);
+test("after a reply, a retry needs no wake word; dictation stays dictation", () => {
+  const t = talk();
+  t.piece("Hi Sand, go to step 5.", 1000);
+  t.answer(forSand(go(5)), 1400);
+  t.piece("What's the substrate temperature", 4000);
+  assert.deepEqual(t.log.reads[1], { words: "What's the substrate temperature", sure: false, read: 2 });
+  t.answer(forSand(column(5, "Substrate temperature")), 4400);
+  t.time(4000 + SETTLE_MS);
+  assert.equal(t.log.taken.length, 2);
+  // dictation in the window: read, not for sand, dropped at once
+  t.piece("the rotation speed is 4000 for all samples.", 8000);
+  t.answer(NOT_FOR_SAND, 8400);
+  assert.equal(t.state.open, null);
+  assert.deepEqual(t.log.skipped.map((x) => x.why), ["not said to sand"]);
+  // the window has closed
+  t.piece("go to step 1.", 4400 + FOLLOW_UP_MS + 6000);
+  assert.equal(t.log.reads.length, 3);
 });
 
-test("the page a step action asks for, or none", () => {
-  const step = (n) => ({ kind: "action", action: "step", step: n });
-  assert.equal(pageAsked(step(3), PAGES, 0), 2);
-  assert.equal(pageAsked(step(1), PAGES, 0), -1); // the sheet has no step 1
-  assert.equal(pageAsked({ kind: "action", action: "next" }, PAGES, 1), 2);
-  assert.equal(pageAsked({ kind: "action", action: "next" }, PAGES, 2), -1);
-  assert.equal(pageAsked({ kind: "action", action: "previous" }, PAGES, 1), 0);
-  assert.equal(pageAsked({ kind: "action", action: "previous" }, PAGES, 0), -1);
-  assert.equal(pageAsked({ kind: "action", action: "start_note" }, PAGES, 1), -1);
+test("called again before the first was settled", () => {
+  // the first was whole: both are done, in order
+  const t = talk();
+  t.piece("Hi Sand, what is empty?", 1000);
+  t.answer(forSand({ kind: "query", query: "empty" }), 1300);
+  t.piece("Hi Sand, go to step 3.", 1800);
+  assert.deepEqual(t.log.taken.map((x) => [x.words, x.why]), [["what is empty?", "called again"]]);
+  t.answer(forSand(go(3)), 2200);
+  assert.equal(t.log.taken.length, 2);
+  // the first was cut: the user started over
+  const over = talk();
+  over.piece("Hi Sand, what's the", 1000);
+  over.answer(CUT, 1300);
+  over.piece("Hi Sand, what's the solvent in step one?", 3000);
+  assert.deepEqual([over.log.taken, over.log.skipped.map((x) => x.why)], [[], ["called again before its rest came"]]);
+});
+
+test("nothing is held longer than the longest wait", () => {
+  const t = talk();
+  t.piece("Hi Sand, what is the material", 1000);
+  t.answer(forSand(column(2, "Material name")), 1300);
+  for (let now = 2000; now < 1000 + MAX_HOLD_MS; now += 1000) {
+    t.speaking(now);
+    t.time(now);
+  }
+  assert.deepEqual(t.log.taken, []);
+  assert.equal(dueAt(t.state), 1000 + MAX_HOLD_MS);
+  t.time(1000 + MAX_HOLD_MS);
+  assert.equal(t.log.taken.length, 1);
+  // a piece after the longest wait is not its rest
+  const late = talk();
+  late.piece("Hi Sand, what is the", 1000);
+  late.piece("annealing at 130 degrees", 1000 + MAX_HOLD_MS + 1);
+  assert.deepEqual(late.log.skipped.map((x) => x.why), ["not read"]);
+  assert.equal(late.log.reads.length, 1);
+});
+
+test("the stop command is left to the recorder", () => {
+  const t = talk();
+  t.piece("Hey Sand, stop recording.", 1000);
+  assert.deepEqual(t.log.reads, []);
+});
+
+test("the page a step action asks for", () => {
+  const pages = [{ position: 0 }, { position: 1 }, { position: 2 }];
+  assert.equal(pageAsked(go(2), pages, 0), 2);
+  assert.equal(pageAsked(go(9), pages, 0), -1);
+  assert.equal(pageAsked({ action: "next" }, pages, 2), -1);
+  assert.equal(pageAsked({ action: "previous" }, pages, 1), 0);
 });

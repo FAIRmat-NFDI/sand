@@ -1,20 +1,24 @@
-// The assistant during a recording: a request after "hi sand" in the live
-// transcript is parsed once, acted on, answered in the lab view's chat.
-// The recording runs on. Nothing happens outside a recording. The
-// deciding is decide-logic.js; this file does what it decides.
+// The assistant during a recording: words said to sand in the live
+// transcript are read by the reader (a language model), acted on, and
+// answered in the lab view's chat. The recording runs on. Nothing
+// happens outside a recording, or when sand has no reader. The deciding
+// is decide-logic.js; this file does what it decides.
 
 import { chatReply, shownPages, showStep } from "../lab.js";
-import { onLiveFinal } from "../live-transcript.js";
+import { onLiveFinal, onLiveText } from "../live-transcript.js";
 import { beep } from "../voice/feedback.js";
 import { finished, heard, requested, startLog } from "./assistant-log.js";
-import { OUT_OF_SCOPE, answer, feedbackLine } from "./assistant-logic.js";
-import { HOLD_MS, decideHoldExpired, decidePiece, newState, pageAsked } from "./decide-logic.js";
+import { FAILED, OUT_OF_SCOPE, UNFINISHED, answer, checkRequest, feedbackLine } from "./assistant-logic.js";
+import { decidePiece, decideReading, decideSpeaking, decideTime, dueAt, newState, pageAsked } from "./decide-logic.js";
+import { readWords } from "./reader.js";
 
+let available = false;
 // the state of the conversation, in one recording: it never carries
 // over to another
 let state = newState();
 let stateIn = null;
-let holdTimer = null;
+let timer = null;
+let spoken = ""; // the open utterance, as last seen
 // the log of each running recording, by its live connection
 const logs = new Map();
 
@@ -27,13 +31,13 @@ export function startAssistantLog(recording, stepLabel) {
 }
 
 // record.js: the recording stops, before its last text is waited for.
-// Words still held are logged as such, not acted on; no reply after this.
+// Words still open are logged as such, not acted on; no reply after this.
 export function endAssistant(recording) {
   if (recording !== stateIn) return;
   const log = logs.get(recording);
-  if (state.held && log) {
-    const { words, sure } = state.held;
-    requested(log, performance.now(), { words, sure, request: null, reply: null, taken: false, why: "held, the recording ended" });
+  if (state.open && log) {
+    const { words, sure, pieces } = state.open;
+    requested(log, performance.now(), { words, sure, request: null, reply: null, taken: false, why: "open, the recording ended", pieces });
   }
   reset();
   stateIn = null;
@@ -51,71 +55,108 @@ export function dropAssistantLog(recording) {
   logs.delete(recording);
 }
 
-// the reply to one request, after doing what it asks
-function act(request) {
+// The reply to one request, after doing what it asks. The reader's
+// request is checked against the sheet first (checkRequest).
+function act(raw) {
   const { pages, index } = shownPages();
+  const request = checkRequest(raw, pages, index);
   if (request.kind === "action") {
     const asked = pageAsked(request, pages, index);
     if (asked < 0) {
-      if (request.action === "next") return { reply: "This is the last step.", ok: false };
-      if (request.action === "previous") return { reply: "This is the first step.", ok: false };
-      if (request.action === "step") return { reply: answer({ query: "step", step: request.step }, pages).text, ok: false };
-      return { reply: OUT_OF_SCOPE, ok: false }; // notes are the recording's own commands
+      if (request.action === "next") return { request, reply: "This is the last step.", ok: false };
+      if (request.action === "previous") return { request, reply: "This is the first step.", ok: false };
+      return { request, reply: answer({ query: "step", step: request.step }, pages).text, ok: false };
     }
     const position = pages[asked].position;
     showStep(position);
-    return { reply: feedbackLine({ ...request, step: position }), ok: true };
+    return { request, reply: feedbackLine({ ...request, step: position }), ok: true };
   }
-  if (request.kind === "query") return { reply: answer(request, pages).text, ok: true };
-  return { reply: OUT_OF_SCOPE, ok: false };
+  if (request.kind === "query") return { request, reply: answer(request, pages).text, ok: true };
+  if (request.kind === "unfinished") return { request, reply: UNFINISHED, ok: false };
+  if (request.kind === "failed") return { request, reply: FAILED, ok: false };
+  return { request, reply: OUT_OF_SCOPE, ok: false };
 }
 
-function host(recording, now) {
+function host(recording) {
   const log = logs.get(recording);
   return {
-    shown: shownPages,
-    take(words, request, why, sure) {
-      const { reply, ok } = act(request);
-      if (log) requested(log, now, { words, sure, request, reply, taken: true, why });
-      chatReply(words, reply);
-      beep(ok ? "ok" : "error");
+    read(words, sure, read) {
+      const { pages, index } = shownPages();
+      readWords(words, sure, pages, index).then((reading) => {
+        if (recording !== stateIn || !inLabView()) return;
+        decideReading(state, read, reading, performance.now(), host(recording));
+        arm(recording);
+      });
     },
-    skip(words, request, why, sure) {
-      if (log) requested(log, now, { words, sure, request, reply: null, taken: false, why });
+    take(open, requests, why) {
+      // one after the other: a step shown is the step the next is about
+      const done = requests.map(act);
+      const now = performance.now();
+      for (const { request, reply } of done) {
+        if (log) requested(log, now, { words: open.words, sure: open.sure, request, reply, taken: true, why, pieces: open.pieces });
+      }
+      chatReply(open.words, done.map((d) => d.reply).join(" "));
+      beep(done.some((d) => d.ok) ? "ok" : "error");
+    },
+    skip(open, why) {
+      if (log) requested(log, performance.now(), { words: open.words, sure: open.sure, request: null, reply: null, taken: false, why, pieces: open.pieces });
     },
   };
 }
 
 function reset() {
   state = newState();
-  clearTimeout(holdTimer);
-  holdTimer = null;
+  clearTimeout(timer);
+  timer = null;
+}
+
+const inLabView = () => document.body.classList.contains("lab-mode");
+
+// the open request is settled when nothing more is heard
+function arm(recording) {
+  clearTimeout(timer);
+  timer = null;
+  const due = dueAt(state);
+  if (due === Infinity) return;
+  timer = setTimeout(() => {
+    timer = null;
+    if (recording !== stateIn || !inLabView()) return;
+    decideTime(state, performance.now(), host(recording));
+    arm(recording);
+  }, Math.max(0, due - performance.now()));
 }
 
 function onPiece(piece, recording) {
   // a recording that has stopped, or an older one
-  if (recording !== stateIn) return;
+  if (!available || recording !== stateIn) return;
   // the lab view's assistant: in the full view the user clicks
-  if (!document.body.classList.contains("lab-mode")) {
+  if (!inLabView()) {
     reset();
     return;
   }
   const log = logs.get(recording);
   const now = performance.now();
   if (log) heard(log, piece, now, state.pending);
-  clearTimeout(holdTimer);
-  holdTimer = null;
-  decidePiece(state, piece, now, host(recording, now));
-  if (state.held) {
-    // the rest may still come; if not, the words are what they were
-    holdTimer = setTimeout(() => {
-      holdTimer = null;
-      if (recording !== stateIn || !document.body.classList.contains("lab-mode")) return;
-      decideHoldExpired(state, performance.now(), host(recording, performance.now()));
-    }, HOLD_MS);
-  }
+  decidePiece(state, piece, now, host(recording));
+  arm(recording);
 }
 
-export function initAssistant() {
+// A piece only comes when its utterance ends. While it is being spoken
+// the open utterance grows: the open request's silence has not begun.
+function onText(text, open, recording) {
+  const grew = open && open !== spoken;
+  spoken = open;
+  if (recording !== stateIn || !state.open || !grew) return;
+  decideSpeaking(state, performance.now());
+  arm(recording);
+}
+
+export async function initAssistant() {
   onLiveFinal(onPiece);
+  onLiveText(onText);
+  try {
+    available = Boolean((await (await fetch("ui-config")).json()).assistant_available);
+  } catch {
+    // no reader: the pieces are the note, nothing more
+  }
 }

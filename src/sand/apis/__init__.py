@@ -8,6 +8,15 @@ class SandDashboardEntryPoint(DashboardEntryPoint):
     # Its provider's key is in the action worker's environment (LiteLLM's
     # variable, e.g. GEMINI_API_KEY), never here.
 
+    # The lab view's assistant: the model that reads what was said to it,
+    # on any server with the OpenAI chat API (the base URL as an OpenAI
+    # client takes it, e.g. https://.../v1). Empty URL or model = the
+    # assistant is off. The key falls back to the SAND_ASSISTANT_LLM_KEY
+    # environment variable. Asked from the web app, not the action worker.
+    assistant_llm_url: str = ''
+    assistant_llm_model: str = ''
+    assistant_llm_api_key: str = ''
+
     # Live transcription while recording (empty key = feature off).
     # Falls back to the DEEPGRAM_API_KEY environment variable.
     deepgram_api_key: str = ''

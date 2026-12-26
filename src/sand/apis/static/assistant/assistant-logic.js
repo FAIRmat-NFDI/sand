@@ -1,89 +1,15 @@
-// What the assistant does with a sentence: a page action (next, previous,
-// step N, notes), a query about the shown draft, or nothing it knows.
-// Grammar only, no model. Answers come from the lab view's pages
-// (lab-logic.js labPages) and name the facts they used, so a caller can
-// check every value against the sheet. Pure functions: tested with node.
+// What the assistant does with a request the reader named (a language
+// model, services/assistant_reader.py): the check against the sheet, and
+// the answer. The model names the step and the column; every value said
+// comes from the lab view's pages (lab-logic.js labPages), with the
+// facts it used, so a caller can check them against the sheet. Pure
+// functions: tested with node.
 
 const SOME_EMPTY = " · some empty"; // as lab-logic.js ends a partly filled value
 
 export const OUT_OF_SCOPE = "Sorry, that is not something I can answer. I only know this draft.";
-
-const NUMBERS = {
-  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
-  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17,
-  eighteen: 18, nineteen: 19, twenty: 20,
-  first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10,
-};
-// what speech-to-text makes of a number after "step"
-const HEARD_NUMBERS = { to: 2, too: 2, for: 4, free: 3, tree: 3, won: 1 };
-
-const WAKE = /^(hey|hi|hello|ok|okay)?\s*sand[,.]?\s*/;
-// the longer phrases first: "can you tell me" before "can you"
-const FILLER = /\b(please|pls|i want to know|i would like to know|id like to know|i need to know|can you tell me|could you tell me|do you know|can you|could you|tell me|show me|give me|let me know)\b/g;
-
-// Deepgram writes "Next step." and "What's empty?": the sentence dot
-// goes (a decimal's stays), the apostrophe goes ("whats")
-export function normalise(text) {
-  return text
-    .toLowerCase()
-    .replace(/['’]/g, "")
-    .replace(/\.(?!\d)/g, " ")
-    .replace(/[^\p{L}\p{N}\s/.-]/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(WAKE, "")
-    .replace(FILLER, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-const STEP_N = /\b(?:the\s+)?step\s+(?:number\s+)?(\S+)/; // "step 3"
-const N_STEP = /\b(?:the\s+)?(\S+)\s+step\b/; // "the third step"
-const INFO = /\b(?:the\s+)?(?:experiment|experimental|exp)\s+info(?:rmation)?\b/; // step 0
-
-function numberOf(word) {
-  const named = NUMBERS[word] ?? HEARD_NUMBERS[word];
-  if (named !== undefined) return named;
-  const bare = word.replace(/(st|nd|rd|th)$/, "");
-  return /^\d+$/.test(bare) ? Number(bare) : null;
-}
-
-// "step three", "step 3rd", "step to", "the third step" → the number;
-// null when no step is numbered ("which step is this" names none)
-function stepMatch(words) {
-  for (const re of [STEP_N, N_STEP]) {
-    const m = words.match(re);
-    const step = m && numberOf(m[1]);
-    if (step !== null && step !== undefined) return { step, re };
-  }
-  if (INFO.test(words)) return { step: 0, re: INFO };
-  return null;
-}
-
-function stepNumber(words) {
-  return stepMatch(words)?.step ?? null;
-}
-
-function withoutStep(words) {
-  const m = stepMatch(words);
-  if (!m) return words;
-  return words.replace(m.re, " ").replace(/\s+/g, " ").trim();
-}
-
-// "step 3 spin coating", "step 9, evaporation", "the spin coating step
-// 2": the step's own type right next to its number says nothing more.
-// Said in one word ("spincoating") or with a hyphen ("UV-Ozone") too.
-function withoutStepType(words, pages, step) {
-  const page = step === null ? null : pages.find((p) => p.position === step);
-  const type = page && page.position ? plain(page.title.replace(/^\d+[.:]\s*/, "")) : "";
-  if (!type) return words;
-  const said = type.split(" ").join("[\\s-]?");
-  return words
-    .replace(new RegExp(`(\\bstep\\s+(?:number\\s+)?\\S+)[\\s,]+${said}\\b`), "$1")
-    .replace(new RegExp(`\\b${said}[\\s,]+(?=(?:the\\s+)?step\\b)`), "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+export const UNFINISHED = "Sorry, I did not catch the rest.";
+export const FAILED = "Sorry, I cannot answer right now.";
 
 // a column header as said: no unit, no punctuation
 function plain(header) {
@@ -145,92 +71,28 @@ function headersOf(page) {
   return [...page.rows.map((r) => r.name), ...page.unfilled];
 }
 
-// checked before a step number is looked for: "one step back" names no step
-const ACTIONS = [
-  [/^(go\s+)?(to\s+)?(the\s+)?next(\s+step|\s+page)?$/, "next"],
-  [/^(go\s+)?(to\s+)?(the\s+)?(previous|prev)(\s+step|\s+page)?$/, "previous"],
-  [/^(go\s+)?(one\s+)?(step\s+)?back(\s+one)?(\s+step|\s+page)?$/, "previous"],
-  [/^(start|begin|new|record|open)(\s+a)?(\s+new)?\s+(notes?|recording)$/, "start_note"],
-  [/^(start|begin)\s+recording$/, "start_note"],
-  [/^(stop|end|finish|close|save)(\s+the)?(\s+notes?|\s+recording)?$/, "stop_note"],
-  [/^(discard|drop|delete|throw away|forget|cancel)(\s+the|\s+this)?(\s+notes?|\s+recording)$/, "discard_note"],
-  [/^(discard|drop|delete|throw away|forget)$/, "discard_note"],
-];
-const LAST_STEP = /^(go\s+to\s+)?(the\s+)?(last|final)\s+step$/;
-
-// what may stand around "step 3" in a plain step command
-const LEAD = new Set(["go", "goto", "to", "the", "open", "show", "switch", "jump", "take", "me", "move", "lets", "back", "now", "on"]);
-
-// Words that start a request and say nothing yet: "what is the", "go
-// to", "step". The lead phrases ("I want to know") normalise to
-// nothing, which counts too.
-const OPENING = new Set([...LEAD, "what", "whats", "which", "how", "many", "much", "is", "are", "of", "in", "for", "and", "a", "an", "step", "steps", "i", "read", "about", "this", "that", "current", "empty", "missing"]);
-// no request ends on these: "what is", "what is empty in"
-const DANGLING = new Set(["is", "are", "the", "a", "an", "and", "of", "in", "for", "on", "at", "to"]);
-
-// Cut by a pause, the rest still to come? `request` is what the grammar
-// makes of the words. Understood words are a whole request ("what is
-// empty", "back") unless they end on a word no request ends on; words
-// not understood are unfinished when they only start a request.
-export function looksUnfinished(text, request) {
-  const words = normalise(text).split(" ").filter(Boolean);
-  if (!words.length) return true;
-  if (request.kind !== "unknown") return DANGLING.has(words[words.length - 1]);
-  return words.every((w) => OPENING.has(w));
+// The sheet as the reader gets it: the steps and their columns' names,
+// no values.
+export function sheetOutline(pages) {
+  return pages.map((page) => ({ position: page.position, title: page.title, sub: page.sub, columns: headersOf(page) }));
 }
 
-const QUERIES = [
-  [/^(what|which)(s| is)?\s+(the\s+)?(current\s+|this\s+)?step(\s+is\s+this|\s+am\s+i\s+on)?$/, "where"],
-  [/^where\s+am\s+i$/, "where"],
-  [/^how\s+many\s+samples(\s+are\s+there|\s+do\s+we\s+have)?$/, "samples"],
-  [/^((what(s| is)?|which)\s+)?(is\s+)?(still\s+)?(empty|missing|open|unfilled|not\s+filled)(\s+in|\s+for|\s+on)?$/, "empty"],
-  [/^(what(s| is)?|which)\s+(columns?|fields?|values?)\s+(are|is)\s+(still\s+)?(empty|missing|open|unfilled|not\s+filled)(\s+in|\s+for|\s+on)?$/, "empty"],
-  [/^(what(s| is)?|describe|explain|about|read)(\s+about|\s+in|\s+is)?$/, "step"],
-];
-
-// text → a request. `pages` are the lab view's pages; `index` the shown
-// one, used when a query names no step.
-export function parseRequest(text, pages, index) {
-  const words = normalise(text);
-  if (!words) return { kind: "unknown", words };
-  if (/^(yes|yeah|yep|sure|ok|okay|confirm)$/.test(words)) return { kind: "yes", words };
-  if (/^(no|nope|cancel|keep it)$/.test(words)) return { kind: "no", words };
-
-  for (const [re, action] of ACTIONS) {
-    if (re.test(words)) return { kind: "action", action, words };
-  }
-  if (LAST_STEP.test(words)) {
-    return { kind: "action", action: "step", step: pages[pages.length - 1]?.position ?? 0, words };
-  }
-
-  const step = stepNumber(words);
-  const rest = withoutStep(withoutStepType(words, pages, step));
-  // "step 3", "go to step 3", "take me to the third step"
-  if (step !== null && (rest === "" || rest.split(" ").every((w) => LEAD.has(w)))) {
-    return { kind: "action", action: "step", step, words };
-  }
-
+// The reader's request, checked against the sheet: the step it means
+// (the shown one when it names none), the column as the sheet writes
+// it. A column the step does not have is no request sand knows; a step
+// the sheet does not have is kept, the answer says so.
+export function checkRequest(request, pages, index) {
   const current = pages[index]?.position ?? 0;
-  const at = step === null ? current : step;
-  for (const [re, query] of QUERIES) {
-    if (re.test(rest) || (step !== null && re.test(rest.replace(/\s+(in|for|on|of|about)$/, "")))) {
-      return { kind: "query", query, step: query === "samples" ? 0 : at, words };
-    }
-  }
-  const page = pages.find((p) => p.position === at);
-  // a named step the sheet does not have: the answer says so
-  if (!page && step !== null) return { kind: "query", query: "step", step, words };
-  if (page) {
-    const said = rest
-      .replace(/^(what(s| is)?|which|how\s+much|how\s+many|read)\s+/, "")
-      .replace(/^(is\s+)?(the\s+)?/, "")
-      .replace(/\s+(of|in|for|on|at)$/, "")
-      .replace(/^(of|in|for|on|at)\s+/, "")
-      .trim();
-    const column = matchColumn(said, headersOf(page));
-    if (column) return { kind: "query", query: "column", step: at, column, words };
-  }
-  return { kind: "unknown", words };
+  if (request.kind === "action") return request;
+  if (request.kind !== "query") return { kind: request.kind };
+  if (request.query === "samples") return { kind: "query", query: "samples", step: 0 };
+  if (request.query === "where") return { kind: "query", query: "where", step: current };
+  const step = Number.isInteger(request.step) ? request.step : current;
+  if (request.query !== "column") return { kind: "query", query: request.query, step };
+  const page = pages.find((p) => p.position === step);
+  if (!page) return { kind: "query", query: "step", step };
+  const column = matchColumn(request.column ?? "", headersOf(page));
+  return column ? { kind: "query", query: "column", step, column } : { kind: "unknown" };
 }
 
 function stepName(page) {
@@ -256,10 +118,14 @@ export function answer(request, pages) {
       return { text: text + ".", facts: [{ step: 0, name: "samples", value: page.sub[0] ?? null }] };
     }
     case "step": {
-      const partly = page.rows.filter((r) => r.partly).length;
-      const filled = page.rows.length + " values filled" + (partly ? " (" + partly + " for some samples only)" : "");
-      const text = [name, ...page.sub].join(", ") + ". " + filled + ", " + page.unfilled.length + " not filled.";
-      return { text, facts: [{ step: page.position, name: "title", value: page.title }] };
+      // what the step holds: every filled value, the empty ones counted
+      const said = (r) => plain(r.name) + " " + (r.partly ? r.value.replace(SOME_EMPTY, ", empty for some samples") : r.value);
+      const filled = page.rows.length ? page.rows.map(said).join("; ") + "." : "Nothing is filled.";
+      const open = page.unfilled.length ? " " + page.unfilled.length + " not filled." : "";
+      return {
+        text: [name, ...page.sub].join(", ") + ": " + filled + open,
+        facts: [{ step: page.position, name: "title", value: page.title }, ...page.rows.map((r) => ({ step: page.position, name: r.name, value: r.value }))],
+      };
     }
     case "empty": {
       const partly = page.rows.filter((r) => r.partly);
@@ -301,43 +167,6 @@ export function grounded(facts, pages) {
   });
 }
 
-// one-letter units left out: "a" is also the article, and a digit before
-// them already decides
-const UNIT = /\b(rpm|rpms|nm|nanometers?|nanometres?|um|µm|microns?|mm|cm|ml|µl|ul|microlit(?:er|re)s?|millilit(?:er|re)s?|lit(?:er|re)s?|mg|kg|grams?|degrees?|celsius|kelvin|percent|%|sec|secs|seconds?|min|mins|minutes?|hrs?|hours?|bar|mbar|pa|torr|volts?|watts?)\b/;
-const QUESTION = /^\s*(what|which|how|read|is|tell)\b|\?\s*$/i;
-// words a column question may hold besides the column's name
-const ASKING = new Set(["what", "whats", "which", "how", "much", "many", "read", "is", "the", "a", "an", "of", "in", "for", "on", "at", "about", "tell", "me", "it", "its", "this", "that", "current", "step", "value"]);
-
-// every word said is the column's own (or a start of one, "temp" for
-// "temperature"): "solvent 1 name is ethanol" carries a value
-function onlyTheColumn(words, column) {
-  const own = plain(column).split(" ");
-  const near = (w) => own.some((o) => o.startsWith(w) || 1 - editDistance(o, w) / Math.max(o.length, w.length) >= MATCH);
-  return words.split(" ").every((w) => !w || ASKING.has(w) || near(w));
-}
-
-// Said without a wake word, right after a request: a request only if it
-// carries no value. A number is allowed when it is the step's or in the
-// matched column's own name ("solvent 2 volume"); a unit never is.
-// "annealing temperature 130 for all samples" is dictation. So is a
-// column name alone ("annealing temperature" | pause | "130 for all
-// samples"): a column question needs a step named or a question form.
-// The recording's own commands are voice mode's, not a follow-up.
-export function valueFree(request, pages) {
-  if (request.kind !== "action" && request.kind !== "query") return false;
-  if (request.kind === "action" && /_note$/.test(request.action)) return false;
-  if (request.query === "column" && stepNumber(normalise(request.words)) === null && !QUESTION.test(request.words)) return false;
-  let words = normalise(request.words);
-  words = withoutStep(words);
-  if (request.column) {
-    if (!onlyTheColumn(words, request.column)) return false;
-    for (const n of plain(request.column).match(/\d+/g) || []) words = words.replace(n, " ");
-  }
-  if (/\d/.test(words)) return false;
-  if (words.split(" ").some((w) => NUMBERS[w] !== undefined && !/^(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)$/.test(w))) return false;
-  return !UNIT.test(words);
-}
-
 // the chat panel's line for a page action
 export function feedbackLine(request) {
   switch (request.action) {
@@ -347,12 +176,6 @@ export function feedbackLine(request) {
       return "→ previous step";
     case "step":
       return "→ step " + request.step;
-    case "start_note":
-      return "● note started";
-    case "stop_note":
-      return "■ note saved";
-    case "discard_note":
-      return "✕ note discarded";
     default:
       return "";
   }

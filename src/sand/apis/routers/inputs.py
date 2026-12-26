@@ -58,11 +58,16 @@ logger = logging.getLogger(__name__)
 
 def _taken_utterances(log: dict | None) -> list[Utterance]:
     """The utterances of the live transcript the assistant took a request
-    from, by the time of the request (one utterance may hold two)."""
+    from, by their times (`pieces` of the request: it may span several)."""
     if not log:
         return []
     heard = {h.get('at'): h for h in log.get('heard', [])}
-    times = {r.get('at') for r in log.get('requests', []) if r.get('taken')}
+    times = {
+        at
+        for r in log.get('requests', [])
+        if r.get('taken')
+        for at in r.get('pieces', [])
+    }
     return [
         Utterance(str(h.get('text', '')), bool(h.get('pending')))
         for at, h in heard.items()
