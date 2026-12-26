@@ -14,7 +14,7 @@ from http import HTTPStatus
 
 import httpx
 
-PROMPT_VERSION = 'v1'
+PROMPT_VERSION = 'v2'
 TIMEOUT_S = 8.0  # the user waits for the answer
 
 ACTIONS = ('step', 'next', 'previous')
@@ -32,8 +32,8 @@ Return JSON: {{"for_sand": true|false, "complete": true|false, "requests": [...]
   {{"kind": "action", "action": "next"}}                   the step after the one on the screen
   {{"kind": "action", "action": "previous"}}
   {{"kind": "query", "query": "column", "step": N, "column": "<a column of that step, exactly as listed>"}}
-  {{"kind": "query", "query": "empty", "step": N}}         which columns of step N are not filled
-  {{"kind": "query", "query": "step", "step": N}}          what step N is, what it holds
+  {{"kind": "query", "query": "empty", "step": N}}         which columns of step N are empty, missing, not filled
+  {{"kind": "query", "query": "step", "step": N}}          what step N is or holds: its fields, its values ("what fields are there in step N", "what is in step N")
   {{"kind": "query", "query": "samples"}}                  how many samples there are
   {{"kind": "query", "query": "where"}}                    which step is on the screen
   {{"kind": "unknown"}}                                    asked of sand, but none of these
@@ -50,8 +50,9 @@ Said: {said}"""  # noqa: E501
 
 CALLED = 'Sand was called by name before these words.'
 NOT_CALLED = (
-    'Sand was not clearly called by name: decide from the words whether '
-    'they were said to sand.'
+    'Sand was not clearly called by name. Its name is often heard as "Sam", '
+    '"San", "son" or "sun": words that ask for a step or a column of this '
+    'sheet were said to sand, whatever the name; anything else was not.'
 )
 
 
