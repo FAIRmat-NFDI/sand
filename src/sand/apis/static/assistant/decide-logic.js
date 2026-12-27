@@ -39,6 +39,7 @@ export function newState() {
 //   the window after it ("in step nine" alone says nothing); its answer comes back
 //   through decideReading with the same `read`.
 // host.take(open, requests, why): act on the requests and reply;
+//   open.note: the words also hold a change for the note, do not mark them;
 //   open.words are then the request's own, as the reader cut them.
 // host.skip(open, why): only log.
 
@@ -94,6 +95,9 @@ function settle(state, now, host, superseded = false) {
   // note's, like any dictation. No reply, not marked.
   const edit = (r) => r.kind === "unknown" && r.why === "edit";
   if (reading.requests.length && reading.requests.every(edit)) return host.skip(o, "a change: left to the note");
+  // next to a request sand knows ("go to step 5 and set the speed to
+  // 4000"): that one is done, and the words stay unmarked for the edit
+  if (reading.requests.some(edit)) o.note = true;
   reading.requests = reading.requests.filter((r) => !edit(r));
   if (!reading.complete && (!reading.requests.length || unknown(reading.requests))) {
     // "hi sand, what is the" and nothing more

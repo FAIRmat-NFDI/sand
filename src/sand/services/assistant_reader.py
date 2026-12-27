@@ -14,7 +14,7 @@ from http import HTTPStatus
 
 import httpx
 
-PROMPT_VERSION = 'v4'
+PROMPT_VERSION = 'v5'
 TIMEOUT_S = 8.0  # for all tries together: the user waits for the answer
 TRY_TIMEOUT_S = 4.0
 TRIES = 3
@@ -25,6 +25,8 @@ QUERIES = ('column', 'empty', 'step', 'samples', 'where')
 # why a request is none of the list: sand's line says which
 WHYS = ('edit', 'outside', 'unclear')
 
+# TODO: the misheard examples are one session's, with one transcriber. Not
+# sure this is flexible; a better transcript may make them needless.
 PROMPT = """You read what a lab worker said to "sand", a voice assistant that shows one step of an experiment sheet at a time. The words come from a speech transcriber and can be wrong ("step six of meeting" for "annealing", "spin coding" for "spin coating", "solvent wine" for "solvent one", "hi son" for "hi sand").
 
 The sheet's steps and their columns:
@@ -33,10 +35,10 @@ The sheet's steps and their columns:
 The step on the screen now: {shown}
 
 Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "requests": [...]}}. Each request is one of:
-  {{"kind": "action", "action": "step", "step": N}}        show step N (Experiment Info is step 0; "the first step" is step 1)
+  {{"kind": "action", "action": "step", "step": N, "name": "<type of step N>"}}   show step N (Experiment Info is step 0; "the first step" is step 1)
   {{"kind": "action", "action": "next"}}                   the step after the one on the screen
   {{"kind": "action", "action": "previous"}}
-  {{"kind": "query", "query": "column", "step": N, "column": "<a column of that step, exactly as listed>"}}
+  {{"kind": "query", "query": "column", "step": N, "name": "<type of step N>", "column": "<a column of that step, exactly as listed>"}}
   {{"kind": "query", "query": "empty", "step": N}}         which columns of step N are empty, missing, not filled
   {{"kind": "query", "query": "step", "step": N}}          what step N is or holds: its fields, its values ("what fields are there in step N", "what is in step N")
   {{"kind": "query", "query": "samples"}}                  how many samples there are
@@ -46,6 +48,7 @@ Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "r
   {{"kind": "unknown", "why": "unclear"}}                  said to sand, but the words make no request
 
 Rules:
+- "name": with every "step": N, the type of that step as the sheet lists it ("Spin Coating"), so the number can be checked against it.
 - A step may be named by its number or by its type. When both are said and disagree, trust the number.
 - A question that names no step is about the step on the screen.
 - Usually one request. Two only when two things were asked ("go to step 5 and tell me what is empty").
@@ -122,18 +125,27 @@ def _request(raw: object) -> dict | None:
     kind = raw.get('kind')
     if kind == 'action' and raw.get('action') in ACTIONS:
         if raw['action'] == 'step':
-            return {'kind': kind, 'action': 'step', 'step': step} if has_step else None
+            go = {'kind': kind, 'action': 'step', 'step': step, **_name(raw)}
+            return go if has_step else None
         return {'kind': kind, 'action': raw['action']}
     if kind == 'query' and raw.get('query') in QUERIES:
         request = {'kind': kind, 'query': raw['query']}
         if has_step:
             request['step'] = step
+            request.update(_name(raw))
         if raw['query'] == 'column':
             if not isinstance(raw.get('column'), str) or not raw['column'].strip():
                 return None
             request['column'] = raw['column'].strip()
         return request
     return _unknown(raw) if kind == 'unknown' else None
+
+
+def _name(raw: dict) -> dict:
+    """The step's type as the model read it off the sheet: the page
+    checks the step number against it."""
+    name = raw.get('name')
+    return {'name': name.strip()} if isinstance(name, str) and name.strip() else {}
 
 
 def _unknown(raw: dict) -> dict:

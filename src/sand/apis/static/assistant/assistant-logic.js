@@ -84,10 +84,12 @@ export function sheetOutline(pages) {
 // (the shown one when it names none), the column as the sheet writes
 // it. A column the step does not have is said so, never answered with
 // another step's value. A step the sheet does not have is kept, the
-// answer says so.
+// answer says so. A step number whose type is not the one the reader
+// gave with it is a reading gone wrong: nothing is done.
 export function checkRequest(request, pages, index) {
   const current = pages[index]?.position ?? 0;
-  if (request.kind === "action") return request;
+  if (misnamed(request, pages)) return { kind: "unknown" };
+  if (request.kind === "action") return request.action === "step" ? { kind: "action", action: "step", step: request.step } : request;
   if (request.kind !== "query") return request.why ? { kind: request.kind, why: request.why } : { kind: request.kind };
   if (request.query === "samples") return { kind: "query", query: "samples", step: 0 };
   if (request.query === "where") return { kind: "query", query: "where", step: current };
@@ -98,6 +100,18 @@ export function checkRequest(request, pages, index) {
   const column = matchColumn(request.column ?? "", headersOf(page));
   if (column) return { kind: "query", query: "column", step, column };
   return { kind: "query", query: "nocolumn", step, said: plain(request.column) };
+}
+
+const typeOf = (title) => plain(title.replace(/^\d+[.:]\s*/, ""));
+
+// the reader's step number and the type it read for it disagree
+function misnamed(request, pages) {
+  if (!request.name || !Number.isInteger(request.step)) return false;
+  const page = pages.find((p) => p.position === request.step);
+  if (!page) return false;
+  const have = typeOf(page.title);
+  const said = typeOf(request.name);
+  return Boolean(said) && !have.includes(said) && !said.includes(have);
 }
 
 // the line for a request that is none sand knows

@@ -85,6 +85,12 @@ def test_the_models_answer_is_checked_into_the_list_of_requests():
         {'kind': 'query', 'query': 'empty'},
         {'kind': 'unknown'},
     ]
+    # the step's type goes with its number, for the page's check
+    named = [{**GO, 'name': ' Spin Coating '}, {**GO, 'name': 7}]
+    assert checked({'for_sand': True, 'requests': named})['requests'] == [
+        {**GO, 'name': 'Spin Coating'},
+        GO,
+    ]
     # why it is none of the list, when it is one of the reasons
     whys = [{'kind': 'unknown', 'why': 'edit'}, {'kind': 'unknown', 'why': 'bored'}]
     assert checked({'for_sand': True, 'requests': whys})['requests'] == [

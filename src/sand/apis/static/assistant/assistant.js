@@ -94,7 +94,7 @@ function host(recording) {
       const done = requests.map(act);
       const now = performance.now();
       for (const { request, reply } of done) {
-        if (log) requested(log, now, { words: open.words, sure: open.sure, request, reply, taken: true, why, pieces: open.pieces });
+        if (log) requested(log, now, { words: open.words, sure: open.sure, request, reply, taken: !open.note, why, pieces: open.pieces });
       }
       chatReply(open.words, done.map((d) => d.reply).join(" "));
       beep(done.some((d) => d.ok) ? "ok" : "error");

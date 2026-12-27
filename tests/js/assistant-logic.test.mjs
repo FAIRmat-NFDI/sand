@@ -58,6 +58,15 @@ test("a reader's request is checked against the sheet", () => {
   const missing = check(column(1, "rotation speed"));
   assert.deepEqual(missing, { kind: "query", query: "nocolumn", step: 1, said: "rotation speed" });
   assert.equal(answer(missing, PAGES).text, "Step 1, Cleaning UV-Ozone has no rotation speed.");
+  // the step's type as the reader read it: checked against the number
+  const go2 = { kind: "action", action: "step", step: 2 };
+  assert.deepEqual(check({ ...go2, name: "Spin Coating" }), go2);
+  assert.deepEqual(check({ ...go2, name: "2. spin coating" }), go2);
+  assert.deepEqual(check({ ...go2, name: "Cleaning UV-Ozone" }), { kind: "unknown" });
+  assert.deepEqual(check({ ...column(2, "rotation speed"), name: "Cleaning" }), { kind: "unknown" });
+  assert.deepEqual(check({ ...column(2, "rotation speed"), name: "Spin Coating" }), column(2, "Rotation speed [rpm]"));
+  // a step the sheet does not have: the answer says so, whatever the name
+  assert.deepEqual(check({ kind: "action", action: "step", step: 40, name: "Annealing" }), { kind: "action", action: "step", step: 40 });
   // why a request is none sand knows is kept for its line
   assert.deepEqual(check({ kind: "unknown", why: "outside", step: 3 }), { kind: "unknown", why: "outside" });
   assert.equal(sorryLine({ kind: "unknown", why: "outside" }), OUT_OF_SCOPE);

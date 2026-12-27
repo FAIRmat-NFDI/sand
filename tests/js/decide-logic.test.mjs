@@ -16,7 +16,7 @@ function talk() {
   const log = { reads: [], taken: [], skipped: [] };
   const host = {
     read: (words, sure, read, before) => log.reads.push({ words, sure, read, ...(before ? { before } : {}) }),
-    take: (open, requests, why) => log.taken.push({ words: open.words, requests, why, pieces: open.pieces }),
+    take: (open, requests, why) => log.taken.push({ words: open.words, requests, why, pieces: open.pieces, ...(open.note ? { note: true } : {}) }),
     skip: (open, why) => log.skipped.push({ words: open.words, why }),
   };
   return {
@@ -140,7 +140,7 @@ test("sand's own name and nothing it knows: the sorry line", () => {
   const both = talk();
   both.piece("Hi Sand, go to step 5 and set the speed to 4000.", 1000);
   both.answer(forSand(go(5), { kind: "unknown", why: "edit" }), 1400);
-  assert.deepEqual(both.log.taken.map((x) => x.requests), [[go(5)]]);
+  assert.deepEqual(both.log.taken.map((x) => [x.requests, x.note]), [[[go(5)], true]]);
   const failed = talk();
   failed.piece("Hi Sand, next step.", 1000);
   failed.answer({ failed: true }, 1400);
