@@ -287,7 +287,7 @@ without it sand does not answer.
 - **Going to another step to look does not change your note.** Its label
   stays the step you started on; what you say decides what is updated.
 - **A pause right after "hi sand" is fine:** the next thing you say is
-  the request. **A pause in the middle is fine too:** sand waits a few
+  the request, for 15 seconds; after that, say "hi sand" again. **A pause in the middle is fine too:** sand waits a few
   seconds for the rest of a sentence, and a moment after a question in
   case it goes on ("what is the material name" … "in step 9"). A command
   is done as soon as it is understood.

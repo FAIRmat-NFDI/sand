@@ -9,7 +9,7 @@ import { onLiveFinal, onLiveText } from "../live-transcript.js";
 import { beep } from "../voice/feedback.js";
 import { finished, heard, requested, startLog } from "./assistant-log.js";
 import { FAILED, sorryLine, UNFINISHED, answer, checkRequest, feedbackLine } from "./assistant-logic.js";
-import { decidePiece, decideReading, decideSpeaking, decideTime, dueAt, newState, pageAsked } from "./decide-logic.js";
+import { callWaits, decidePiece, decideReading, decideSpeaking, decideTime, dueAt, newState, pageAsked } from "./decide-logic.js";
 import { readWords } from "./reader.js";
 
 let available = false;
@@ -139,7 +139,7 @@ function onPiece(piece, recording) {
   }
   const log = logs.get(recording);
   const now = performance.now();
-  if (log) heard(log, piece, now, state.pending);
+  if (log) heard(log, piece, now, Boolean(callWaits(state, now)));
   decidePiece(state, piece, now, host(recording));
   arm(recording);
 }

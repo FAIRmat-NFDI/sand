@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { FOLLOW_UP_MS, HOLD_MS, MAX_HOLD_MS, SETTLE_MS, decidePiece, decideReading, decideSpeaking, decideTime, dueAt, newState, pageAsked } from "../../src/sand/apis/static/assistant/decide-logic.js";
+import { CALL_MS, FOLLOW_UP_MS, HOLD_MS, MAX_HOLD_MS, SETTLE_MS, decidePiece, decideReading, decideSpeaking, decideTime, dueAt, newState, pageAsked } from "../../src/sand/apis/static/assistant/decide-logic.js";
 
 const go = (step) => ({ kind: "action", action: "step", step });
 const column = (step, name) => ({ kind: "query", query: "column", step, column: name });
@@ -305,4 +305,16 @@ test("the page a step action asks for", () => {
   assert.equal(pageAsked(go(9), pages, 0), -1);
   assert.equal(pageAsked({ action: "next" }, pages, 2), -1);
   assert.equal(pageAsked({ action: "previous" }, pages, 1), 0);
+});
+
+test("the wake word alone waits for its request only so long", () => {
+  const t = talk();
+  t.piece("Hi, Sand.", 1000);
+  t.piece("Go to step five.", 1000 + CALL_MS - 1);
+  assert.deepEqual(t.log.reads.map((r) => [r.words, r.sure]), [["Go to step five.", true]]);
+  // a minute later the next sentence is the note's
+  const late = talk();
+  late.piece("Hi, Sand.", 1000);
+  late.piece("The next step is annealing.", 1000 + CALL_MS);
+  assert.deepEqual(late.log.reads, []);
 });

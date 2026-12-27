@@ -22,8 +22,16 @@ export const SETTLE_MS = 1500;
 // a request is settled with what there is after this, pieces or not
 export const MAX_HOLD_MS = 10000;
 
+// after "hi sand" and nothing more: the next piece is its request only
+// this long. Said a minute before, it would make a request of dictation.
+export const CALL_MS = 15000;
+
+// sand was called and its request has not come yet: "sure", "unsure"
+// (how its name was heard), or false
+export const callWaits = (state, now) => (now < state.pendingUntil ? state.pending : false);
+
 export function newState() {
-  return { pending: false, open: null, followUpUntil: 0, answered: "", reads: 0 };
+  return { pending: false, pendingUntil: 0, open: null, followUpUntil: 0, answered: "", reads: 0 };
 }
 
 // The open request: {words, sure (sand's name was heard), named (a name
@@ -171,8 +179,9 @@ export function decideSpeaking(state, now) {
 
 export function decidePiece(state, piece, now, host) {
   if (stopSaidIn(piece)) return;
-  const call = called(piece, state.pending);
+  const call = called(piece, callWaits(state, now));
   state.pending = call.pending;
+  if (call.pending) state.pendingUntil = now + CALL_MS;
   // sand's name: a new request, whatever was open
   if (call.named || call.pending) {
     if (state.open) settle(state, now, host, true);
