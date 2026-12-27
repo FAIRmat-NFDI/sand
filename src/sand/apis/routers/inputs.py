@@ -62,21 +62,19 @@ def _taken_utterances(log: dict | None) -> list[Utterance]:
     if not log:
         return []
     heard = {h.get('at'): h for h in log.get('heard', [])}
-    # the piece a request's words start in, by its time
-    starts: dict[float, str] = {}
-    times: set[float] = set()
+    # each piece's request: its words say what of the piece to mark
+    words: dict[float, str] = {}
     for r in log.get('requests', []):
         pieces = r.get('pieces')
         if not r.get('taken') or not isinstance(pieces, list):
             continue
-        pieces = [at for at in pieces if isinstance(at, int | float)]
-        times.update(pieces)
-        if pieces:
-            starts.setdefault(pieces[0], str(r.get('words', '')))
+        for at in pieces:
+            if isinstance(at, int | float):
+                words.setdefault(at, str(r.get('words', '')))
     return [
-        Utterance(str(h.get('text', '')), bool(h.get('pending')), starts.get(at, ''))
+        Utterance(str(h.get('text', '')), bool(h.get('pending')), words[at])
         for at, h in heard.items()
-        if at in times
+        if at in words
     ]
 
 

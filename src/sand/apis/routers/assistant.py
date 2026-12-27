@@ -22,12 +22,15 @@ class ReadRequest(BaseModel):
     said: str = Field(min_length=1, max_length=2000)
     shown: int  # the position of the step on the screen
     called: bool  # sand's name was heard before the words
+    # the request answered just before, when these words came without a call
+    before: str = Field(default='', max_length=2000)
     steps: list[StepOutline] = Field(max_length=200)  # the sheet, without its values
 
 
 class ReadResponse(BaseModel):
     for_sand: bool
     complete: bool  # false: the words stop in the middle of a request
+    said: str  # the part of the words that is the request; '' = all of them
     requests: list[dict]
     seconds: float
 
@@ -41,7 +44,14 @@ async def read_request(body: ReadRequest, request: Request) -> ReadResponse:
         raise HTTPException(status_code=503, detail='the assistant has no model')
     steps = [step.model_dump() for step in body.steps]
     try:
-        answer = await read(reader, body.said, steps, body.shown, called=body.called)
+        answer = await read(
+            reader,
+            body.said,
+            steps,
+            body.shown,
+            called=body.called,
+            before=body.before,
+        )
     except ReaderError as exc:
         logger.warning('assistant: %s', exc)
         raise HTTPException(status_code=502, detail=str(exc)) from exc

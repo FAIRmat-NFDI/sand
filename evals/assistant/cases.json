@@ -1,5 +1,5 @@
 {
-  "about": "Synthetic words said in the lab view, as a transcriber writes them, and what the assistant's reader must make of each. `said`: the words sent to the reader (after the wake word when sand's own name was heard: `called`; else the whole piece: a name sand's is taken for, a greeting, or the window after a reply). `expect`: null (nothing to act on: not for sand, or nothing sand knows), one request, or one per request. Column labels name the header without its unit. `steps` is the sheet's outline for an invented draft; `shown` the step on the screen.",
+  "about": "Synthetic words said in the lab view, as a transcriber writes them, and what the assistant's reader must make of each. `said`: the words sent to the reader (after the wake word when sand's own name was heard: `called`; else the whole piece: a name sand's is taken for, a greeting, or the window after a reply). `expect`: null (nothing to act on: not for sand, or nothing sand knows), one request, or one per request. Column labels name the header without its unit. `steps` is the sheet's outline for an invented draft; `shown` the step on the screen. `before`: the request sand answered just before (the words came without a call, in the window after it). `request_said`: the part of the words the reader must return as the request.",
   "shown": 2,
   "steps": [
     {
@@ -291,7 +291,8 @@
       "expect": {
         "kind": "action",
         "action": "next"
-      }
+      },
+      "request_said": "next step."
     },
     {
       "id": "out-of-scope",
@@ -381,6 +382,60 @@
       "id": "dictation-names-a-step",
       "said": "Okay. Now we are looking at step three. It's lead iodide.",
       "called": false,
+      "expect": null
+    },
+    {
+      "id": "command-then-dictation",
+      "said": "go to step 3. The rate is 2 angstrom per second for all samples.",
+      "called": true,
+      "expect": {
+        "kind": "action",
+        "action": "step",
+        "step": 3
+      },
+      "request_said": "go to step 3."
+    },
+    {
+      "id": "dictation-then-request",
+      "said": "Hi, son. What is the rotation speed in step two? Okay, it is 3000.",
+      "called": false,
+      "expect": {
+        "kind": "query",
+        "query": "column",
+        "step": 2,
+        "column": "Rotation speed"
+      },
+      "request_said": "Hi, son. What is the rotation speed in step two?"
+    },
+    {
+      "id": "rest-of-the-question-before",
+      "said": "in step three?",
+      "called": false,
+      "before": "what is the material name",
+      "expect": {
+        "kind": "query",
+        "query": "column",
+        "step": 3,
+        "column": "Material name 1"
+      }
+    },
+    {
+      "id": "correction-of-the-question-before",
+      "said": "No, the annealing temperature.",
+      "called": false,
+      "before": "what is the rotation speed in step 2",
+      "expect": {
+        "kind": "query",
+        "query": "column",
+        "step": 2,
+        "column": "Annealing temperature"
+      }
+    },
+    {
+      "id": "dictation-after-an-answer",
+      "said": "Okay, so the annealing temperature is 100 degrees for all samples.",
+      "called": false,
+      "before": "what is the annealing temperature in step 2",
       "expect": null
     }
   ]

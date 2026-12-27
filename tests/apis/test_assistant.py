@@ -30,21 +30,29 @@ def client(reader: Reader):
 async def test_the_words_are_read_and_the_requests_returned(monkeypatch):
     asked = []
 
-    async def read(reader, said, steps, shown, *, called):
-        asked.append((said, steps[0]['title'], shown, called))
-        return {'for_sand': True, 'complete': True, 'requests': [GO], 'seconds': 0.4}
+    answer = {
+        'for_sand': True,
+        'complete': True,
+        'said': 'go to step two',
+        'requests': [GO],
+        'seconds': 0.4,
+    }
+
+    async def read(reader, said, steps, shown, **how):
+        asked.append((said, steps[0]['title'], shown, how['called'], how['before']))
+        return answer
 
     monkeypatch.setattr(assistant, 'read', read)
     async with client(Reader('http://model', 'm', '')) as http:
         response = await http.post('/api/assistant/read', json=BODY)
+        after = {**BODY, 'called': False, 'before': 'what is empty'}
+        await http.post('/api/assistant/read', json=after)
     assert response.status_code == HTTPStatus.OK
-    assert response.json() == {
-        'for_sand': True,
-        'complete': True,
-        'requests': [GO],
-        'seconds': 0.4,
-    }
-    assert asked == [('go to step two', '2. Spin Coating', 0, True)]
+    assert response.json() == answer
+    assert asked == [
+        ('go to step two', '2. Spin Coating', 0, True, ''),
+        ('go to step two', '2. Spin Coating', 0, False, 'what is empty'),
+    ]
 
 
 async def test_no_model_or_a_failing_one_is_said(monkeypatch):

@@ -56,7 +56,11 @@ test("a reader's request is checked against the sheet", () => {
   assert.deepEqual(check({ kind: "query", query: "samples" }), { kind: "query", query: "samples", step: 0 });
   // a column the step does not have is nothing sand knows
   assert.deepEqual(check(column(2, "boiling point")), { kind: "unknown" });
-  assert.deepEqual(check(column(1, "rotation speed")), { kind: "unknown" });
+  // a column of another step: the answer says where it is, not its value
+  const elsewhere = check(column(1, "rotation speed"));
+  assert.deepEqual(elsewhere, { kind: "query", query: "elsewhere", step: 1, said: "rotation speed", elsewhere: [2] });
+  assert.equal(answer(elsewhere, PAGES).text, "Step 1, Cleaning UV-Ozone has no rotation speed. It is in step 2.");
+  assert.equal(answer({ ...elsewhere, elsewhere: [0, 2, 3] }, PAGES).text, "Step 1, Cleaning UV-Ozone has no rotation speed. It is in the Experiment Info, step 2 and step 3.");
   // a step the sheet does not have: the answer says so
   assert.deepEqual(check(column(9, "rotation speed")), { kind: "query", query: "step", step: 9 });
   assert.deepEqual(check({ kind: "action", action: "step", step: 9 }), { kind: "action", action: "step", step: 9 });

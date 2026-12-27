@@ -67,6 +67,7 @@ def test_the_models_answer_is_checked_into_the_list_of_requests():
     assert got == {
         'for_sand': True,
         'complete': True,
+        'said': '',
         'requests': [GO, {**column, 'column': 'Material name'}],
     }
     # what is not in the list is unknown, never passed on
@@ -97,7 +98,26 @@ def test_the_models_answer_is_checked_into_the_list_of_requests():
         checked({'for_sand': True, 'complete': False, 'requests': []})['complete']
         is False
     )
-    assert checked('next step') == {'for_sand': False, 'complete': True, 'requests': []}
+    assert checked('next step') == {
+        'for_sand': False,
+        'complete': True,
+        'said': '',
+        'requests': [],
+    }
+    # the request's own words, only when they are in what was said
+    heard = 'go to step two. The rotation speed is 4000.'
+    cut = {'for_sand': True, 'said': ' go to step two. ', 'requests': [GO]}
+    assert checked(cut, heard)['said'] == 'go to step two.'
+    assert checked({**cut, 'said': 'go to step 2'}, heard)['said'] == ''
+    assert checked({**cut, 'requests': []}, heard)['said'] == ''
+
+
+def test_the_request_answered_before_goes_with_words_said_without_a_call():
+    text = prompt(
+        'in step nine', STEPS, 2, called=False, before='what is the thickness'
+    )
+    assert 'just before, and already answered: what is the thickness' in text
+    assert 'just before' not in prompt('next', STEPS, 2, called=True)
 
 
 @pytest.mark.asyncio

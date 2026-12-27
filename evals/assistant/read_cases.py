@@ -62,11 +62,19 @@ async def main() -> None:
         shown = case.get('shown', data.get('shown', 0))
         try:
             answer = await read(
-                reader, case['said'], data['steps'], shown, called=case['called']
+                reader,
+                case['said'],
+                data['steps'],
+                shown,
+                called=case['called'],
+                before=case.get('before', ''),
             )
         except ReaderError as exc:
             return {'case': case, 'error': str(exc), 'right': False}
         ok = right(case['expect'], answer['requests'])
+        # the part of the words that is the request, when the case says it
+        if 'request_said' in case and answer['said'] != case['request_said']:
+            ok = False
         return {'case': case, 'answer': answer, 'right': ok}
 
     results = [await one(case) for case in cases]
@@ -82,6 +90,8 @@ async def main() -> None:
     for r in wrong:
         case = r['case']
         got = r.get('error') or json.dumps(r['answer']['requests'])
+        if 'answer' in r and 'request_said' in case:
+            got += f' said {r["answer"]["said"]!r}, expected {case["request_said"]!r}'
         print(f'- {case["id"]}: {case["said"][:90]!r}')
         print(f'    expected {json.dumps(case["expect"])}')
         print(f'    got      {got}')

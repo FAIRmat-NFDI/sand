@@ -80,9 +80,9 @@ function act(raw) {
 function host(recording) {
   const log = logs.get(recording);
   return {
-    read(words, sure, read) {
+    read(words, sure, read, before) {
       const { pages, index } = shownPages();
-      readWords(words, sure, pages, index).then((reading) => {
+      readWords(words, sure, before, pages, index).then((reading) => {
         if (recording !== stateIn) return;
         if (!inLabView()) return reset();
         decideReading(state, read, reading, performance.now(), host(recording));

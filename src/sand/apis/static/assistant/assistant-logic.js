@@ -79,8 +79,10 @@ export function sheetOutline(pages) {
 
 // The reader's request, checked against the sheet: the step it means
 // (the shown one when it names none), the column as the sheet writes
-// it. A column the step does not have is no request sand knows; a step
-// the sheet does not have is kept, the answer says so.
+// it. A column the step does not have is answered with the steps that
+// do have it, never with another step's value; one no step has is no
+// request sand knows. A step the sheet does not have is kept, the answer
+// says so.
 export function checkRequest(request, pages, index) {
   const current = pages[index]?.position ?? 0;
   if (request.kind === "action") return request;
@@ -92,7 +94,10 @@ export function checkRequest(request, pages, index) {
   const page = pages.find((p) => p.position === step);
   if (!page) return { kind: "query", query: "step", step };
   const column = matchColumn(request.column ?? "", headersOf(page));
-  return column ? { kind: "query", query: "column", step, column } : { kind: "unknown" };
+  if (column) return { kind: "query", query: "column", step, column };
+  // not in this step: the steps that have it, so the user can ask again
+  const elsewhere = pages.filter((p) => matchColumn(request.column ?? "", headersOf(p))).map((p) => p.position);
+  return elsewhere.length ? { kind: "query", query: "elsewhere", step, said: plain(request.column), elsewhere } : { kind: "unknown" };
 }
 
 function stepName(page) {
@@ -140,6 +145,11 @@ export function answer(request, pages) {
           ...partly.map((r) => ({ step: page.position, name: r.name, value: r.value })),
         ],
       };
+    }
+    case "elsewhere": {
+      const where = request.elsewhere.map((n) => (n === 0 ? "the Experiment Info" : "step " + n));
+      const list = where.length > 1 ? where.slice(0, -1).join(", ") + " and " + where[where.length - 1] : where[0];
+      return { text: name + " has no " + request.said + ". It is in " + list + ".", facts: [] };
     }
     case "column": {
       const row = page.rows.find((r) => r.name === request.column);

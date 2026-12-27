@@ -23,7 +23,7 @@ export const SETTLE_MS = 1500;
 export const MAX_HOLD_MS = 10000;
 
 export function newState() {
-  return { pending: false, open: null, followUpUntil: 0, reads: 0 };
+  return { pending: false, open: null, followUpUntil: 0, answered: "", reads: 0 };
 }
 
 // The open request: {words, sure (sand's name was heard), named (a name
@@ -34,13 +34,17 @@ export function newState() {
 // words, pieces, reading and last as they were before the last piece
 // was joined}.
 //
-// host.read(words, sure, read): ask the reader; its answer comes back
+// host.read(words, sure, read, before): ask the reader; `before` is
+//   the request answered just before, for words said without a call in
+//   the window after it ("in step nine" alone says nothing); its answer comes back
 //   through decideReading with the same `read`.
-// host.take(open, requests, why): act on the requests and reply.
+// host.take(open, requests, why): act on the requests and reply;
+//   open.words are then the request's own, as the reader cut them.
 // host.skip(open, why): only log.
 
 function open(state, words, { sure, named }, now, host) {
-  state.open = { words, sure, named, at: now, last: now, pieces: [now], read: 0, reading: null, queue: [], before: null };
+  const after = !named && now < state.followUpUntil ? state.answered : "";
+  state.open = { words, sure, named, after, at: now, last: now, pieces: [now], read: 0, reading: null, queue: [], before: null };
   ask(state, host);
 }
 
@@ -48,7 +52,7 @@ function ask(state, host) {
   const o = state.open;
   o.read = ++state.reads;
   o.reading = null;
-  host.read(o.words, o.sure, o.read);
+  host.read(o.words, o.sure, o.read, o.after);
 }
 
 const unknown = (requests) => requests.every((r) => r.kind === "unknown");
@@ -72,8 +76,13 @@ function settle(state, now, host, superseded = false) {
   state.open = null;
   const reading = o.reading;
   const reply = (requests, why) => {
+    // the request's own words, when the reader found dictation around
+    // them ("go to step five. The rotation speed is 4000.")
+    const said = reading?.said;
+    if (said && o.words.includes(said)) o.words = said;
     host.take(o, requests, why);
     state.followUpUntil = now + FOLLOW_UP_MS;
+    state.answered = o.after ? `${o.after} ${o.words}` : o.words;
   };
   if (!reading) {
     // the reader is slow: said to sand by name, it gets a line

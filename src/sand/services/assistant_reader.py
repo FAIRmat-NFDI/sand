@@ -14,7 +14,7 @@ from http import HTTPStatus
 
 import httpx
 
-PROMPT_VERSION = 'v2'
+PROMPT_VERSION = 'v3'
 TIMEOUT_S = 8.0  # the user waits for the answer
 
 ACTIONS = ('step', 'next', 'previous')
@@ -27,7 +27,7 @@ The sheet's steps and their columns:
 
 The step on the screen now: {shown}
 
-Return JSON: {{"for_sand": true|false, "complete": true|false, "requests": [...]}}. Each request is one of:
+Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "requests": [...]}}. Each request is one of:
   {{"kind": "action", "action": "step", "step": N}}        show step N (Experiment Info is step 0; "the first step" is step 1)
   {{"kind": "action", "action": "next"}}                   the step after the one on the screen
   {{"kind": "action", "action": "previous"}}
@@ -44,8 +44,9 @@ Rules:
 - Usually one request. Two only when two things were asked ("go to step 5 and tell me what is empty").
 - "complete": false when the words stop in the middle of a request ("what is the", "can you go to"): more will follow. Then "requests" is what they ask so far, or empty.
 - Dictation of values ("the rotation speed is 4000 for all samples"), or talk to someone else ("hey Sam, pass me the pipette"), is not for sand: "for_sand": false and no requests. Words that ask to change the sheet are dictation too.
+- "said": the part of Said that is the request, copied letter for letter, without the dictation or talk before or after it ("go to step five. The rotation speed is 4000." gives "go to step five."). Empty when there is no request.
 - {called}
-
+{before}
 Said: {said}"""  # noqa: E501
 
 CALLED = 'Sand was called by name before these words.'
@@ -53,6 +54,13 @@ NOT_CALLED = (
     'Sand was not clearly called by name. Its name is often heard as "Sam", '
     '"San", "son" or "sun": words that ask for a step or a column of this '
     'sheet were said to sand, whatever the name; anything else was not.'
+)
+
+
+BEFORE = (
+    '\nSaid to sand just before, and already answered: {before}\n'
+    'The words now may go on with that ("in step nine": the same question, for '
+    'step 9) or ask it again in other words. Dictation is still not for sand.\n'
 )
 
 
@@ -80,8 +88,11 @@ def sheet_text(steps: list[dict]) -> str:
     return '\n'.join(lines)
 
 
-def prompt(said: str, steps: list[dict], shown: int, *, called: bool) -> str:
+def prompt(
+    said: str, steps: list[dict], shown: int, *, called: bool, before: str = ''
+) -> str:
     return PROMPT.format(
+        before=BEFORE.format(before=before) if before else '',
         sheet=sheet_text(steps),
         shown='Experiment Info (step 0)' if shown == 0 else f'step {shown}',
         called=CALLED if called else NOT_CALLED,
@@ -118,11 +129,14 @@ def _request(raw: object) -> dict | None:
     return {'kind': 'unknown'} if kind == 'unknown' else None
 
 
-def checked(answer: object) -> dict:
+def checked(answer: object, said: str = '') -> dict:
     """The model's answer in the shape the page gets; what does not fit
-    is dropped, a request of no known shape is 'unknown'."""
+    is dropped, a request of no known shape is 'unknown'. `said`: the
+    words it read; the part it calls the request must be in them."""
     if not isinstance(answer, dict):
-        return {'for_sand': False, 'complete': True, 'requests': []}
+        return {'for_sand': False, 'complete': True, 'said': '', 'requests': []}
+    part = answer.get('said')
+    part = part.strip() if isinstance(part, str) else ''
     for_sand = answer.get('for_sand') is True
     raw = answer.get('requests')
     if not for_sand or not isinstance(raw, list):
@@ -130,6 +144,8 @@ def checked(answer: object) -> dict:
     return {
         'for_sand': for_sand,
         'complete': answer.get('complete') is not False,
+        # not in the words as said: the page takes all of them
+        'said': part if raw and part in said else '',
         'requests': [_request(r) or {'kind': 'unknown'} for r in raw],
     }
 
@@ -153,13 +169,19 @@ async def read(  # noqa: PLR0913
     shown: int,
     *,
     called: bool,
+    before: str = '',
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict:
-    """→ {for_sand, complete, requests, seconds}. `transport`: tests."""
+    """→ {for_sand, complete, said, requests, seconds}. `before`: the request
+    sand answered just before these words, when they came without a
+    call. `transport`: tests."""
     body = {
         'model': reader.model,
         'messages': [
-            {'role': 'user', 'content': prompt(said, steps, shown, called=called)}
+            {
+                'role': 'user',
+                'content': prompt(said, steps, shown, called=called, before=before),
+            }
         ],
         'temperature': 0,
         'response_format': {'type': 'json_object'},
@@ -181,4 +203,5 @@ async def read(  # noqa: PLR0913
         raise ReaderError('the model gave no answer') from exc
     if not isinstance(text, str):
         raise ReaderError('the model gave no text')
-    return {**checked(_json(text)), 'seconds': round(time.monotonic() - start, 2)}
+    answer = checked(_json(text), said)
+    return {**answer, 'seconds': round(time.monotonic() - start, 2)}

@@ -6,14 +6,15 @@ import { sheetOutline } from "./assistant-logic.js";
 
 const TIMEOUT_MS = 9000; // a little over the server's own limit
 
-// → {for_sand, complete, requests}, or {failed: true}: never throws
+// → {for_sand, complete, said, requests}, or {failed: true}: never throws
 // `sure`: sand's own name was heard before the words
-export async function readWords(words, sure, pages, index) {
+// `before`: the request answered just before, for words without a call
+export async function readWords(words, sure, before, pages, index) {
   try {
     const response = await fetch("api/assistant/read", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ said: words, called: sure, shown: pages[index]?.position ?? 0, steps: sheetOutline(pages) }),
+      body: JSON.stringify({ said: words, called: sure, before, shown: pages[index]?.position ?? 0, steps: sheetOutline(pages) }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!response.ok) return { failed: true };

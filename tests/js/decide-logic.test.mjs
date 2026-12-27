@@ -15,7 +15,7 @@ function talk() {
   const state = newState();
   const log = { reads: [], taken: [], skipped: [] };
   const host = {
-    read: (words, sure, read) => log.reads.push({ words, sure, read }),
+    read: (words, sure, read, before) => log.reads.push({ words, sure, read, ...(before ? { before } : {}) }),
     take: (open, requests, why) => log.taken.push({ words: open.words, requests, why, pieces: open.pieces }),
     skip: (open, why) => log.skipped.push({ words: open.words, why }),
   };
@@ -148,7 +148,8 @@ test("after a reply, a retry needs no wake word; dictation stays dictation", () 
   t.piece("Hi Sand, go to step 5.", 1000);
   t.answer(forSand(go(5)), 1400);
   t.piece("What's the substrate temperature", 4000);
-  assert.deepEqual(t.log.reads[1], { words: "What's the substrate temperature", sure: false, read: 2 });
+  // the request answered before goes with it: "in step nine" alone says nothing
+  assert.deepEqual(t.log.reads[1], { words: "What's the substrate temperature", sure: false, read: 2, before: "go to step 5." });
   t.answer(forSand(column(5, "Substrate temperature")), 4400);
   t.time(4000 + SETTLE_MS);
   assert.equal(t.log.taken.length, 2);
@@ -229,6 +230,34 @@ test("dictation right after a request is not joined into it", () => {
   rest.answer(forSand(column(9, "Material name")), 1900);
   rest.time(1300 + SETTLE_MS);
   assert.deepEqual(rest.log.taken.map((x) => [x.requests, x.pieces]), [[[column(9, "Material name")], [1000, 1300]]]);
+});
+
+test("the reader cuts the request out of a piece with dictation in it", () => {
+  const t = talk();
+  t.piece("Hi sand, go to step five. The rotation speed is 4000.", 1000);
+  t.answer({ ...forSand(go(5)), said: "go to step five." }, 1400);
+  assert.deepEqual(t.log.taken.map((x) => x.words), ["go to step five."]);
+  // words that are not in the piece are not believed
+  const odd = talk();
+  odd.piece("Hi sand, go to step five.", 1000);
+  odd.answer({ ...forSand(go(5)), said: "go to step 5" }, 1400);
+  assert.deepEqual(odd.log.taken.map((x) => x.words), ["go to step five."]);
+});
+
+test("a question answered too early: its rest comes with the question", () => {
+  const t = talk();
+  t.piece("Hi Sand, what is the material name", 1000);
+  t.answer(forSand(column(2, "Material name")), 1300);
+  t.time(1000 + SETTLE_MS);
+  assert.equal(t.log.taken.length, 1);
+  t.piece("in step nine?", 5000);
+  assert.deepEqual(t.log.reads[1], { words: "in step nine?", sure: false, read: 2, before: "what is the material name" });
+  t.answer(forSand(column(9, "Material name")), 5300);
+  t.time(5000 + SETTLE_MS);
+  assert.deepEqual(t.log.taken.map((x) => x.requests[0].step), [2, 9]);
+  // a call by name starts new: nothing before
+  t.piece("Hi Sand, next step.", 8000);
+  assert.equal(t.log.reads[2].before, undefined);
 });
 
 test("the wake word alone while a request is open starts over", () => {

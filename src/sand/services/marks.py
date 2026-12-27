@@ -38,9 +38,8 @@ class Utterance:
 
     text: str
     pending: bool = False
-    # The request's words, when they start in this piece after a call
-    # that is no wake word ("Hi, son. Go to step 5"): what is said
-    # before them is the note's.
+    # The request's words (they may span several pieces): the piece is
+    # marked where they are in it. '' = the whole piece.
     words: str = ''
 
 
@@ -65,16 +64,35 @@ def mark_stop(transcript: str) -> str:
     return _wrap(transcript, said.start(), end)
 
 
-def _words_start(said: str, utterance: Utterance) -> int:
-    """Where the request's words begin in the piece: its end is their
-    start. 0 (the whole piece) when they are not found."""
-    words = utterance.words.strip()
+def _boundary(text: str, at: int) -> bool:
+    return at in (0, len(text)) or not (text[at - 1].isalnum() and text[at].isalnum())
+
+
+def _span(said: str, words: str) -> tuple[int, int]:
+    """Where the request's words are in the piece: all of them, their
+    start (the piece ends in it), their end (the piece starts with it);
+    else the whole piece (a piece in their middle, or words not given)."""
+    words = words.strip()
     if not words:
-        return 0
-    for at in range(len(said)):
-        if said[at - 1 : at].strip() == '' and words.startswith(said[at:]):
-            return at
-    return 0
+        return 0, len(said)
+    at = said.find(words)
+    if at >= 0:
+        # with the sentence mark that ends them
+        end = at + len(words)
+        while end < len(said) and said[end] in '.,?!':
+            end += 1
+        return at, end
+    for start in range(1, len(said)):
+        if said[start].isspace() or not _boundary(said, start):
+            continue
+        if words.startswith(said[start:]):
+            return start, len(said)
+    for end in range(len(said) - 1, 0, -1):
+        if said[end - 1].isspace() or not _boundary(said, end):
+            continue
+        if words.endswith(said[:end]):
+            return 0, end
+    return 0, len(said)
 
 
 def mark_requests(transcript: str, utterances: list[Utterance]) -> str:
@@ -89,13 +107,15 @@ def mark_requests(transcript: str, utterances: list[Utterance]) -> str:
         start = marked.find(said, cursor) if said else -1
         if start < 0:
             continue
-        end = start + len(said)
-        if utterance.pending:
+        first, last = _span(said, utterance.words)
+        end = start + last
+        if utterance.pending and first == 0:
             wake = _WAKE_AT_END.search(marked, 0, start)
             from_ = wake.start() if wake else start
         else:
-            wake = _WAKE.search(said)
-            from_ = start + (wake.start() if wake else _words_start(said, utterance))
+            # the wake word right before the words is marked with them
+            wake = _WAKE_AT_END.search(said, 0, first) if first else _WAKE.search(said)
+            from_ = start + (wake.start() if wake else first)
         if not _free(marked, from_, end):
             cursor = end
             continue

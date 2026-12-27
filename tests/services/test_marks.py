@@ -113,3 +113,27 @@ def test_a_call_that_is_no_wake_word_is_marked_from_the_requests_words():
     # words that are not in the piece: the whole piece, as before
     taken = [Utterance('go to step 5.', words='something else')]
     assert mark_requests('dry. go to step 5.', taken) == 'dry. «go to step 5.»'
+
+
+def test_only_the_requests_words_are_marked_when_dictation_is_around_them():
+    # one piece, no pause: the reader cut the request out of it
+    piece = 'Hi sand, go to step five. The rotation speed is 4000.'
+    taken = [Utterance(piece, words='go to step five.')]
+    assert (
+        mark_requests(piece, taken)
+        == '«Hi sand, go to step five.» The rotation speed is 4000.'
+    )
+    # over two pieces: the first from its wake word, the second to the words' end
+    text = 'Okay. Hi sand, what is the material name in step nine? It is silver.'
+    words = 'what is the material name in step nine?'
+    taken = [
+        Utterance('Okay. Hi sand, what is the material name', words=words),
+        Utterance('in step nine? It is silver.', words=words),
+    ]
+    assert mark_requests(text, taken) == (
+        'Okay. «Hi sand, what is the material name» «in step nine?» It is silver.'
+    )
+    # after a wake word and a pause
+    text = 'dry. Hi Sand. go to step 5. then annealing.'
+    taken = [Utterance('go to step 5. then annealing.', True, 'go to step 5.')]
+    assert mark_requests(text, taken) == 'dry. «Hi Sand. go to step 5.» then annealing.'
