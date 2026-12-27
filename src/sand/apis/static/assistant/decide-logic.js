@@ -152,7 +152,10 @@ export function decideReading(state, read, reading, now, host) {
   // The joined piece was not the request's rest when the request is
   // what it was without it ("what is empty" | "rotation speed 4000 for
   // all samples"): the piece is the note's, the request stands.
-  if (before?.reading && known(before.reading).length && (reading.failed || JSON.stringify(known(reading)) === JSON.stringify(known(before.reading)) || !known(reading).length)) {
+  // Only a reading that came says so: one that failed keeps the joined
+  // words and the failure ("in step nine" must not be answered for the
+  // step before it).
+  if (before?.reading && known(before.reading).length && !reading.failed && (JSON.stringify(known(reading)) === JSON.stringify(known(before.reading)) || !known(reading).length)) {
     Object.assign(o, before);
   }
   const queued = o.queue;

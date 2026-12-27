@@ -216,7 +216,10 @@ test("the sheet's words for the transcriber: step types, columns, names; no numb
 test("a page holds its columns' values by sheet row, the info page the samples' rows", () => {
   const view = { ...VIEW, info: { ...VIEW.info, rows: [{ row: 3, label: "1", subbatch: "0" }, { row: 4, label: 2, subbatch: "0" }] } };
   const pages = labPages(view);
-  assert.deepEqual(pages[0].samples, [{ label: "1", row: 3 }, { label: "2", row: 4 }]);
+  assert.deepEqual(pages[0].samples, [{ label: "1", name: "1", row: 3 }, { label: "2", name: "2", row: 4 }]);
+  // labels that restart in each subbatch are named with it
+  const twice = { ...VIEW, info: { ...VIEW.info, rows: [{ row: 3, label: "1", subbatch: "0" }, { row: 4, label: "1", subbatch: "1" }] } };
+  assert.deepEqual(labPages(twice)[0].samples.map((s) => s.name), ["1 of subbatch 0", "1 of subbatch 1"]);
   assert.deepEqual(pages[1].cells["Rotation speed"], { unit: "rpm", values: [{ value: "3000", rows: [3, 4] }, { value: "4000", rows: [5] }] });
   // an Experiment Info field is one value for every sample
   assert.deepEqual(pages[0].cells["Date"], { unit: null, values: [{ value: "20260914", rows: null }] });

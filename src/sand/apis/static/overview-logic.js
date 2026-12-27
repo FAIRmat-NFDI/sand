@@ -364,7 +364,7 @@ function runTogether(items) {
 // the chips' names by row: the label; with labels repeated across
 // subbatches (each restarts at 1), "1 of subbatch 0" as Catalog.names
 // says it; a row without a label is named by its row (labelsOf)
-function rowNames(rows) {
+export function rowNames(rows) {
   const labels = rows.map((r) => r.label).filter((l) => l !== null);
   const repeated = new Set(labels).size !== labels.length;
   const name = (r) => (repeated && r.label !== null && r.subbatch !== null

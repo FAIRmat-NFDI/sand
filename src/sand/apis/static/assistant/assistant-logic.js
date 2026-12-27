@@ -129,7 +129,7 @@ const unnumbered = (header) =>
 // holds it.
 function anchored(request, page) {
   const cells = page.cells ?? {};
-  const holds = (header) => cells[header].values.some((v) => v.value !== null && sameValue(request.anchor.value, v.value));
+  const holds = (header) => cells[header].values.some((v) => v.value !== null && sameValue(request.anchor.value, v.value, cells[header].unit));
   let holders = Object.keys(cells).filter(holds);
   if (!holders.length) return null;
   // "C60" is the column that holds C60, not the one with "C60+BCP"
@@ -192,6 +192,9 @@ const listed = (items) => (items.length > 1 ? items.slice(0, -1).join(", ") + " 
 
 const MAX_GROUPS = 4; // different values said in one line
 
+// "1 of subbatch 0" when the sheet's labels repeat across subbatches
+const nameOf = (sample) => sample.name ?? sample.label;
+
 // "4", "4–8", "1–3, 7 and 9": numbers in a row are said as a range
 function labelsText(labels) {
   const unique = [...new Set(labels)];
@@ -207,21 +210,46 @@ function labelsText(labels) {
   return (numbers.length > 1 ? "samples " : "sample ") + listed(said);
 }
 
-// a value as said and as the sheet writes it: numbers by their value
-// ("120 degrees" is 120), text without case and spaces, the shorter one
-// the start of the longer ("20 minutes" is "20min")
-function sameValue(said, cell) {
+// units as they are said, by what they measure; times in seconds
+const UNITS = [
+  [["s", "sec", "secs", "second", "seconds"], "time", 1],
+  [["min", "mins", "minute", "minutes"], "time", 60],
+  [["h", "hr", "hour", "hours"], "time", 3600],
+  [["°c", "c", "degree", "degrees", "degreecelsius", "degreescelsius", "celsius"], "°c", 1],
+  [["rpm", "rounds", "rotationsperminute"], "rpm", 1],
+  [["nm", "nanometer", "nanometers", "nanometre", "nanometres"], "nm", 1],
+  [["mm", "millimeter", "millimeters"], "mm", 1],
+  [["ul", "µl", "μl", "microliter", "microliters", "microlitre", "microlitres"], "ul", 1],
+  [["ml", "milliliter", "milliliters"], "ml", 1],
+  [["%", "percent"], "%", 1],
+  [["mbar", "millibar"], "mbar", 1],
+  [["bar"], "bar", 1],
+];
+const unitOf = (text) => UNITS.find(([names]) => names.includes(text.toLowerCase().replace(/[\s.]+/g, "")));
+
+// A value as said and as the sheet writes it. A number by its value
+// ("120 degrees" is 120), in the column's unit when a unit is said: "1
+// minute" is 60 in a column of seconds, and is not 1. A unit that cannot
+// be brought to the column's is no match. Text without case and spaces,
+// the shorter one the start of the longer ("20 minutes" is "20min").
+function sameValue(said, cell, unit = null) {
   const a = String(said).toLowerCase().replace(/\s+/g, "");
   const b = String(cell).toLowerCase().replace(/\s+/g, "");
-  if (/^-?\d+(\.\d+)?$/.test(b)) return /^-?\d/.test(a) && parseFloat(a) === Number(b);
-  return a === b || (a.length > 1 && b.length > 1 && (a.startsWith(b) || b.startsWith(a)));
+  if (!/^-?\d+(\.\d+)?$/.test(b)) return a === b || (a.length > 1 && b.length > 1 && (a.startsWith(b) || b.startsWith(a)));
+  const number = a.match(/^-?\d+(\.\d+)?/);
+  if (!number) return false;
+  const saidUnit = a.slice(number[0].length);
+  if (!saidUnit || !unit) return Number(number[0]) === Number(b);
+  const [from, to] = [unitOf(saidUnit), unitOf(unit)];
+  if (!from || !to || from[1] !== to[1]) return saidUnit === unit.toLowerCase().replace(/\s+/g, "") && Number(number[0]) === Number(b);
+  return Math.abs((Number(number[0]) * from[2]) / to[2] - Number(b)) < 1e-9;
 }
 
 // the sheet rows of a column that hold the value (null: that are empty)
 function rowsWith(cell, value, all) {
   const rows = new Set();
   for (const v of cell.values) {
-    if (value === null ? v.value !== null : v.value === null || !sameValue(value, v.value)) continue;
+    if (value === null ? v.value !== null : v.value === null || !sameValue(value, v.value, cell.unit)) continue;
     for (const row of v.rows ?? all.map((s) => s.row)) rows.add(row);
   }
   return rows;
@@ -244,6 +272,7 @@ function whereCell(where, pages) {
 function pick(chosen, pages) {
   const all = pages[0]?.samples ?? [];
   if (!all.length) return null;
+  if (chosen.these) return { samples: chosen.these, none: [] };
   const none = [];
   let named = null;
   const add = (list) => {
@@ -285,7 +314,7 @@ function valueAt(cell, row) {
 // by a value ("the acetone's volume"): of the columns next to those that
 // hold the value in this sample's row.
 function viaAt(via, cells, row) {
-  const holds = (cell) => cell.values.some((v) => v.value !== null && sameValue(via.value, v.value) && (!v.rows || v.rows.includes(row)));
+  const holds = (cell) => cell.values.some((v) => v.value !== null && sameValue(via.value, v.value, cell.unit) && (!v.rows || v.rows.includes(row)));
   const here = via.pairs.filter((p) => holds(cells[p.holder]));
   if (!here.length) return "no " + via.value;
   return [...new Set(here.map((p) => valueAt(cells[p.column], row)))].join(" / ");
@@ -296,7 +325,7 @@ function byValue(samples, valueOf) {
   const groups = new Map();
   for (const sample of samples) {
     const value = valueOf(sample.row);
-    groups.set(value, [...(groups.get(value) ?? []), sample.label]);
+    groups.set(value, [...(groups.get(value) ?? []), nameOf(sample)]);
   }
   const parts = [...groups].map(([value, labels]) => labelsText(labels) + ": " + value);
   const more = parts.length - MAX_GROUPS;
@@ -311,7 +340,7 @@ function sampleAnswer(request, page, pages, name) {
   const { samples, none } = picked;
   const facts = [];
   if (!samples.length) return { text: name + ": " + (none.length ? none.join("; ") : "no such samples") + ".", facts };
-  const who = labelsText(samples.map((s) => s.label));
+  const who = labelsText(samples.map(nameOf));
   const rest = none.length ? "; " + none.join("; ") : "";
   const cells = page.cells ?? {};
   if (request.query === "column") {
@@ -345,7 +374,7 @@ function whichAnswer(request, page, pages, name) {
   if (request.value === null && cell) for (const s of all) if (valueAt(cell, s.row) === "not filled") rows.add(s.row);
   const hit = all.filter((s) => rows.has(s.row));
   if (!hit.length) return { text: asked + ": no sample.", facts: [] };
-  const count = hit.length === all.length ? "all " + hit.length + " samples" : labelsText(hit.map((s) => s.label)) + (hit.length > 1 ? " (" + hit.length + ")" : "");
+  const count = hit.length === all.length ? "all " + hit.length + " samples" : labelsText(hit.map(nameOf)) + (hit.length > 1 ? " (" + hit.length + ")" : "");
   return { text: asked + ": " + count + ".", facts: [] };
 }
 
@@ -355,6 +384,14 @@ export function answer(request, pages) {
   const page = pages.find((p) => p.position === request.step);
   if (!page) return noSuchStep(request.step, pages);
   const name = stepName(page);
+  // Pointed at by a value that only some samples hold, or hold in
+  // different columns: answered for the samples that hold it, each
+  // from its own row, never with the columns' other values.
+  if (request.via && !request.samples && pages[0]?.samples?.length) {
+    const cells = page.cells ?? {};
+    const holding = pages[0].samples.filter((s) => viaAt(request.via, cells, s.row) !== "no " + request.via.value);
+    if (request.more || holding.length < pages[0].samples.length) request = { ...request, samples: { these: holding } };
+  }
   if (request.samples && ["column", "empty", "step"].includes(request.query)) {
     const some = sampleAnswer(request, page, pages, name);
     if (some) return some;

@@ -326,3 +326,12 @@ test("dictation after sand's name is the note's", () => {
   assert.deepEqual(t.log.taken, []);
   assert.deepEqual(t.log.skipped.map((x) => x.why), ["not said to sand"]);
 });
+
+test("a rest whose reading fails is not answered as the question before it", () => {
+  const t = talk();
+  t.piece("Hi Sand, what is the temperature", 1000);
+  t.answer(forSand(column(2, "Annealing temperature")), 1300);
+  t.piece("in step nine?", 2000);
+  t.answer({ failed: true }, 2400);
+  assert.deepEqual(t.log.taken.map((x) => [x.words, x.requests]), [["what is the temperature in step nine?", [{ kind: "failed" }]]]);
+});

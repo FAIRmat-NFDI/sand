@@ -247,8 +247,30 @@ test("a column is pointed at by the value next to it", () => {
   const acetone = (samples) => answer(checkRequest({ kind: "query", query: "column", step: 1, column: "time", anchor: { value: "acetone" }, samples }, mixed, 0), mixed).text;
   assert.equal(acetone({ numbers: [2] }), "Step 1, Cleaning, time of the acetone: sample 2: 60 s.");
   assert.equal(acetone({ all: true }), "Step 1, Cleaning, time of the acetone: sample 1: 30 s; sample 2: 60 s; sample 3: no acetone.");
+  // no samples named: still only the rows that hold the value
+  assert.equal(acetone(undefined), "Step 1, Cleaning, time of the acetone: sample 1: 30 s; sample 2: 60 s.");
   // two columns hold the value: both are said
   const twice = structuredClone(pages);
   twice[1].cells["Solvent 2"] = one("ACE");
   assert.equal(answer(checkRequest({ kind: "query", query: "column", step: 1, column: "time", anchor: { value: "acetone" } }, twice, 0), twice).text, "Step 1, Cleaning, time 1: 30 s. time 2: 60 s.");
+});
+
+test("a value said with a unit is compared in the column's unit", () => {
+  const pages = structuredClone(BY_SAMPLE);
+  pages[1].cells["Spin time [s]"] = { unit: "s", values: [{ value: "1", rows: [3] }, { value: "60", rows: [4] }, { value: "90", rows: [5, 6, 7, 8] }] };
+  pages[1].rows.push({ name: "Spin time [s]", value: "1–90 s", partly: false });
+  const which = (value) => answer(checkRequest({ kind: "query", query: "which", step: 1, column: "spin time", value }, pages, 0), pages).text;
+  assert.equal(which("1 minute"), "Step 1, Annealing, spin time 1 minute: sample 2.");
+  assert.equal(which("60 seconds"), "Step 1, Annealing, spin time 60 seconds: sample 2.");
+  assert.equal(which("1"), "Step 1, Annealing, spin time 1: sample 1.");
+  assert.equal(which("1.5 min"), "Step 1, Annealing, spin time 1.5 min: samples 3–6 (4).");
+  // a unit that is not the column's kind matches nothing
+  assert.equal(which("60 rpm"), "Step 1, Annealing, spin time 60 rpm: no sample.");
+});
+
+test("samples whose labels repeat across subbatches are named with their subbatch", () => {
+  const pages = structuredClone(BY_SAMPLE);
+  pages[0].samples = [3, 4, 5, 6, 7, 8].map((row) => ({ label: String(((row - 3) % 3) + 1), name: (((row - 3) % 3) + 1) + " of subbatch " + (row < 6 ? 0 : 1), row }));
+  const text = answer(checkRequest({ kind: "query", query: "column", step: 1, column: "annealing temperature", samples: { numbers: [1] } }, pages, 0), pages).text;
+  assert.equal(text, "Step 1, Annealing, annealing temperature: sample 1 of subbatch 0: 100 °C; sample 1 of subbatch 1: 120 °C.");
 });
