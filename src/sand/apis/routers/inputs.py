@@ -58,23 +58,26 @@ logger = logging.getLogger(__name__)
 
 def _taken_utterances(log: dict | None) -> list[Utterance]:
     """The utterances of the live transcript the assistant took a request
-    from, by their times (`pieces` of the request: it may span several)."""
+    from, each with the part that was the request (`pieces` of the
+    request: [{at, text}], it may span several)."""
     if not log:
         return []
-    heard = {h.get('at'): h for h in log.get('heard', [])}
-    # each piece's request: its words say what of the piece to mark
-    words: dict[float, str] = {}
+    # the part of each piece that was said to sand, by the piece's time
+    parts: dict[float, str] = {}
     for r in log.get('requests', []):
         pieces = r.get('pieces')
         if not r.get('taken') or not isinstance(pieces, list):
             continue
-        for at in pieces:
-            if isinstance(at, int | float):
-                words.setdefault(at, str(r.get('words', '')))
+        for piece in pieces:
+            if not isinstance(piece, dict):
+                continue
+            at, text = piece.get('at'), piece.get('text')
+            if isinstance(at, int | float) and isinstance(text, str) and text.strip():
+                parts.setdefault(at, text)
     return [
-        Utterance(str(h.get('text', '')), bool(h.get('pending')), words[at])
-        for at, h in heard.items()
-        if at in words
+        Utterance(str(h.get('text', '')), bool(h.get('pending')), parts[h.get('at')])
+        for h in log.get('heard', [])
+        if h.get('at') in parts
     ]
 
 

@@ -2,11 +2,11 @@
 // value next to it. Both are answered row by row: the pages hold each
 // column's values with their sheet rows (page.cells: {name: {unit, type,
 // values: [{value, rows}]}}, rows null = every sample), the first page
-// each sample's row (samples: [{label, name, row}]). The reader names
+// each sample's row (samples: [{label, name, subbatch, row}]). The reader names
 // samples and values as they were said; here they are found in the
 // sheet. Pure functions: tested with node.
 
-import { isNumericType } from "../overview-logic.js";
+import { isNumericType, sampleRuns } from "../overview-logic.js";
 import { headersOf, matchColumn, numberOf, plain, unnumbered } from "./columns-logic.js";
 
 const MAX_GROUPS = 4; // different values said in one line
@@ -79,22 +79,18 @@ function valueAt(cell, row) {
 
 // ---- which samples
 
-// "1 of subbatch 0" when the sheet's labels repeat across subbatches
-const nameOf = (sample) => sample.name ?? sample.label;
-
-// "sample 4", "samples 4–8", "samples 1–3, 7 and 9": numbers in a row
-// are said as a range
+// "sample 4", "samples 4–8", "samples 1–3, 7 and 9", in the names and
+// runs the overview writes (sampleRuns)
 function samplesText(samples) {
-  const names = [...new Set(samples.map(nameOf))];
-  const word = names.length > 1 ? "samples " : "sample ";
-  if (!names.every((n) => /^\d+$/.test(n))) return word + listed(names);
-  const runs = [];
-  for (const n of names.map(Number).sort((a, b) => a - b)) {
-    const last = runs[runs.length - 1];
-    if (last && n === last[1] + 1) last[1] = n;
-    else runs.push([n, n]);
-  }
-  return word + listed(runs.flatMap(([from, to]) => (from === to ? [String(from)] : to === from + 1 ? [String(from), String(to)] : [from + "–" + to])));
+  const names = [...new Set(samples.map((s) => s.name))];
+  return (names.length > 1 ? "samples " : "sample ") + listed(sampleRuns(names));
+}
+
+// a sample as it was named and a sheet label: "4" is "04", "a1" is "A1"
+function sameLabel(label, named) {
+  if (label === null) return false;
+  const [a, b] = [squeezed(label), squeezed(named)];
+  return a === b || (/^\d+$/.test(a) && /^\d+$/.test(b) && Number(a) === Number(b));
 }
 
 // the column a group of samples is named by: of the step given, else of
@@ -121,12 +117,12 @@ function pick(chosen, pages) {
     for (const sample of list) named.add(sample);
   };
   for (const n of chosen.numbers ?? []) {
-    const hit = all.filter((s) => s.label === String(n));
+    const hit = all.filter((s) => sameLabel(s.label, n));
     if (hit.length) add(hit);
     else none.push("no sample " + n);
   }
   for (const [from, to] of chosen.ranges ?? []) {
-    const hit = all.filter((s) => Number(s.label) >= from && Number(s.label) <= to);
+    const hit = all.filter((s) => /^\d+$/.test(s.label ?? "") && Number(s.label) >= from && Number(s.label) <= to);
     if (hit.length) add(hit);
     else none.push("no samples " + from + "–" + to);
   }
@@ -135,7 +131,9 @@ function pick(chosen, pages) {
   let group = null;
   if (chosen.where) {
     const cell = groupCell(chosen.where, pages);
-    group = cell ? all.filter((s) => holdsAt(cell, chosen.where.value, s.row)) : [];
+    // the subbatch is no column of the pages: the samples carry it
+    const ofSubbatch = !cell && /^sub ?batch$/.test(plain(chosen.where.column));
+    group = all.filter((s) => (ofSubbatch ? sameLabel(s.subbatch, chosen.where.value) : cell && holdsAt(cell, chosen.where.value, s.row)));
     if (!group.length) none.push("no sample with " + plain(chosen.where.column) + " " + chosen.where.value);
   }
   const picked = named && group ? group.filter((s) => named.has(s)) : (group ?? (named ? all.filter((s) => named.has(s)) : chosen.all ? all : []));
@@ -202,7 +200,7 @@ export function rowAnswer(request, page, pages, name, whole) {
   const cells = page.cells ?? {};
   const { via } = request;
   if (request.query === "which") return all.length ? which(request, cells, all, name) : null;
-  if (via && !request.samples) {
+  if (via && (!request.samples || !all.length)) {
     // The value is in every sample's row, in one column each: the
     // columns as a whole. Else only the rows that hold it are answered,
     // never the columns' other values.

@@ -126,7 +126,7 @@ const BY_SAMPLE = (() => {
   const cells = { "Annealing temperature [°C]": temperature, Solvent: { unit: null, values: [{ value: "DMF" }] }, Notes: { unit: null, values: [{ value: "ok", rows: [3] }, { value: null, rows: [4, 5, 6, 7, 8] }] } };
   const variation = { unit: null, values: [{ value: "15min", rows: [3, 4, 5] }, { value: "20min", rows: [6, 7, 8] }] };
   return [
-    { position: 0, title: "Experiment Info", sub: ["6 samples"], rows: [], unfilled: [], samples: rows.map((row) => ({ label: String(row - 2), row })), cells: { Variation: variation } },
+    { position: 0, title: "Experiment Info", sub: ["6 samples"], rows: [], unfilled: [], samples: rows.map((row) => ({ label: String(row - 2), name: String(row - 2), subbatch: null, row })), cells: { Variation: variation } },
     {
       position: 1,
       title: "1. Annealing",
@@ -146,7 +146,7 @@ const T = "Step 1, Annealing, annealing temperature: ";
 const temperature = (samples) => about({ query: "column", column: "annealing temperature", samples });
 
 test("a column for the samples asked is answered sample by sample", () => {
-  assert.equal(temperature({ numbers: [1, 2] }), T + "samples 1 and 2: 100 °C.");
+  assert.equal(temperature({ numbers: [1, 2] }), T + "samples 1–2: 100 °C.");
   assert.equal(temperature({ numbers: [3, 4] }), T + "sample 3: 100 °C; sample 4: 120 °C.");
   assert.equal(temperature({ numbers: [6, 9] }), T + "sample 6: not filled; no sample 9.");
   assert.equal(temperature({ numbers: [9] }), "Step 1, Annealing: no sample 9.");
@@ -158,22 +158,22 @@ test("a column for the samples asked is answered sample by sample", () => {
 });
 
 test("samples are asked by range, from an end, all, or as a group", () => {
-  assert.equal(temperature({ ranges: [[2, 5]] }), T + "samples 2 and 3: 100 °C; samples 4 and 5: 120 °C.");
+  assert.equal(temperature({ ranges: [[2, 5]] }), T + "samples 2–3: 100 °C; samples 4–5: 120 °C.");
   assert.equal(temperature({ ranges: [[1, 3]] }), T + "samples 1–3: 100 °C.");
   assert.equal(temperature({ ranges: [[10, 12]] }), "Step 1, Annealing: no samples 10–12.");
-  assert.equal(temperature({ first: 2 }), T + "samples 1 and 2: 100 °C.");
+  assert.equal(temperature({ first: 2 }), T + "samples 1–2: 100 °C.");
   assert.equal(temperature({ last: 2 }), T + "sample 5: 120 °C; sample 6: not filled.");
   // each sample: the samples by their value
-  assert.equal(temperature({ all: true }), T + "samples 1–3: 100 °C; samples 4 and 5: 120 °C; sample 6: not filled.");
+  assert.equal(temperature({ all: true }), T + "samples 1–3: 100 °C; samples 4–5: 120 °C; sample 6: not filled.");
   // a group named by a value of another column, as it is said
   const group = (value, more = {}) => temperature({ where: { step: 0, column: "variation", value }, ...more });
-  assert.equal(group("20 minutes"), T + "samples 4 and 5: 120 °C; sample 6: not filled.");
+  assert.equal(group("20 minutes"), T + "samples 4–5: 120 °C; sample 6: not filled.");
   assert.equal(group("15MIN"), T + "samples 1–3: 100 °C.");
   assert.equal(group("40min"), "Step 1, Annealing: no sample with variation 40min.");
   // a group and numbers: the samples in both
   assert.equal(group("20min", { ranges: [[1, 4]] }), T + "sample 4: 120 °C.");
   // the group's column is found in its step, whatever step the reader gave
-  assert.equal(temperature({ where: { step: 1, column: "annealing temperature", value: "120 degrees" } }), T + "samples 4 and 5: 120 °C.");
+  assert.equal(temperature({ where: { step: 1, column: "annealing temperature", value: "120 degrees" } }), T + "samples 4–5: 120 °C.");
   assert.equal(temperature({ where: { step: 7, column: "variation", value: "15min" } }), T + "samples 1–3: 100 °C.");
   // many different values are cut
   const many = structuredClone(BY_SAMPLE);
@@ -184,14 +184,14 @@ test("samples are asked by range, from an end, all, or as a group", () => {
 
 test("what is empty, and what a step holds, for some samples", () => {
   assert.equal(about({ query: "empty", samples: { numbers: [1] } }), "Step 1, Annealing, sample 1: 1 not filled: atmosphere.");
-  assert.equal(about({ query: "empty", samples: { ranges: [[5, 6]] } }), "Step 1, Annealing, samples 5 and 6: 3 not filled: annealing temperature, notes, atmosphere.");
+  assert.equal(about({ query: "empty", samples: { ranges: [[5, 6]] } }), "Step 1, Annealing, samples 5–6: 3 not filled: annealing temperature, notes, atmosphere.");
   assert.equal(about({ query: "step", samples: { numbers: [1] } }), "Step 1, Annealing, sample 1: annealing temperature 100 °C; solvent DMF; notes ok.");
-  assert.equal(about({ query: "step", samples: { ranges: [[3, 4]] } }), "Step 1, Annealing, samples 3 and 4: annealing temperature 100 °C / 120 °C; solvent DMF.");
+  assert.equal(about({ query: "step", samples: { ranges: [[3, 4]] } }), "Step 1, Annealing, samples 3–4: annealing temperature 100 °C / 120 °C; solvent DMF.");
 });
 
 test("which samples have a value, or none", () => {
   const which = (column, value) => about({ query: "which", column, value });
-  assert.equal(which("annealing temperature", "120 degrees"), "Step 1, Annealing, annealing temperature 120 degrees: samples 4 and 5 (2).");
+  assert.equal(which("annealing temperature", "120 degrees"), "Step 1, Annealing, annealing temperature 120 degrees: samples 4–5 (2).");
   assert.equal(which("annealing temperature", "100"), "Step 1, Annealing, annealing temperature 100: samples 1–3 (3).");
   assert.equal(which("annealing temperature", "10"), "Step 1, Annealing, annealing temperature 10: no sample.");
   assert.equal(which("annealing temperature", null), "Step 1, Annealing, annealing temperature not filled: sample 6.");
@@ -235,7 +235,7 @@ test("a column is pointed at by the value next to it", () => {
   assert.equal(answer(checkRequest({ kind: "query", query: "column", step: 1, column: "Thickness 1", anchor: { column: "Material name 1", value: "c60" } }, layers, 0), layers), "Step 1, Cleaning, thickness 1: 20 nm.");
   // for some samples, each sample's own row says which column holds it
   const mixed = structuredClone(pages);
-  mixed[0].samples = [3, 4, 5].map((row) => ({ label: String(row - 2), row }));
+  mixed[0].samples = [3, 4, 5].map((row) => ({ label: String(row - 2), name: String(row - 2), subbatch: null, row }));
   mixed[1].cells["Solvent 1"] = { unit: null, values: [{ value: "ACE", rows: [3] }, { value: "DMF", rows: [4, 5] }] };
   mixed[1].cells["Solvent 2"] = { unit: null, values: [{ value: "IPA", rows: [3] }, { value: "ACE", rows: [4] }, { value: "IPA", rows: [5] }] };
   const acetone = (samples) => answer(checkRequest({ kind: "query", query: "column", step: 1, column: "time", anchor: { value: "acetone" }, samples }, mixed, 0), mixed);
@@ -243,6 +243,8 @@ test("a column is pointed at by the value next to it", () => {
   assert.equal(acetone({ all: true }), "Step 1, Cleaning, time of the acetone: sample 1: 30 s; sample 2: 60 s; sample 3: no acetone.");
   // no samples named: still only the rows that hold the value
   assert.equal(acetone(undefined), "Step 1, Cleaning, time of the acetone: sample 1: 30 s; sample 2: 60 s.");
+  // without the sheet by row, samples or not: the column as a whole
+  assert.equal(answer(checkRequest({ kind: "query", query: "column", step: 1, column: "time", anchor: { value: "IPA" }, samples: { numbers: [1] } }, pages, 0), pages), "Step 1, Cleaning, time 2: 60 s.");
   // two columns hold the value: both are said
   const twice = structuredClone(pages);
   twice[1].cells["Solvent 2"] = one("ACE");
@@ -279,4 +281,22 @@ test("only a numeric column's values are numbers", () => {
   // in a numeric column 100 is "100.0" too
   pages[1].cells["Annealing temperature [°C]"].values[0].value = "100.0";
   assert.equal(answer(checkRequest({ kind: "query", query: "which", step: 1, column: "annealing temperature", value: "100" }, pages, 0), pages), "Step 1, Annealing, annealing temperature 100: samples 1–3 (3).");
+});
+
+test("samples are found by their label as it is said, and named as the overview names them", () => {
+  const pages = structuredClone(BY_SAMPLE);
+  const named = (labels, extra = {}) => labels.map((label, i) => ({ label, name: label ?? "row " + (i + 3), subbatch: null, row: i + 3, ...extra }));
+  const ask = (samples) => answer(checkRequest({ kind: "query", query: "column", step: 1, column: "annealing temperature", samples }, pages, 0), pages);
+  // "01" is sample 1, "A1" is said as it is written
+  pages[0].samples = named(["01", "02", "A1", "A2", null, "7"]);
+  assert.equal(ask({ numbers: ["1"] }), T + "sample 01: 100 °C.");
+  assert.equal(ask({ numbers: ["a1", "A2"] }), T + "sample A1: 100 °C; sample A2: 120 °C.");
+  assert.equal(ask({ ranges: [[1, 2]] }), T + "samples 01, 02: 100 °C.".replace("01, 02", "01 and 02"));
+  // a row without a label is named by its row
+  assert.equal(ask({ all: true }), T + "samples 01, 02 and A1: 100 °C; samples A2 and row 7: 120 °C; sample 7: not filled.");
+  // the samples of a subbatch
+  pages[0].samples = [3, 4, 5, 6, 7, 8].map((row) => ({ label: String(((row - 3) % 3) + 1), name: (((row - 3) % 3) + 1) + " of subbatch " + (row < 6 ? 0 : 1), subbatch: row < 6 ? "0" : "1", row }));
+  assert.equal(ask({ where: { column: "Subbatch", value: "0" } }), T + "samples 1–3 of subbatch 0: 100 °C.");
+  assert.equal(ask({ where: { column: "sub batch", value: 1 } }), T + "samples 1–2 of subbatch 1: 120 °C; sample 3 of subbatch 1: not filled.");
+  assert.equal(ask({ where: { column: "Subbatch", value: "5" } }), "Step 1, Annealing: no sample with subbatch 5.");
 });

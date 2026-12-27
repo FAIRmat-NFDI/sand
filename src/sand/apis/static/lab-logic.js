@@ -4,7 +4,7 @@
 // Pure functions: tested with node.
 
 import { missingText } from "./edit-logic.js";
-import { rowNames, valueCell } from "./overview-logic.js";
+import { labelsOf, rowNames, valueCell } from "./overview-logic.js";
 
 const SOME_EMPTY = " · some empty"; // as valueCell ends a partly filled column
 
@@ -50,9 +50,10 @@ function infoPage(view) {
   const columns = inSheetOrder([...fields, ...varying]);
   const names = rowNames(info.rows || []);
   return {
-    // each sample's label, its name ("1 of subbatch 0" when the labels
-    // repeat across subbatches) and its sheet row
-    samples: (info.rows || []).map((r) => ({ label: String(r.label), name: String(names.get(r.row)), row: r.row })),
+    // each sample's label, its name as the overview writes it ("1 of
+    // subbatch 0" when the labels repeat, "row 7" without a label), its
+    // subbatch and its sheet row
+    samples: (info.rows || []).map((r) => ({ label: r.label === null ? null : String(r.label), name: String(labelsOf([r.row], names)[0]), subbatch: r.subbatch ?? null, row: r.row })),
     cells: cells(columns),
     position: 0,
     label: INFO,

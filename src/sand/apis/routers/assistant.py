@@ -30,7 +30,9 @@ class ReadRequest(BaseModel):
 class ReadResponse(BaseModel):
     for_sand: bool
     complete: bool  # false: the words stop in the middle of a request
-    said: str  # the part of the words that is the request; '' = all of them
+    # the part of the words that is the request; '' = all of them, null =
+    # a part the model named that is not in them
+    said: str | None
     requests: list[dict]
     seconds: float
 

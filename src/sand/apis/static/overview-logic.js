@@ -400,7 +400,7 @@ function numbered(label) {
   return { prefix: m[1], n: Number(m[2]), suffix: m[3] || "" };
 }
 
-function labelsOf(rows, byRow) {
+export function labelsOf(rows, byRow) {
   return rows.map((r) => byRow.get(r) ?? "row " + r);
 }
 

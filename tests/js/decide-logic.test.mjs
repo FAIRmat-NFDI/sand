@@ -13,10 +13,14 @@ const NOT_FOR_SAND = { for_sand: false, complete: true, requests: [] };
 // so, the timer fires when time passes. → what was read, taken, skipped
 function talk() {
   const state = newState();
-  const log = { reads: [], taken: [], skipped: [] };
+  // marked: of each reply, whether its words are marked in the note
+  const log = { reads: [], taken: [], skipped: [], marked: [] };
   const host = {
     read: (words, sure, read, before) => log.reads.push({ words, sure, read, ...(before ? { before } : {}) }),
-    take: (open, requests, why) => log.taken.push({ words: open.words, requests, why, pieces: open.pieces, ...(open.note ? { note: true } : {}) }),
+    take: (said, requests, why) => {
+      log.taken.push({ words: said.words, requests, why, pieces: said.pieces.map((p) => p.at) });
+      log.marked.push(said.marked);
+    },
     skip: (open, why) => log.skipped.push({ words: open.words, why }),
   };
   return {
@@ -35,7 +39,7 @@ test("a command is done when its reading comes", () => {
   const t = talk();
   t.piece("Hi Sand, go to step 3.", 1000);
   assert.deepEqual(t.log.reads, [{ words: "go to step 3.", sure: true, read: 1 }]);
-  assert.equal(dueAt(t.state), Infinity); // the reader has not answered
+  assert.equal(dueAt(t.state), 1000 + MAX_HOLD_MS); // the reader has not answered: the longest wait
   t.answer(forSand(go(3)), 1500);
   assert.deepEqual(t.log.taken, [{ words: "go to step 3.", requests: [go(3)], why: "read", pieces: [1000] }]);
   assert.equal(t.state.open, null);
@@ -140,7 +144,8 @@ test("sand's own name and nothing it knows: the sorry line", () => {
   const both = talk();
   both.piece("Hi Sand, go to step 5 and set the speed to 4000.", 1000);
   both.answer(forSand(go(5), { kind: "unknown", why: "edit" }), 1400);
-  assert.deepEqual(both.log.taken.map((x) => [x.requests, x.note]), [[[go(5)], true]]);
+  assert.deepEqual(both.log.taken.map((x) => x.requests), [[go(5)]]);
+  assert.deepEqual(both.log.marked, [false]); // the words are left to the edit
   const failed = talk();
   failed.piece("Hi Sand, next step.", 1000);
   failed.answer({ failed: true }, 1400);
@@ -333,7 +338,64 @@ test("a rest whose reading fails is not answered as the question before it", () 
   t.answer(forSand(column(2, "Annealing temperature")), 1300);
   t.piece("in step nine?", 2000);
   t.answer({ failed: true }, 2400);
-  assert.deepEqual(t.log.taken.map((x) => [x.words, x.requests]), [["what is the temperature in step nine?", [{ kind: "failed" }]]]);
+  // the failure line; only the words a reading took for the request are marked
+  assert.deepEqual(t.log.taken.map((x) => [x.words, x.requests, x.pieces]), [["what is the temperature", [{ kind: "failed" }], [1000]]]);
+  assert.deepEqual(t.log.marked, [true]);
+});
+
+test("what no reading took for the request is never marked", () => {
+  // dictation joined to a question, and its reading fails
+  const t = talk();
+  t.piece("Hi Sand, what is the temperature?", 1000);
+  t.answer(forSand(column(2, "Annealing temperature")), 1300);
+  t.piece("The rotation speed is 4000 for all samples.", 2000);
+  t.answer({ failed: true }, 2400);
+  assert.deepEqual(t.log.taken.map((x) => x.pieces), [[1000]]);
+  // the wake word, then dictation, and the reader is down
+  const down = talk();
+  down.piece("Hi, Sand.", 1000);
+  down.piece("The rotation speed is 4000 for all samples.", 2000);
+  down.answer({ failed: true }, 2400);
+  assert.deepEqual(down.log.taken.map((x) => x.requests), [[{ kind: "failed" }]]);
+  assert.deepEqual(down.log.marked, [false]);
+  // cut words the reader does not take for sand's
+  const cut = talk();
+  cut.piece("Hi, Sand.", 1000);
+  cut.piece("The rotation speed is", 2000);
+  cut.answer({ for_sand: false, complete: false, said: "", requests: [] }, 2400);
+  cut.time(2000 + HOLD_MS);
+  assert.deepEqual(cut.log.taken, []);
+  // the reader's cut is not in the words: which part is the request's is not known
+  const lost = talk();
+  lost.piece("Hi Sand, go to step five. The speed is 4000.", 1000);
+  lost.answer({ ...forSand(go(5)), said: null }, 1400);
+  assert.deepEqual(lost.log.marked, [false]);
+});
+
+test("a question is answered when the talk after it goes on", () => {
+  // one sentence of dictation a second, each read in 1.2 s
+  const t = talk();
+  t.piece("Hi Sand, what is the temperature?", 1000);
+  t.answer(forSand(column(2, "Annealing temperature")), 1400);
+  t.piece("The speed of sample 1 is 4000.", 2000);
+  t.speaking(2900);
+  t.piece("The speed of sample 2 is 4000.", 3000);
+  t.answerTo(2, forSand(column(2, "Annealing temperature")), 3200);
+  // the question is answered as soon as the talk is known not to be its rest
+  assert.deepEqual(t.log.taken.map((x) => [x.words, x.requests, x.pieces]), [["what is the temperature?", [column(2, "Annealing temperature")], [1000]]]);
+  // the sentence heard meanwhile is read on its own, in the window after the reply
+  assert.equal(t.log.reads[2].words, "The speed of sample 2 is 4000.");
+});
+
+test("the reader's cut is followed piece by piece", () => {
+  const t = talk();
+  t.piece("Hi Sand, what is the temperature", 1000);
+  t.piece("in step 5", 1200);
+  t.piece("5 milliliters of acetone", 1350);
+  t.answerTo(1, { for_sand: true, complete: false, said: "what is the temperature", requests: [column(2, "Annealing temperature")] }, 1500);
+  t.answer({ ...forSand(column(5, "Annealing temperature")), said: "what is the temperature in step 5" }, 1900);
+  t.time(1350 + SETTLE_MS);
+  assert.deepEqual(t.log.taken.map((x) => [x.words, x.pieces]), [["what is the temperature in step 5", [1000, 1200]]]);
 });
 
 test("pieces heard while a question is read are taken out again when they were not its rest", () => {

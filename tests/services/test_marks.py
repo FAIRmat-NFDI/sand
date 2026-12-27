@@ -99,36 +99,28 @@ def test_the_note_without_what_was_said_to_sand():
     )
 
 
-def test_a_call_that_is_no_wake_word_is_marked_from_the_requests_words():
+def test_the_part_of_a_piece_that_was_said_to_sand_is_marked():
     # "Hi, son": sand's name misheard; what was said before it is the note's
     piece = 'The speed is 4000. Hi, son. Go to step five.'
     taken = [Utterance(piece, words='Hi, son. Go to step five.')]
     assert (
         mark_requests(piece, taken) == 'The speed is 4000. «Hi, son. Go to step five.»'
     )
-    # the words go on in the next piece: this piece's end is their start
-    first = 'Okay. Hi, son. What is the'
-    taken = [Utterance(first, words='Hi, son. What is the material name?')]
-    assert mark_requests(first, taken) == 'Okay. «Hi, son. What is the»'
-    # a piece with none of the request's words is the note's
-    taken = [Utterance('go to step 5.', words='something else')]
-    assert mark_requests('dry. go to step 5.', taken) == 'dry. go to step 5.'
-
-
-def test_only_the_requests_words_are_marked_when_dictation_is_around_them():
-    # one piece, no pause: the reader cut the request out of it
+    # dictation after the request, in the same piece
     piece = 'Hi sand, go to step five. The rotation speed is 4000.'
     taken = [Utterance(piece, words='go to step five.')]
     assert (
         mark_requests(piece, taken)
         == '«Hi sand, go to step five.» The rotation speed is 4000.'
     )
-    # over two pieces: the first from its wake word, the second to the words' end
+    # over two pieces, each with its part
     text = 'Okay. Hi sand, what is the material name in step nine? It is silver.'
-    words = 'what is the material name in step nine?'
     taken = [
-        Utterance('Okay. Hi sand, what is the material name', words=words),
-        Utterance('in step nine? It is silver.', words=words),
+        Utterance(
+            'Okay. Hi sand, what is the material name',
+            words='what is the material name',
+        ),
+        Utterance('in step nine? It is silver.', words='in step nine?'),
     ]
     assert mark_requests(text, taken) == (
         'Okay. «Hi sand, what is the material name» «in step nine?» It is silver.'
@@ -139,19 +131,9 @@ def test_only_the_requests_words_are_marked_when_dictation_is_around_them():
     assert mark_requests(text, taken) == 'dry. «Hi Sand. go to step 5.» then annealing.'
 
 
-def test_dictation_heard_while_a_request_was_read_is_not_marked():
-    # three pieces joined before the first reading; the reader cut the request
-    text = 'Hi Sand, what is the material name? The rotation speed is 4000.'
-    words = 'what is the material name?'
-    taken = [
-        Utterance('Hi Sand, what is the', words=words),
-        Utterance('material name?', words=words),
-        Utterance('The rotation speed is 4000.', words=words),
-    ]
-    assert mark_requests(text, taken) == (
-        '«Hi Sand, what is the» «material name?» The rotation speed is 4000.'
-    )
-    # a piece in the middle of the words is marked whole
-    words = 'what is the material name in step nine?'
-    taken = [Utterance('material name', words=words)]
-    assert mark_requests('a material name b', taken) == 'a «material name» b'
+def test_a_part_that_is_not_in_the_piece_marks_nothing():
+    taken = [Utterance('5 milliliters of acetone', words='in step 5')]
+    text = 'in step 5 5 milliliters of acetone'
+    assert mark_requests(text, taken) == text
+    taken = [Utterance('go to step 5.', words='something else')]
+    assert mark_requests('dry. go to step 5.', taken) == 'dry. go to step 5.'

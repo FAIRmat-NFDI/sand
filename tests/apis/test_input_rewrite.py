@@ -393,10 +393,16 @@ async def test_a_recording_carries_the_assistants_log(services):
         ],
         # decided after the piece (the reader's answer); `pieces` says which
         'requests': [
-            {'at': 2.6, 'words': 'go to step 5', 'taken': True, 'pieces': [2.0]},
+            {
+                'at': 2.6,
+                'words': 'go to step 5.',
+                'taken': True,
+                'pieces': [{'at': 2.0, 'text': 'go to step 5.'}],
+            },
             # a log that is not as the page writes it marks nothing
             {'at': 2.7, 'words': 'x', 'taken': True, 'pieces': 5},
-            {'at': 2.8, 'words': 'x', 'taken': True, 'pieces': [[1], None, 'a']},
+            {'at': 2.8, 'words': 'x', 'taken': True, 'pieces': [[1], None, 'a', 2.0]},
+            {'at': 2.9, 'words': 'x', 'taken': True, 'pieces': [{'at': 'x'}]},
         ],
     }
     async with api(services) as client:

@@ -37,146 +37,182 @@ export function newState() {
   return { pending: false, pendingUntil: 0, open: null, followUpUntil: 0, answered: "", reads: 0 };
 }
 
-// The open request: {words, sure (sand's name was heard), named (a name
-// sand's is taken for was heard), after (the request answered just
-// before, when these words came without a call), at: the first piece's time, last: when
-// words were last heard, pieces: the times of its pieces, read: the
-// number of its last reading asked, reading: that reading once it came,
-// queue: pieces heard while the first reading is awaited, before: the
-// words, pieces, reading and last as they were before the last pieces
-// were joined, note: the words also hold a change for the note}.
+// The open request:
+//   parts [{at, text}]: the pieces it is made of, each with the words it
+//     gave (a part of that piece as heard). Only pieces a reading took
+//     for the request are in it.
+//   reading: the reader's reading of those words, null until it comes.
+//   candidate {parts}: pieces heard after, read together with the
+//     request to see whether they are its rest; they become parts only
+//     when that reading says so.
+//   queue: pieces heard while a reading is on its way.
+//   sure, named: how sand was called. after: the request answered just
+//   before, when these words came without a call. at: when it began.
+//   last: when its words were last heard. read: the number of the
+//   reading on its way.
 //
 // host.read(words, sure, read, before): ask the reader; `before` is
 //   the request answered just before, for words said without a call in
 //   the window after it ("in step nine" alone says nothing); its answer
 //   comes back through decideReading with the same `read`.
-// host.take(open, requests, why): act on the requests and reply;
-//   open.words are then the request's own, as the reader cut them, and
-//   are not to be marked in the note when open.note.
-// host.skip(open, why): only log.
+// host.take(said, requests, why): act on the requests and reply.
+// host.skip(said, why): only log.
+//   said {words, sure, pieces [{at, text}], marked}: the request's own
+//   words, piece by piece. marked: they were said to sand and are to be
+//   marked so in the note. Never the words of a piece no reading took
+//   for the request: those are the note's.
+
+const wordsOf = (parts) => parts.map((p) => p.text).join(" ");
 
 function open(state, words, { sure, named }, now, host) {
   const after = !named && now < state.followUpUntil ? state.answered : "";
-  state.open = { words, sure, named, after, at: now, last: now, pieces: [now], read: 0, reading: null, queue: [], before: null, note: false };
-  ask(state, host);
+  state.open = { parts: [{ at: now, text: words }], sure, named, after, at: now, last: now, read: 0, reading: null, candidate: null, queue: [] };
+  ask(state, state.open.parts, host);
 }
 
-function ask(state, host) {
+function ask(state, parts, host) {
   const o = state.open;
   o.read = ++state.reads;
-  o.reading = null;
-  host.read(o.words, o.sure, o.read, o.after);
+  host.read(wordsOf(parts), o.sure, o.read, o.after);
 }
 
-const unknown = (requests) => requests.every((r) => r.kind === "unknown");
+const known = (requests) => requests.filter((r) => r.kind !== "unknown");
+const isEdit = (r) => r.kind === "unknown" && r.why === "edit";
+// how long a reading's words wait for more: they are cut, or a
+// question that may go on; a command does not wait
+const waitOf = (reading) => (!reading.complete ? HOLD_MS : reading.requests.some((r) => r.kind === "query") ? SETTLE_MS : 0);
 
-// When the open request is settled if nothing more is heard; Infinity
-// while its reading is awaited (the reader has its own time limit).
+// When the open request is settled if nothing more happens. While a
+// reading is on its way that is the longest wait: the reader has its
+// own time limit, well before it.
 export function dueAt(state) {
   const o = state.open;
-  if (!o || !o.reading) return Infinity;
+  if (!o) return Infinity;
+  if (!o.reading || o.candidate) return o.at + MAX_HOLD_MS;
   if (o.reading.failed) return o.last;
-  const { complete, requests } = o.reading;
-  // only a question waits: it may go on
-  const wait = !complete ? HOLD_MS : requests.some((r) => r.kind === "query") ? SETTLE_MS : 0;
-  return Math.min(o.at + MAX_HOLD_MS, o.last + wait);
+  return Math.min(o.at + MAX_HOLD_MS, o.last + waitOf(o.reading));
+}
+
+// The parts of the pieces that are the request's own words, as the
+// reader cut them out of all the words ("go to step five. The rotation
+// speed is 4000." is "go to step five."). null: they are not in the
+// words.
+function cut(parts, said) {
+  const from = wordsOf(parts).indexOf(said);
+  if (from < 0) return null;
+  const to = from + said.length;
+  const own = [];
+  let at = 0;
+  for (const part of parts) {
+    const [start, end] = [Math.max(from, at), Math.min(to, at + part.text.length)];
+    if (start < end) own.push({ at: part.at, text: part.text.slice(start - at, end - at).trim() });
+    at += part.text.length + 1;
+  }
+  return own.filter((p) => p.text);
 }
 
 // The open request ends here: acted on, answered, or dropped.
 // superseded: the user called sand again before it was settled.
-function settle(state, now, host, superseded = false) {
+// unread: pieces that may have been its rest were not read (the reader
+// failed on them, or did not answer in time).
+function settle(state, now, host, { superseded = false, unread = false } = {}) {
   const o = state.open;
   state.open = null;
   const reading = o.reading;
-  const reply = (requests, why) => {
-    // the request's own words, when the reader found dictation around
-    // them ("go to step five. The rotation speed is 4000.")
-    const said = reading?.said;
-    if (said && o.words.includes(said)) o.words = said;
-    host.take(o, requests, why);
+  const said = (parts, marked) => ({ words: wordsOf(parts), sure: o.sure, pieces: parts, marked });
+  const skip = (why) => host.skip(said(o.parts, false), why);
+  const reply = (requests, why, parts, marked) => {
+    const told = said(parts, marked);
+    host.take(told, requests, why);
     state.followUpUntil = now + FOLLOW_UP_MS;
     // with the request it went on from; the reader takes only so much
-    state.answered = (o.after ? `${o.after} ${o.words}` : o.words).slice(-ANSWERED_CHARS);
+    state.answered = (o.after ? `${o.after} ${told.words}` : told.words).slice(-ANSWERED_CHARS);
   };
-  if (!reading) {
-    // the reader is slow: said to sand by name, it gets a line
-    if (o.sure && !superseded) return reply([{ kind: "failed" }], "not read in time");
-    return host.skip(o, superseded ? "called again before it was read" : "not read in time");
-  }
-  if (reading.failed) return o.sure && !superseded ? reply([{ kind: "failed" }], "the reader failed") : host.skip(o, "the reader failed");
-  // told to change the sheet ("sand, set the speed to 4000"): the
-  // note's, like any dictation. No reply, not marked.
-  const edit = (r) => r.kind === "unknown" && r.why === "edit";
-  if (reading.requests.length && reading.requests.every(edit)) return host.skip(o, "a change: left to the note");
-  // next to a request sand knows ("go to step 5 and set the speed to
-  // 4000"): that one is done, and the words stay unmarked for the edit
-  if (reading.requests.some(edit)) o.note = true;
-  const requests = reading.requests.filter((r) => !edit(r));
-  if (!reading.complete && (!requests.length || unknown(requests))) {
-    // "hi sand, what is the" and nothing more
-    if (o.sure && !superseded) return reply([{ kind: "unfinished" }], "the rest never came");
-    return host.skip(o, superseded ? "called again before its rest came" : "the rest never came");
+  // No reading says these words were for sand: nothing of them is
+  // marked. Said to sand by name, the user gets a line.
+  if (!reading || reading.failed) {
+    const why = superseded ? "called again before it was read" : reading ? "the reader failed" : "not read in time";
+    return o.sure && !superseded ? reply([{ kind: "failed" }], why, o.parts, false) : skip(why);
   }
   // dictation or talk to people, sand's name before it or not ("hi sand,
-  // the rotation speed is 4000"): the note's. No reply, not marked.
-  if (!reading.for_sand) return host.skip(o, "not said to sand");
-  if (!requests.length || unknown(requests)) {
+  // the rotation speed is 4000"): the note's. No reply.
+  if (!reading.for_sand) return skip("not said to sand");
+  // Told to change the sheet ("sand, set the speed to 4000"): the
+  // note's too. Next to a request sand knows ("go to step 5 and set the
+  // speed to 4000") that one is done, and the words stay unmarked for
+  // the edit.
+  if (reading.requests.length && reading.requests.every(isEdit)) return skip("a change: left to the note");
+  const requests = reading.requests.filter((r) => !isEdit(r));
+  // the request's own words; when the reader's cut cannot be placed in
+  // them, what is the request's is not known: nothing is marked
+  const own = reading.said ? cut(o.parts, reading.said) : o.parts;
+  const parts = own?.length ? own : o.parts;
+  const marked = Boolean(own?.length) && reading.said !== null && requests.length === reading.requests.length;
+  if ((unread || o.candidate) && !superseded) return reply([{ kind: "failed" }], "its rest was not read", parts, marked);
+  if (!reading.complete && !known(requests).length) {
+    // "hi sand, what is the" and nothing more
+    return o.sure && !superseded ? reply([{ kind: "unfinished" }], "the rest never came", parts, marked) : skip(superseded ? "called again before its rest came" : "the rest never came");
+  }
+  if (!known(requests).length) {
     // said to sand, and nothing it knows: by its own name, it gets the
     // sorry line, with the reader's reason (something else, unclear)
-    if (o.sure && !superseded) return reply([requests[0] ?? { kind: "unknown" }], "no request sand knows");
-    return host.skip(o, "no request sand knows");
+    return o.sure && !superseded ? reply([requests[0] ?? { kind: "unknown" }], "no request sand knows", parts, marked) : skip("no request sand knows");
   }
-  return reply(requests, superseded ? "called again" : o.pieces.length > 1 ? "joined over a pause" : "read");
+  return reply(requests, superseded ? "called again" : o.parts.length > 1 ? "joined over a pause" : "read", parts, marked);
 }
 
 function advance(state, now, host) {
   if (state.open && now >= dueAt(state)) settle(state, now, host);
 }
 
-const known = (reading) => (reading.requests ?? []).filter((r) => r.kind !== "unknown");
-// more may follow these words: they are cut, or a question that may go on
-const mayGoOn = (reading) => !reading.failed && (!reading.complete || known(reading).some((r) => r.kind === "query"));
-
-// The pieces [{text, at}] may be the open request's rest: joined to its
-// words and read again. What it was without them is kept (before), for
-// when the reading says they were not.
-function join(state, pieces, host) {
+// Pieces [{text, at}] heard after the request's words may be its rest:
+// read together with it. They are the request's only if that reading
+// says so (decideReading).
+function tryRest(state, pieces, host) {
   const o = state.open;
-  o.before = { words: o.words, pieces: o.pieces, reading: o.reading, last: o.last };
-  o.words = [o.words, ...pieces.map((p) => p.text.trim())].join(" ");
-  o.pieces = [...o.pieces, ...pieces.map((p) => p.at)];
-  o.last = pieces[pieces.length - 1].at;
-  ask(state, host);
+  o.candidate = { parts: [...o.parts, ...pieces.map((p) => ({ at: p.at, text: p.text.trim() }))] };
+  ask(state, o.candidate.parts, host);
 }
 
-// the reader's answer to host.read: {for_sand, complete, requests}, or
-// {failed: true}. One for words that have changed since is dropped.
+// The pieces read with the request were its rest: the reading names
+// another request than before ("... in step nine"), or goes on with
+// words that named none yet ("what is the" | "thickness"). The same
+// request, or none, says they were not ("what is empty" | "rotation
+// speed 4000 for all samples").
+function isRest(before, reading) {
+  const [had, has] = [known(before.requests), known(reading.requests)];
+  if (!had.length) return reading.for_sand;
+  return has.length > 0 && JSON.stringify(has) !== JSON.stringify(had);
+}
+
+// the reader's answer to host.read: {for_sand, complete, said,
+// requests}, or {failed: true}. One for words asked before the last is
+// dropped.
 export function decideReading(state, read, reading, now, host) {
   const o = state.open;
   if (!o || o.read !== read) return;
-  o.reading = reading;
-  const before = o.before;
-  o.before = null;
-  // The joined piece was not the request's rest when the request is
-  // what it was without it ("what is empty" | "rotation speed 4000 for
-  // all samples"): the piece is the note's, the request stands.
-  // Only a reading that came says so: one that failed keeps the joined
-  // words and the failure ("in step nine" must not be answered for the
-  // step before it).
-  if (before?.reading && known(before.reading).length && !reading.failed && (JSON.stringify(known(reading)) === JSON.stringify(known(before.reading)) || !known(reading).length)) {
-    Object.assign(o, before);
-  }
   const queued = o.queue;
   o.queue = [];
-  if (queued.length && mayGoOn(o.reading)) {
-    // heard while the reading was awaited: its rest, read again
-    join(state, queued, host);
-    return;
+  const afresh = () => queued.forEach(({ text, at }) => decidePiece(state, text, at, host));
+  if (o.candidate) {
+    const { parts } = o.candidate;
+    o.candidate = null;
+    // Not the rest, or not known: the request ends as it was, and what
+    // was heard since is decided on its own. A reading that failed
+    // must not answer the request without what may have been its rest.
+    if (reading.failed || !isRest(o.reading, reading)) {
+      settle(state, now, host, { unread: Boolean(reading.failed) });
+      return afresh();
+    }
+    o.parts = parts;
+    o.last = parts[parts.length - 1].at;
   }
+  o.reading = reading;
+  // heard while the reading was on its way: the rest, if more may follow
+  if (queued.length && !reading.failed && waitOf(reading) > 0) return tryRest(state, queued, host);
   if (queued.length) settle(state, now, host);
   else advance(state, now, host);
-  // a command was done: what was said after it is a piece of its own
-  for (const { text, at } of queued) decidePiece(state, text, at, host);
+  afresh();
 }
 
 // the host's timer, at dueAt
@@ -197,20 +233,17 @@ export function decidePiece(state, piece, now, host) {
   if (call.pending) state.pendingUntil = now + CALL_MS;
   // sand's name: a new request, whatever was open
   if (call.named || call.pending) {
-    if (state.open) settle(state, now, host, true);
+    if (state.open) settle(state, now, host, { superseded: true });
     if (call.words) open(state, call.words, call, now, host);
     return;
   }
   // the timer should have fired: a late piece is not its rest
-  if (state.open) advance(state, now, host);
-  if (state.open && now >= state.open.at + MAX_HOLD_MS) settle(state, now, host);
-  if (state.open) {
-    const o = state.open;
-    // not read yet: whether this piece is its rest is known when it is
-    if (!o.reading) {
-      o.queue.push({ text: piece, at: now });
-      o.last = now;
-    } else join(state, [{ text: piece, at: now }], host);
+  advance(state, now, host);
+  const o = state.open;
+  if (o) {
+    // a reading is on its way: what this piece is, is known when it comes
+    if (!o.reading || o.candidate) o.queue.push({ text: piece, at: now });
+    else tryRest(state, [{ text: piece, at: now }], host);
     return;
   }
   // a retry without the call, or a call misheard: the reader says

@@ -36,8 +36,9 @@ export function endAssistant(recording) {
   if (recording !== stateIn) return;
   const log = logs.get(recording);
   if (state.open && log) {
-    const { words, sure, pieces } = state.open;
-    requested(log, performance.now(), { words, sure, request: null, reply: null, taken: false, why: "open, the recording ended", pieces });
+    const { parts, sure } = state.open;
+    const words = parts.map((p) => p.text).join(" ");
+    requested(log, performance.now(), { words, sure, request: null, reply: null, taken: false, why: "open, the recording ended", pieces: parts });
   }
   reset();
   stateIn = null;
@@ -89,18 +90,19 @@ function host(recording) {
         arm(recording);
       });
     },
-    take(open, requests, why) {
+    take(said, requests, why) {
       // one after the other: a step shown is the step the next is about
       const done = requests.map(act);
       const now = performance.now();
       for (const { request, reply } of done) {
-        if (log) requested(log, now, { words: open.words, sure: open.sure, request, reply, taken: !open.note, why, pieces: open.pieces });
+        // taken: said to sand, to be marked so in the note
+        if (log) requested(log, now, { words: said.words, sure: said.sure, request, reply, taken: said.marked, why, pieces: said.pieces });
       }
-      chatReply(open.words, done.map((d) => d.reply).join(" "));
+      chatReply(said.words, done.map((d) => d.reply).join(" "));
       beep(done.some((d) => d.ok) ? "ok" : "error");
     },
-    skip(open, why) {
-      if (log) requested(log, performance.now(), { words: open.words, sure: open.sure, request: null, reply: null, taken: false, why, pieces: open.pieces });
+    skip(said, why) {
+      if (log) requested(log, performance.now(), { words: said.words, sure: said.sure, request: null, reply: null, taken: false, why, pieces: said.pieces });
     },
   };
 }

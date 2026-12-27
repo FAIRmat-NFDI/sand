@@ -8,13 +8,14 @@ commercial one while developing): nothing provider-specific here.
 """
 
 import json
+import re
 import time
 from dataclasses import dataclass
 from http import HTTPStatus
 
 import httpx
 
-PROMPT_VERSION = 'v8'
+PROMPT_VERSION = 'v9'
 TIMEOUT_S = 8.0  # for all tries together: the user waits for the answer
 TRY_TIMEOUT_S = 4.0
 TRIES = 3
@@ -50,7 +51,7 @@ Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "r
 
 Rules:
 - "name": with every "step": N, the type of that step as the sheet lists it ("Spin Coating"), so the number can be checked against it.
-- "samples": in a "column", "empty" or "step" request that is about certain samples, which ones. One or more of: {{"numbers": [4, 5]}} ("sample 4 and sample 5's temperature"), {{"ranges": [[4, 8]]}} ("samples 4 to 8"), {{"first": 3}}, {{"last": 2}}, {{"all": true}} ("for each sample", "sample by sample", "which sample has which"), {{"where": {{"step": N, "column": "<a column of step N>", "value": "<value>"}}}} for a group named by a value ("the 20 minute ones", "the samples with PbI2"; a group of the Experiment Info is step 0). Leave "samples" out when no samples are named: the answer is then for the column as a whole.
+- "samples": in a "column", "empty" or "step" request that is about certain samples, which ones. One or more of: {{"numbers": [4, 5]}} ("sample 4 and sample 5's temperature"; a sample named otherwise as it is said: ["A1"]), {{"ranges": [[4, 8]]}} ("samples 4 to 8"), {{"first": 3}}, {{"last": 2}}, {{"all": true}} ("for each sample", "sample by sample", "which sample has which"), {{"where": {{"step": N, "column": "<a column of step N>", "value": "<value>"}}}} for a group named by a value ("the 20 minute ones", "the samples with PbI2"; a group of the Experiment Info is step 0). Leave "samples" out when no samples are named: the answer is then for the column as a whole.
 - "anchor": in a "column" request, when the user says which cell they mean by a value next to it and not by the column's number ("the volume of the acetone", "the thickness of the C60", "how long was the isopropanol cleaning"): {{"column": "<a column of that step that would hold that value, e.g. Solvent 1 name>", "value": "<the value as said>"}}. "column" is then any one of the numbered columns asked for ("Solvent 1 volume"): sand finds the number from the sheet. Leave it out when the column is named plainly.
 - A step may be named by its number or by its type. When both are said and disagree, trust the number.
 - A question that names no step is about the step on the screen.
@@ -132,24 +133,30 @@ def _request(raw: object) -> dict | None:
             return go if has_step else None
         return {'kind': kind, 'action': raw['action']}
     if kind == 'query' and raw.get('query') in QUERIES:
-        request = {'kind': kind, 'query': raw['query']}
-        if has_step:
-            request['step'] = step
-            request.update(_name(raw))
-        if raw['query'] in ('empty', 'step'):
-            request.update(_samples(raw))
-        if raw['query'] in ('column', 'which'):
-            if not isinstance(raw.get('column'), str) or not raw['column'].strip():
-                return None
-            request['column'] = raw['column'].strip()
-            if raw['query'] == 'which':
-                # null: the samples where it is empty
-                request['value'] = _text(raw.get('value')) or None
-            else:
-                request.update(_samples(raw))
-                request.update(_anchor(raw))
-        return request
+        return _query(raw, {'step': step, **_name(raw)} if has_step else {})
     return _unknown(raw) if kind == 'unknown' else None
+
+
+def _query(raw: dict, step: dict) -> dict | None:
+    query = raw['query']
+    request = {'kind': 'query', 'query': query, **step}
+    if query in ('column', 'which'):
+        if not _text(raw.get('column')):
+            return None
+        request['column'] = _text(raw['column'])
+    if query == 'which':
+        # null: the samples where it is empty
+        request['value'] = _text(raw.get('value')) or None
+    if query == 'column':
+        request.update(_anchor(raw))
+    if query in ('column', 'empty', 'step'):
+        samples = _samples(raw)
+        # samples named, and nothing of it understood: not the answer
+        # for all of them
+        if samples is None:
+            return None
+        request.update(samples)
+    return request
 
 
 def _name(raw: dict) -> dict:
@@ -160,6 +167,7 @@ def _name(raw: dict) -> dict:
 
 
 MAX_LISTED = 50  # sample numbers or ranges in one request
+MAX_LABEL = 20
 
 
 def _positive(value: object) -> bool:
@@ -197,17 +205,29 @@ def _anchor(raw: dict) -> dict:
     return {'anchor': found}
 
 
-def _samples(raw: dict) -> dict:
+def _label(value: object) -> int | str | None:
+    """A sample as it is named: its number, or a label like "A1"."""
+    if isinstance(value, str) and value.strip().isdecimal():
+        value = int(value.strip())
+    if _positive(value):
+        return value
+    return value.strip()[:MAX_LABEL] or None if isinstance(value, str) else None
+
+
+def _samples(raw: dict) -> dict | None:
     """Which samples a request is about: {numbers, ranges, first, last,
-    all, where}, only the keys that are given and well formed."""
+    all, where}, only the keys that are given and well formed. {} when
+    none are named, None when what is named is not understood."""
     named = raw.get('samples')
+    if not named:
+        return {}
     if isinstance(named, list):
         named = {'numbers': named}
     if not isinstance(named, dict):
-        return {}
+        return None
     chosen: dict = {}
     numbers = named.get('numbers') if isinstance(named.get('numbers'), list) else []
-    numbers = list(dict.fromkeys(n for n in numbers if _positive(n)))[:MAX_LISTED]
+    numbers = list(dict.fromkeys(filter(None, map(_label, numbers))))[:MAX_LISTED]
     if numbers:
         chosen['numbers'] = numbers
     ranges = named.get('ranges') if isinstance(named.get('ranges'), list) else []
@@ -226,7 +246,8 @@ def _samples(raw: dict) -> dict:
     where = _where(named.get('where'))
     if where:
         chosen['where'] = where
-    return {'samples': chosen} if chosen else {}
+    # named, and nothing of it understood: not the column as a whole
+    return {'samples': chosen} if chosen else None
 
 
 def _unknown(raw: dict) -> dict:
@@ -234,10 +255,23 @@ def _unknown(raw: dict) -> dict:
     return {'kind': 'unknown', 'why': why} if why in WHYS else {'kind': 'unknown'}
 
 
+def _placed(part: str, said: str) -> str | None:
+    """The part of `said` the model copied as the request, in `said`'s
+    own letters: models change case and spaces. None: not in it."""
+    words = part.split()
+    if not words:
+        return None
+    found = re.search(r'\s+'.join(map(re.escape, words)), said, re.IGNORECASE)
+    return found.group(0) if found else None
+
+
 def checked(answer: object, said: str = '') -> dict:
     """The model's answer in the shape the page gets; what does not fit
     is dropped, a request of no known shape is 'unknown'. `said`: the
-    words it read; the part it calls the request must be in them."""
+    words it read. The answer's "said" is the part of them that is the
+    request: '' when the model names none (all of them are), None when
+    it names one that is not in the words (which part is, is then not
+    known)."""
     if not isinstance(answer, dict):
         return {'for_sand': False, 'complete': True, 'said': '', 'requests': []}
     part = answer.get('said')
@@ -249,8 +283,7 @@ def checked(answer: object, said: str = '') -> dict:
     return {
         'for_sand': for_sand,
         'complete': answer.get('complete') is not False,
-        # not in the words as said: the page takes all of them
-        'said': part if raw and part in said else '',
+        'said': _placed(part, said) if raw and part else '',
         'requests': [_request(r) or {'kind': 'unknown'} for r in raw],
     }
 

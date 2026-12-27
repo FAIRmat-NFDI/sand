@@ -38,8 +38,9 @@ class Utterance:
 
     text: str
     pending: bool = False
-    # The request's words (they may span several pieces): the piece is
-    # marked where they are in it. '' = the whole piece.
+    # The part of the piece that was said to sand, as the page cut it
+    # ("go to step five." of "go to step five. The speed is 4000.").
+    # '' = the whole piece.
     words: str = ''
 
 
@@ -64,42 +65,10 @@ def mark_stop(transcript: str) -> str:
     return _wrap(transcript, said.start(), end)
 
 
-def _boundary(text: str, at: int) -> bool:
-    return at in (0, len(text)) or not (text[at - 1].isalnum() and text[at].isalnum())
-
-
-def _span(said: str, words: str) -> tuple[int, int] | None:
-    """Where the request's words are in the piece: all of them, their
-    start (the piece ends in it), their end (the piece starts with it),
-    the whole piece (it is in their middle, or no words are given).
-    None: the piece has none of them (dictation heard while the request
-    was read, which the reader left out of it)."""
-    words = words.strip()
-    if not words:
-        return 0, len(said)
-    at = said.find(words)
-    if at >= 0:
-        # with the sentence mark that ends them
-        end = at + len(words)
-        while end < len(said) and said[end] in '.,?!':
-            end += 1
-        return at, end
-    for start in range(1, len(said)):
-        if said[start].isspace() or not _boundary(said, start):
-            continue
-        if words.startswith(said[start:]):
-            return start, len(said)
-    for end in range(len(said) - 1, 0, -1):
-        if said[end - 1].isspace() or not _boundary(said, end):
-            continue
-        if words.endswith(said[:end]):
-            return 0, end
-    return (0, len(said)) if said in words else None
-
-
 def mark_requests(transcript: str, utterances: list[Utterance]) -> str:
-    """Each utterance marked from its wake word to its end; a pending one
-    whole, with the wake word that ends the text before it. Utterances
+    """Each utterance marked from its wake word to its end, or the part
+    of it that was said to sand (`words`); a pending one with the wake
+    word that ends the text before it. Utterances
     are in the order said and found in that order, so a repeated piece
     marks the one meant. One not found is left as it is."""
     marked = transcript
@@ -109,10 +78,11 @@ def mark_requests(transcript: str, utterances: list[Utterance]) -> str:
         start = marked.find(said, cursor) if said else -1
         if start < 0:
             continue
-        span = _span(said, utterance.words)
-        if span is None:
+        # the part said to sand; one that is not in the piece marks nothing
+        first = said.find(utterance.words.strip())
+        if first < 0:
             continue
-        first, last = span
+        last = first + len(utterance.words.strip() or said)
         end = start + last
         if utterance.pending and first == 0:
             wake = _WAKE_AT_END.search(marked, 0, start)

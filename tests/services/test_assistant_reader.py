@@ -96,10 +96,15 @@ def test_the_models_answer_is_checked_into_the_list_of_requests():
 
     def samples(named):
         got = checked({'for_sand': True, 'requests': [{**some, 'samples': named}]})
-        return got['requests'][0].get('samples')
+        request = got['requests'][0]
+        return 'unknown' if request['kind'] == 'unknown' else request.get('samples')
 
     assert samples([4, '5', 4, 0, 5]) == {'numbers': [4, 5]}
-    assert samples('all') is None
+    # named and not understood: no request, not the column as a whole
+    assert samples('all') == 'unknown'
+    assert samples({'numbers': [0, None]}) == 'unknown'
+    assert samples({'numbers': ['A1', ' 7 ']}) == {'numbers': ['A1', 7]}
+    assert samples([]) is None
     assert samples({'ranges': [[8, 4], [1], [2, 'x']], 'first': 3, 'last': 0}) == {
         'ranges': [[4, 8]],
         'first': 3,
@@ -109,7 +114,7 @@ def test_the_models_answer_is_checked_into_the_list_of_requests():
     assert samples({'where': where}) == {
         'where': {'column': 'Variation', 'value': '20', 'step': 0}
     }
-    assert samples({'where': {'column': 'Variation'}}) is None
+    assert samples({'where': {'column': 'Variation'}}) == 'unknown'
     # the value next to the cell that says which cell is meant
     anchor = {'column': ' Solvent 1 name ', 'value': 'acetone'}
     got = checked({'for_sand': True, 'requests': [{**some, 'anchor': anchor}]})
@@ -163,7 +168,12 @@ def test_the_models_answer_is_checked_into_the_list_of_requests():
     heard = 'go to step two. The rotation speed is 4000.'
     cut = {'for_sand': True, 'said': ' go to step two. ', 'requests': [GO]}
     assert checked(cut, heard)['said'] == 'go to step two.'
-    assert checked({**cut, 'said': 'go to step 2'}, heard)['said'] == ''
+    # in the words' own letters, whatever the model's case and spaces
+    assert (
+        checked({**cut, 'said': 'Go  to step two'}, heard)['said'] == 'go to step two'
+    )
+    # a part that is not in the words: which part is the request is not known
+    assert checked({**cut, 'said': 'go to step 2'}, heard)['said'] is None
     assert checked({**cut, 'requests': []}, heard)['said'] == ''
 
 

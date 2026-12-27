@@ -14,8 +14,8 @@ export function heard(log, text, now, pending) {
   log.heard.push({ at: seconds(now - log.startedAt), text, pending: Boolean(pending) });
 }
 
-// `pieces`: the times of the utterances the words came from (`at` of
-// `heard`), for whoever marks them in the note
+// `pieces` [{at, text}]: the utterances the words came from (`at` as in
+// `heard`) and the words each gave, for whoever marks them in the note
 export function requested(log, now, { words, sure, request, reply, taken, why, pieces }) {
   log.requests.push({
     at: seconds(now - log.startedAt),
@@ -25,7 +25,7 @@ export function requested(log, now, { words, sure, request, reply, taken, why, p
     reply,
     taken,
     ...(why ? { why } : {}),
-    ...(pieces ? { pieces: pieces.map((at) => seconds(at - log.startedAt)) } : {}),
+    ...(pieces ? { pieces: pieces.map((p) => ({ at: seconds(p.at - log.startedAt), text: p.text })) } : {}),
   });
 }
 
