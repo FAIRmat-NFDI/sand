@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { NO_EDIT, OUT_OF_SCOPE, UNCLEAR, answer, checkRequest, feedbackLine, grounded, matchColumn, sheetOutline, sorryLine } from "../../src/sand/apis/static/assistant/assistant-logic.js";
+import { OUT_OF_SCOPE, UNCLEAR, answer, checkRequest, feedbackLine, grounded, matchColumn, sheetOutline, sorryLine } from "../../src/sand/apis/static/assistant/assistant-logic.js";
 
 const PAGES = [
   { position: 0, label: "Experiment Info", title: "Experiment Info", sub: ["42 samples"], rows: [{ name: "Batch", value: "275nmPbI2" }], unfilled: ["Notes"] },
@@ -59,8 +59,7 @@ test("a reader's request is checked against the sheet", () => {
   assert.deepEqual(missing, { kind: "query", query: "nocolumn", step: 1, said: "rotation speed" });
   assert.equal(answer(missing, PAGES).text, "Step 1, Cleaning UV-Ozone has no rotation speed.");
   // why a request is none sand knows is kept for its line
-  assert.deepEqual(check({ kind: "unknown", why: "edit", step: 3 }), { kind: "unknown", why: "edit" });
-  assert.equal(sorryLine({ kind: "unknown", why: "edit" }), NO_EDIT);
+  assert.deepEqual(check({ kind: "unknown", why: "outside", step: 3 }), { kind: "unknown", why: "outside" });
   assert.equal(sorryLine({ kind: "unknown", why: "outside" }), OUT_OF_SCOPE);
   assert.equal(sorryLine({ kind: "unknown" }), UNCLEAR);
   // a step the sheet does not have: the answer says so

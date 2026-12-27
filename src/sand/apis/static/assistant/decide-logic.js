@@ -90,6 +90,11 @@ function settle(state, now, host, superseded = false) {
     return host.skip(o, superseded ? "called again before it was read" : "not read in time");
   }
   if (reading.failed) return o.sure && !superseded ? reply([{ kind: "failed" }], "the reader failed") : host.skip(o, "the reader failed");
+  // told to change the sheet ("sand, set the speed to 4000"): the
+  // note's, like any dictation. No reply, not marked.
+  const edit = (r) => r.kind === "unknown" && r.why === "edit";
+  if (reading.requests.length && reading.requests.every(edit)) return host.skip(o, "a change: left to the note");
+  reading.requests = reading.requests.filter((r) => !edit(r));
   if (!reading.complete && (!reading.requests.length || unknown(reading.requests))) {
     // "hi sand, what is the" and nothing more
     if (o.sure && !superseded) return reply([{ kind: "unfinished" }], "the rest never came");

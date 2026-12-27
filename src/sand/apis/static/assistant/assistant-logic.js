@@ -11,7 +11,6 @@ const SOME_EMPTY = " · some empty"; // as lab-logic.js ends a partly filled val
 // an experiment.
 export const UNCLEAR = "Sorry, I did not understand.";
 export const OUT_OF_SCOPE = "Sorry, I cannot do that.";
-export const NO_EDIT = "I cannot change the sheet. It stays in your note.";
 export const UNFINISHED = "Sorry, I did not catch the rest.";
 export const FAILED = "Sorry, I cannot answer right now.";
 
@@ -103,7 +102,6 @@ export function checkRequest(request, pages, index) {
 
 // the line for a request that is none sand knows
 export function sorryLine(request) {
-  if (request.why === "edit") return NO_EDIT;
   if (request.why === "outside") return OUT_OF_SCOPE;
   return UNCLEAR;
 }

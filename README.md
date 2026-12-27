@@ -272,10 +272,12 @@ without it sand does not answer.
 | "hey sand, stop recording" | stops, as in voice mode |
 
 - **Sand knows only this draft, and says in a short line why it does
-  nothing:** "Sorry, I cannot do that." (something else), "I cannot
-  change the sheet. It stays in your note." (a change), "Step 5, Close
+  nothing:** "Sorry, I cannot do that." (something else), "Step 5, Close
   Space Sublimation has no rotation speed." (a column the step does not
   have), "Sorry, I did not understand."
+- **Sand does not change the sheet, and does not answer when told to**
+  ("hi sand, set the rotation speed to 4000"): the words stay in your
+  note like anything else you dictate.
 - **Going to another step to look does not change your note.** Its label
   stays the step you started on; what you say decides what is updated.
 - **A pause right after "hi sand" is fine:** the next thing you say is

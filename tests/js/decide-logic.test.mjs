@@ -126,10 +126,21 @@ test("sand's own name and nothing it knows: the sorry line", () => {
   t.answer(forSand({ kind: "unknown" }), 1400);
   assert.deepEqual(t.log.taken.map((x) => [x.requests, x.why]), [[[{ kind: "unknown" }], "no request sand knows"]]);
   // the reader's reason goes with it
+  const out = talk();
+  out.piece("Hi Sand, start a timer.", 1000);
+  out.answer(forSand({ kind: "unknown", why: "outside" }), 1400);
+  assert.deepEqual(out.log.taken.map((x) => x.requests), [[{ kind: "unknown", why: "outside" }]]);
+  // told to change the sheet: the note's, no reply
   const edit = talk();
   edit.piece("Hi Sand, set the rotation speed to 4000.", 1000);
   edit.answer(forSand({ kind: "unknown", why: "edit" }), 1400);
-  assert.deepEqual(edit.log.taken.map((x) => x.requests), [[{ kind: "unknown", why: "edit" }]]);
+  assert.deepEqual(edit.log.taken, []);
+  assert.deepEqual(edit.log.skipped.map((x) => x.why), ["a change: left to the note"]);
+  // next to a request sand knows, only that one is done
+  const both = talk();
+  both.piece("Hi Sand, go to step 5 and set the speed to 4000.", 1000);
+  both.answer(forSand(go(5), { kind: "unknown", why: "edit" }), 1400);
+  assert.deepEqual(both.log.taken.map((x) => x.requests), [[go(5)]]);
   const failed = talk();
   failed.piece("Hi Sand, next step.", 1000);
   failed.answer({ failed: true }, 1400);
