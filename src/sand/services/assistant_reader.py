@@ -133,9 +133,12 @@ def _request(raw: object) -> dict | None:
                 return None
             request['column'] = raw['column'].strip()
         return request
-    if kind == 'unknown' and raw.get('why') in WHYS:
-        return {'kind': 'unknown', 'why': raw['why']}
-    return {'kind': 'unknown'} if kind == 'unknown' else None
+    return _unknown(raw) if kind == 'unknown' else None
+
+
+def _unknown(raw: dict) -> dict:
+    why = raw.get('why')
+    return {'kind': 'unknown', 'why': why} if why in WHYS else {'kind': 'unknown'}
 
 
 def checked(answer: object, said: str = '') -> dict:
