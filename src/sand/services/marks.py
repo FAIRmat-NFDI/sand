@@ -68,10 +68,12 @@ def _boundary(text: str, at: int) -> bool:
     return at in (0, len(text)) or not (text[at - 1].isalnum() and text[at].isalnum())
 
 
-def _span(said: str, words: str) -> tuple[int, int]:
+def _span(said: str, words: str) -> tuple[int, int] | None:
     """Where the request's words are in the piece: all of them, their
-    start (the piece ends in it), their end (the piece starts with it);
-    else the whole piece (a piece in their middle, or words not given)."""
+    start (the piece ends in it), their end (the piece starts with it),
+    the whole piece (it is in their middle, or no words are given).
+    None: the piece has none of them (dictation heard while the request
+    was read, which the reader left out of it)."""
     words = words.strip()
     if not words:
         return 0, len(said)
@@ -92,7 +94,7 @@ def _span(said: str, words: str) -> tuple[int, int]:
             continue
         if words.endswith(said[:end]):
             return 0, end
-    return 0, len(said)
+    return (0, len(said)) if said in words else None
 
 
 def mark_requests(transcript: str, utterances: list[Utterance]) -> str:
@@ -107,7 +109,10 @@ def mark_requests(transcript: str, utterances: list[Utterance]) -> str:
         start = marked.find(said, cursor) if said else -1
         if start < 0:
             continue
-        first, last = _span(said, utterance.words)
+        span = _span(said, utterance.words)
+        if span is None:
+            continue
+        first, last = span
         end = start + last
         if utterance.pending and first == 0:
             wake = _WAKE_AT_END.search(marked, 0, start)
