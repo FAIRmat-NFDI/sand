@@ -54,20 +54,15 @@ test("a reader's request is checked against the sheet", () => {
   assert.deepEqual(check({ kind: "query", query: "empty" }), { kind: "query", query: "empty", step: 2 });
   assert.deepEqual(check({ kind: "query", query: "where", step: 7 }), { kind: "query", query: "where", step: 2 });
   assert.deepEqual(check({ kind: "query", query: "samples" }), { kind: "query", query: "samples", step: 0 });
-  // a column no step has: the answer says what the step does have
-  const nowhere = check(column(1, "boiling point"));
-  assert.deepEqual(nowhere, { kind: "query", query: "elsewhere", step: 1, said: "boiling point", elsewhere: [] });
-  assert.match(answer(nowhere, PAGES).text, /^I did not find "boiling point" in Step 1, Cleaning UV-Ozone\. It has: .*time/);
+  // a column the step does not have is said so, in a short line
+  const missing = check(column(1, "rotation speed"));
+  assert.deepEqual(missing, { kind: "query", query: "nocolumn", step: 1, said: "rotation speed" });
+  assert.equal(answer(missing, PAGES).text, "Step 1, Cleaning UV-Ozone has no rotation speed.");
   // why a request is none sand knows is kept for its line
   assert.deepEqual(check({ kind: "unknown", why: "edit", step: 3 }), { kind: "unknown", why: "edit" });
   assert.equal(sorryLine({ kind: "unknown", why: "edit" }), NO_EDIT);
   assert.equal(sorryLine({ kind: "unknown", why: "outside" }), OUT_OF_SCOPE);
   assert.equal(sorryLine({ kind: "unknown" }), UNCLEAR);
-  // a column of another step: the answer says where it is, not its value
-  const elsewhere = check(column(1, "rotation speed"));
-  assert.deepEqual(elsewhere, { kind: "query", query: "elsewhere", step: 1, said: "rotation speed", elsewhere: [2] });
-  assert.equal(answer(elsewhere, PAGES).text, "Step 1, Cleaning UV-Ozone has no rotation speed. It is in step 2.");
-  assert.equal(answer({ ...elsewhere, elsewhere: [0, 2, 3] }, PAGES).text, "Step 1, Cleaning UV-Ozone has no rotation speed. It is in the Experiment Info, step 2 and step 3.");
   // a step the sheet does not have: the answer says so
   assert.deepEqual(check(column(9, "rotation speed")), { kind: "query", query: "step", step: 9 });
   assert.deepEqual(check({ kind: "action", action: "step", step: 9 }), { kind: "action", action: "step", step: 9 });
@@ -110,7 +105,7 @@ test("answers come from the pages and name their facts", () => {
   );
   assert.equal(ask({ kind: "query", query: "samples" }).text, "42 samples.");
   assert.equal(ask({ kind: "query", query: "where" }).text, "Step 2, Spin Coating.");
-  assert.equal(ask({ kind: "query", query: "step", step: 9 }).text, "There is no step 9. The last step is 2.");
+  assert.equal(ask({ kind: "query", query: "step", step: 9 }).text, "No step 9. The last is 2.");
 });
 
 test("every answer is grounded; a made-up value is not", () => {
