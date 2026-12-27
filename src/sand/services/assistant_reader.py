@@ -15,7 +15,10 @@ from http import HTTPStatus
 import httpx
 
 PROMPT_VERSION = 'v3'
-TIMEOUT_S = 8.0  # the user waits for the answer
+TIMEOUT_S = 8.0  # for all tries together: the user waits for the answer
+TRY_TIMEOUT_S = 4.0
+TRIES = 3
+SERVER_ERROR = 500
 
 ACTIONS = ('step', 'next', 'previous')
 QUERIES = ('column', 'empty', 'step', 'samples', 'where')
@@ -162,6 +165,31 @@ def _json(text: str) -> object:
         return None
 
 
+class _Refused(ReaderError):
+    """The model's server refused the request (a wrong key, a wrong
+    model name): asking again changes nothing."""
+
+
+async def _ask(client: httpx.AsyncClient, url: str, body: dict, headers: dict) -> dict:
+    """One call → the JSON object the model wrote."""
+    try:
+        response = await client.post(url, json=body, headers=headers)
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        raise ReaderError(f'the model is not reachable: {exc!r}') from exc
+    status = response.status_code
+    if status != HTTPStatus.OK:
+        busy = status == HTTPStatus.TOO_MANY_REQUESTS or status >= SERVER_ERROR
+        raise (ReaderError if busy else _Refused)(f'the model answered {status}')
+    try:
+        text = response.json()['choices'][0]['message']['content']
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        raise ReaderError('the model gave no answer') from exc
+    answer = _json(text) if isinstance(text, str) else None
+    if not isinstance(answer, dict):
+        raise ReaderError('the model did not answer in JSON')
+    return answer
+
+
 async def read(  # noqa: PLR0913
     reader: Reader,
     said: str,
@@ -174,7 +202,10 @@ async def read(  # noqa: PLR0913
 ) -> dict:
     """→ {for_sand, complete, said, requests, seconds}. `before`: the request
     sand answered just before these words, when they came without a
-    call. `transport`: tests."""
+    call. `transport`: tests.
+
+    An answer that is no JSON, or a server that fails, is asked again, up
+    to TRIES times within TIMEOUT_S: the user is waiting."""
     body = {
         'model': reader.model,
         'messages': [
@@ -187,21 +218,22 @@ async def read(  # noqa: PLR0913
         'response_format': {'type': 'json_object'},
     }
     headers = {'Authorization': f'Bearer {reader.api_key}'} if reader.api_key else {}
+    url = f'{reader.url.rstrip("/")}/chat/completions'
     start = time.monotonic()
-    try:
-        async with httpx.AsyncClient(timeout=TIMEOUT_S, transport=transport) as client:
-            response = await client.post(
-                f'{reader.url.rstrip("/")}/chat/completions', json=body, headers=headers
-            )
-    except (httpx.HTTPError, httpx.InvalidURL) as exc:
-        raise ReaderError(f'the model is not reachable: {exc!r}') from exc
-    if response.status_code != HTTPStatus.OK:
-        raise ReaderError(f'the model answered {response.status_code}')
-    try:
-        text = response.json()['choices'][0]['message']['content'] or ''
-    except (ValueError, KeyError, IndexError, TypeError) as exc:
-        raise ReaderError('the model gave no answer') from exc
-    if not isinstance(text, str):
-        raise ReaderError('the model gave no text')
-    answer = checked(_json(text), said)
-    return {**answer, 'seconds': round(time.monotonic() - start, 2)}
+    failure = ReaderError('the model was not asked')
+    async with httpx.AsyncClient(transport=transport) as client:
+        for _ in range(TRIES):
+            left = TIMEOUT_S - (time.monotonic() - start)
+            if left <= 0:
+                break
+            client.timeout = httpx.Timeout(min(TRY_TIMEOUT_S, left))
+            try:
+                answer = await _ask(client, url, body, headers)
+            except _Refused:
+                raise
+            except ReaderError as exc:
+                failure = exc
+                continue
+            seconds = round(time.monotonic() - start, 2)
+            return {**checked(answer, said), 'seconds': seconds}
+    raise failure

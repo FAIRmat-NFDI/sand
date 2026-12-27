@@ -147,35 +147,54 @@ async def test_the_model_is_asked_as_an_openai_chat_server():
     assert 'Said: go to step two' in body['messages'][0]['content']
 
 
-@pytest.mark.asyncio
-async def test_a_model_that_fails_is_an_error_and_nonsense_is_no_request():
-    with pytest.raises(ReaderError):
-        await read(
-            READER, 'next', STEPS, 0, called=True, transport=model('', status=500)
-        )
+def answers(*replies, seen: list | None = None):
+    """A model server that gives these replies in turn: (status, content)."""
+    left = list(replies)
 
-    def down(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError('down')
-
-    with pytest.raises(ReaderError):
-        await read(
-            READER, 'next', STEPS, 0, called=True, transport=httpx.MockTransport(down)
-        )
-
-    def parts(request: httpx.Request) -> httpx.Response:
-        content = [{'type': 'text', 'text': '{}'}]
+    def answer(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(request)
+        status, content = left.pop(0)
+        if isinstance(content, Exception):
+            raise content
         body = {'choices': [{'message': {'content': content}}]}
-        return httpx.Response(200, json=body)
+        return httpx.Response(status, json=body)
 
+    return httpx.MockTransport(answer)
+
+
+GOOD = json.dumps({'for_sand': True, 'complete': True, 'requests': [GO]})
+
+
+@pytest.mark.asyncio
+async def test_an_answer_that_cannot_be_read_is_asked_again():
+    seen = []
+    again = answers((200, 'I think so'), (500, ''), (200, GOOD), seen=seen)
+    got = await read(READER, 'go to step two', STEPS, 0, called=True, transport=again)
+    assert got['requests'] == [GO]
+    assert len(seen) == 3  # noqa: PLR2004
+    # text in parts, no JSON at all, a server that is down: the same
+    parts = [{'type': 'text', 'text': '{}'}]
+    down = httpx.ConnectError('down')
+    late = answers((200, parts), (200, 'no'), (200, down), (200, GOOD), seen=seen)
     with pytest.raises(ReaderError):
+        await read(READER, 'next', STEPS, 0, called=True, transport=late)
+    assert len(seen) == 6  # noqa: PLR2004
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_is_not_asked_again():
+    seen = []
+    with pytest.raises(ReaderError, match='401'):
         await read(
-            READER, 'next', STEPS, 0, called=True, transport=httpx.MockTransport(parts)
+            READER,
+            'next',
+            STEPS,
+            0,
+            called=True,
+            transport=answers((401, ''), (200, GOOD), seen=seen),
         )
-    got = await read(
-        READER, 'next', STEPS, 0, called=True, transport=model('I think so')
-    )
-    assert got['requests'] == []
-    assert got['for_sand'] is False
+    assert len(seen) == 1
 
 
 def test_a_reader_without_url_or_model_is_off():
