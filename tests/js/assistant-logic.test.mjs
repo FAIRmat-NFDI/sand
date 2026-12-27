@@ -129,3 +129,20 @@ test("the out-of-scope line and the feedback lines", () => {
   assert.equal(feedbackLine({ action: "step", step: 3 }), "→ step 3");
   assert.equal(feedbackLine({ action: "next" }), "→ next step");
 });
+
+test("a column for the samples asked is answered sample by sample", () => {
+  const cells = { "Annealing temperature [°C]": { unit: "°C", values: [{ value: "100", rows: [3, 4] }, { value: "120", rows: [5] }, { value: null, rows: [6] }] }, Solvent: { unit: null, values: [{ value: "DMF" }] } };
+  const pages = [
+    { position: 0, title: "Experiment Info", sub: [], rows: [], unfilled: [], samples: [3, 4, 5, 6].map((row) => ({ label: String(row - 2), row })) },
+    { position: 1, title: "1. Annealing", sub: [], rows: [{ name: "Annealing temperature [°C]", value: "100 / 120 °C · some empty", partly: true }, { name: "Solvent", value: "DMF", partly: false }], unfilled: [], cells },
+  ];
+  const ask = (column, samples) => answer(checkRequest({ kind: "query", query: "column", step: 1, column, samples }, pages, 0), pages).text;
+  assert.equal(ask("annealing temperature", [1, 2]), "Step 1, Annealing, annealing temperature: samples 1 and 2: 100 °C.");
+  assert.equal(ask("annealing temperature", [2, 3]), "Step 1, Annealing, annealing temperature: sample 2: 100 °C; sample 3: 120 °C.");
+  assert.equal(ask("annealing temperature", [4, 9]), "Step 1, Annealing, annealing temperature: sample 4: not filled; no sample 9.");
+  // one value for all samples
+  assert.equal(ask("solvent", [3]), "Step 1, Annealing, solvent: sample 3: DMF.");
+  // no samples asked, or pages without them by sample: the column as a whole
+  assert.equal(ask("solvent", []), "Step 1, Annealing, solvent: DMF.");
+  assert.equal(answer({ query: "column", step: 2, column: "Rotation speed [rpm]", samples: [1] }, PAGES).text, answer({ query: "column", step: 2, column: "Rotation speed [rpm]" }, PAGES).text);
+});

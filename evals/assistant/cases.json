@@ -1,5 +1,5 @@
 {
-  "about": "Synthetic words said in the lab view, as a transcriber writes them, and what the assistant's reader must make of each. `said`: the words sent to the reader (after the wake word when sand's own name was heard: `called`; else the whole piece: a name sand's is taken for, a greeting, or the window after a reply). `expect`: null (nothing to act on: not for sand, or nothing sand knows), one request, or one per request. Column labels name the header without its unit. `steps` is the sheet's outline for an invented draft; `shown` the step on the screen. `before`: the request sand answered just before (the words came without a call, in the window after it). `request_said`: the part of the words the reader must return as the request. An expect of kind \"unknown\" asks for no request and that `why`.",
+  "about": "Synthetic words said in the lab view, as a transcriber writes them, and what the assistant's reader must make of each. `said`: the words sent to the reader (after the wake word when sand's own name was heard: `called`; else the whole piece: a name sand's is taken for, a greeting, or the window after a reply). `expect`: null (nothing to act on: not for sand, or nothing sand knows), one request, or one per request. Column labels name the header without its unit. `steps` is the sheet's outline for an invented draft; `shown` the step on the screen. `before`: the request sand answered just before (the words came without a call, in the window after it). `request_said`: the part of the words the reader must return as the request. An expect of kind \"unknown\" asks for no request and that `why`. `samples` in an expected column request: the sample numbers asked for (none when it is left out).",
   "shown": 2,
   "steps": [
     {
@@ -482,6 +482,35 @@
       "said": "the rotation speed is 4000 for all samples",
       "called": true,
       "expect": null
+    },
+    {
+      "id": "a-column-of-some-samples",
+      "said": "what's the sample 4 and sample 5's annealing temperature in step 2 spin coating?",
+      "called": true,
+      "expect": {
+        "kind": "query",
+        "query": "column",
+        "step": 2,
+        "column": "Annealing temperature",
+        "samples": [
+          4,
+          5
+        ]
+      }
+    },
+    {
+      "id": "a-column-of-one-sample",
+      "said": "rotation speed of sample twelve",
+      "called": true,
+      "expect": {
+        "kind": "query",
+        "query": "column",
+        "step": 2,
+        "column": "Rotation speed",
+        "samples": [
+          12
+        ]
+      }
     }
   ]
 }

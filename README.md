@@ -266,6 +266,7 @@ without it sand does not answer.
 | "hi sand, rotation speed" (no step named) | the same, for the step on the screen |
 | "hi sand, which fields are empty in step 4" | the columns not filled yet, and those filled for some samples only |
 | "hi sand, what is in step 6" | the step's filled values, and how many are not filled |
+| "hi sand, what is sample 4 and sample 5's temperature in step 4" | the value for each of those samples |
 | "hi sand, how many samples" | "42 samples." |
 | "hi sand, which step is this" | the step on the screen |
 | "hi sand, go to step 5 and tell me what is empty" | both, in that order |

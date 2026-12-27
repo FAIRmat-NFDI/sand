@@ -14,7 +14,7 @@ from http import HTTPStatus
 
 import httpx
 
-PROMPT_VERSION = 'v5'
+PROMPT_VERSION = 'v6'
 TIMEOUT_S = 8.0  # for all tries together: the user waits for the answer
 TRY_TIMEOUT_S = 4.0
 TRIES = 3
@@ -49,6 +49,7 @@ Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "r
 
 Rules:
 - "name": with every "step": N, the type of that step as the sheet lists it ("Spin Coating"), so the number can be checked against it.
+- "samples": only in a "column" request that asks for certain samples by number ("sample 4 and sample 5's temperature" gives "samples": [4, 5]). Leave it out otherwise.
 - A step may be named by its number or by its type. When both are said and disagree, trust the number.
 - A question that names no step is about the step on the screen.
 - Usually one request. Two only when two things were asked ("go to step 5 and tell me what is empty").
@@ -137,6 +138,7 @@ def _request(raw: object) -> dict | None:
             if not isinstance(raw.get('column'), str) or not raw['column'].strip():
                 return None
             request['column'] = raw['column'].strip()
+            request.update(_samples(raw))
         return request
     return _unknown(raw) if kind == 'unknown' else None
 
@@ -146,6 +148,19 @@ def _name(raw: dict) -> dict:
     checks the step number against it."""
     name = raw.get('name')
     return {'name': name.strip()} if isinstance(name, str) and name.strip() else {}
+
+
+MAX_SAMPLES = 10  # more would not fit a line sand says
+
+
+def _samples(raw: dict) -> dict:
+    """The sample numbers a column is asked for, when some are named."""
+    named = raw.get('samples')
+    if not isinstance(named, list):
+        return {}
+    numbers = [n for n in named if isinstance(n, int) and not isinstance(n, bool)]
+    numbers = list(dict.fromkeys(n for n in numbers if n > 0))[:MAX_SAMPLES]
+    return {'samples': numbers} if numbers else {}
 
 
 def _unknown(raw: dict) -> dict:

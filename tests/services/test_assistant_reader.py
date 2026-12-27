@@ -91,6 +91,14 @@ def test_the_models_answer_is_checked_into_the_list_of_requests():
         {**GO, 'name': 'Spin Coating'},
         GO,
     ]
+    # the samples a column is asked for: numbers only, each once
+    some = {'kind': 'query', 'query': 'column', 'column': 'Rotation speed'}
+    got = checked(
+        {'for_sand': True, 'requests': [{**some, 'samples': [4, '5', 4, 0, 5]}]}
+    )
+    assert got['requests'] == [{**some, 'samples': [4, 5]}]
+    got = checked({'for_sand': True, 'requests': [{**some, 'samples': 'all'}]})
+    assert got['requests'] == [some]
     # why it is none of the list, when it is one of the reasons
     whys = [{'kind': 'unknown', 'why': 'edit'}, {'kind': 'unknown', 'why': 'bored'}]
     assert checked({'for_sand': True, 'requests': whys})['requests'] == [

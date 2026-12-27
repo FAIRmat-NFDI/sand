@@ -212,3 +212,12 @@ test("the sheet's words for the transcriber: step types, columns, names; no numb
   assert.deepEqual(sheetTerms({ variations: [{ ...param("C004", "Substrate type", [["Glass FTO", [3]], ["Glass ITO", [4]]]), step: "Experiment Info" }] }), ["Substrate type", "Glass FTO", "Glass ITO"]);
   assert.deepEqual(sheetTerms({}), []);
 });
+
+test("a page holds its columns' values by sheet row, the info page the samples' rows", () => {
+  const view = { ...VIEW, info: { ...VIEW.info, rows: [{ row: 3, label: "1", subbatch: "0" }, { row: 4, label: 2, subbatch: "0" }] } };
+  const pages = labPages(view);
+  assert.deepEqual(pages[0].samples, [{ label: "1", row: 3 }, { label: "2", row: 4 }]);
+  assert.deepEqual(pages[1].cells["Rotation speed"], { unit: "rpm", values: [{ value: "3000", rows: [3, 4] }, { value: "4000", rows: [5] }] });
+  // an Experiment Info field is one value for every sample
+  assert.deepEqual(pages[0].cells["Date"], { unit: null, values: [{ value: "20260914", rows: null }] });
+});

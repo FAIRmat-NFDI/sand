@@ -32,6 +32,8 @@ def same(want: dict, got: dict) -> bool:
     for key in ('kind', 'action', 'query', 'step'):
         if key in want and got.get(key) != want[key]:
             return False
+    if want.get('samples', []) != got.get('samples', []):
+        return False
     if 'column' not in want:
         return True
     names = want['column'] if isinstance(want['column'], list) else [want['column']]
