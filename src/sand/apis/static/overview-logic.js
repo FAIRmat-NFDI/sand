@@ -13,6 +13,7 @@ const HEADLINE = { material_name: "material", layer_type: "layer", tool_gb_name:
 const FAMILY_LABELS = { rotation_steps: "Spin", cleaning_steps: "Cleaning", solvents: "Solvent", solutes: "Solute" };
 const RANGE_FROM = 4; // this many distinct numbers read better as "900–2700"
 const NUMERIC = new Set(["int", "float"]); // a text column's "001" is a code, not a number
+export const isNumericType = (type) => NUMERIC.has(type);
 export const EMPTY = "(empty)";
 
 function isNumber(text) {

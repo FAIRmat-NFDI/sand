@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { OUT_OF_SCOPE, UNCLEAR, answer, checkRequest, feedbackLine, grounded, matchColumn, sheetOutline, sorryLine } from "../../src/sand/apis/static/assistant/assistant-logic.js";
+import { OUT_OF_SCOPE, UNCLEAR, answer, checkRequest, feedbackLine, sheetOutline, sorryLine } from "../../src/sand/apis/static/assistant/assistant-logic.js";
+import { matchColumn } from "../../src/sand/apis/static/assistant/columns-logic.js";
 
 const PAGES = [
   { position: 0, label: "Experiment Info", title: "Experiment Info", sub: ["42 samples"], rows: [{ name: "Batch", value: "275nmPbI2" }], unfilled: ["Notes"] },
@@ -57,7 +58,7 @@ test("a reader's request is checked against the sheet", () => {
   // a column the step does not have is said so, in a short line
   const missing = check(column(1, "rotation speed"));
   assert.deepEqual(missing, { kind: "query", query: "nocolumn", step: 1, said: "rotation speed" });
-  assert.equal(answer(missing, PAGES).text, "Step 1, Cleaning UV-Ozone has no rotation speed.");
+  assert.equal(answer(missing, PAGES), "Step 1, Cleaning UV-Ozone has no rotation speed.");
   // the step's type as the reader read it: checked against the number
   const go2 = { kind: "action", action: "step", step: 2 };
   assert.deepEqual(check({ ...go2, name: "Spin Coating" }), go2);
@@ -94,38 +95,26 @@ test("matchColumn is strict enough", () => {
 
 const ask = (request, index = 2) => answer(check(request, index), PAGES);
 
-test("answers come from the pages and name their facts", () => {
-  assert.deepEqual(ask(column(2, "rotation speed")), {
-    text: "Step 2, Spin Coating, rotation speed: 3000 rpm.",
-    facts: [{ step: 2, name: "Rotation speed [rpm]", value: "3000 rpm" }],
-  });
-  assert.equal(ask(column(2, "spin delay")).text, "Step 2, Spin Coating, spin delay: not filled yet.");
+test("answers come from the pages", () => {
+  assert.equal(ask(column(2, "rotation speed")), "Step 2, Spin Coating, rotation speed: 3000 rpm.");
+  assert.equal(ask(column(2, "spin delay")), "Step 2, Spin Coating, spin delay: not filled yet.");
   assert.equal(
-    ask({ kind: "query", query: "empty", step: 2 }).text,
+    ask({ kind: "query", query: "empty", step: 2 }),
     "Step 2, Spin Coating: 2 not filled: spin delay, notes; 1 for some samples only: spin time.",
   );
-  assert.equal(ask(column(2, "spin time")).text, "Step 2, Spin Coating, spin time: 30 s, empty for some samples.");
-  assert.equal(ask({ kind: "query", query: "empty", step: 1 }).text, "Step 1, Cleaning UV-Ozone: everything is filled.");
-  assert.equal(ask({ kind: "query", query: "step", step: 1 }).text, "Step 1, Cleaning UV-Ozone: time 15.");
+  assert.equal(ask(column(2, "spin time")), "Step 2, Spin Coating, spin time: 30 s, empty for some samples.");
+  assert.equal(ask({ kind: "query", query: "empty", step: 1 }), "Step 1, Cleaning UV-Ozone: everything is filled.");
+  assert.equal(ask({ kind: "query", query: "step", step: 1 }), "Step 1, Cleaning UV-Ozone: time 15.");
   assert.equal(
-    ask({ kind: "query", query: "step", step: 2 }).text,
+    ask({ kind: "query", query: "step", step: 2 }),
     "Step 2, Spin Coating, Ethanolwashing, washing: solvent 1 name Ethanol; solvent 1 volume 80 uL; rotation speed 3000 rpm; annealing temperature 100 °C; spin time 30 s, empty for some samples. 2 not filled.",
   );
-  assert.equal(ask({ kind: "query", query: "samples" }).text, "42 samples.");
-  assert.equal(ask({ kind: "query", query: "where" }).text, "Step 2, Spin Coating.");
-  assert.equal(ask({ kind: "query", query: "step", step: 9 }).text, "No step 9. The last is 2.");
-});
-
-test("every answer is grounded; a made-up value is not", () => {
-  const asked = [column(2, "rotation speed"), column(2, "spin delay"), { kind: "query", query: "empty", step: 2 }, column(2, "spin time"), { kind: "query", query: "samples" }, { kind: "query", query: "step", step: 2 }];
-  for (const request of asked) assert.ok(grounded(ask(request).facts, PAGES), JSON.stringify(request));
-  assert.equal(grounded([{ step: 2, name: "Rotation speed [rpm]", value: "4000 rpm" }], PAGES), false);
-  assert.equal(grounded([{ step: 7, name: "title", value: "x" }], PAGES), false);
-  assert.equal(grounded([{ step: 2, name: "samples", value: "Ethanolwashing" }], PAGES), false);
+  assert.equal(ask({ kind: "query", query: "samples" }), "42 samples.");
+  assert.equal(ask({ kind: "query", query: "where" }), "Step 2, Spin Coating.");
+  assert.equal(ask({ kind: "query", query: "step", step: 9 }), "No step 9. The last is 2.");
 });
 
 test("the out-of-scope line and the feedback lines", () => {
-  assert.equal(answer({ query: "weather", step: 2 }, PAGES).text, OUT_OF_SCOPE);
   assert.equal(feedbackLine({ action: "step", step: 3 }), "→ step 3");
   assert.equal(feedbackLine({ action: "next" }), "→ next step");
 });
@@ -133,7 +122,7 @@ test("the out-of-scope line and the feedback lines", () => {
 // six samples in sheet rows 3–8; the Experiment Info names two groups
 const BY_SAMPLE = (() => {
   const rows = [3, 4, 5, 6, 7, 8];
-  const temperature = { unit: "°C", values: [{ value: "100", rows: [3, 4, 5] }, { value: "120", rows: [6, 7] }, { value: null, rows: [8] }] };
+  const temperature = { unit: "°C", type: "float", values: [{ value: "100", rows: [3, 4, 5] }, { value: "120", rows: [6, 7] }, { value: null, rows: [8] }] };
   const cells = { "Annealing temperature [°C]": temperature, Solvent: { unit: null, values: [{ value: "DMF" }] }, Notes: { unit: null, values: [{ value: "ok", rows: [3] }, { value: null, rows: [4, 5, 6, 7, 8] }] } };
   const variation = { unit: null, values: [{ value: "15min", rows: [3, 4, 5] }, { value: "20min", rows: [6, 7, 8] }] };
   return [
@@ -152,20 +141,20 @@ const BY_SAMPLE = (() => {
     },
   ];
 })();
-const about = (request) => answer(checkRequest({ kind: "query", step: 1, ...request }, BY_SAMPLE, 0), BY_SAMPLE).text;
+const about = (request) => answer(checkRequest({ kind: "query", step: 1, ...request }, BY_SAMPLE, 0), BY_SAMPLE);
 const T = "Step 1, Annealing, annealing temperature: ";
 const temperature = (samples) => about({ query: "column", column: "annealing temperature", samples });
 
 test("a column for the samples asked is answered sample by sample", () => {
-  assert.equal(temperature([1, 2]), T + "samples 1 and 2: 100 °C.");
+  assert.equal(temperature({ numbers: [1, 2] }), T + "samples 1 and 2: 100 °C.");
   assert.equal(temperature({ numbers: [3, 4] }), T + "sample 3: 100 °C; sample 4: 120 °C.");
   assert.equal(temperature({ numbers: [6, 9] }), T + "sample 6: not filled; no sample 9.");
   assert.equal(temperature({ numbers: [9] }), "Step 1, Annealing: no sample 9.");
   // one value for all samples
-  assert.equal(about({ query: "column", column: "solvent", samples: [3] }), "Step 1, Annealing, solvent: sample 3: DMF.");
+  assert.equal(about({ query: "column", column: "solvent", samples: { numbers: [3] } }), "Step 1, Annealing, solvent: sample 3: DMF.");
   // no samples asked, or pages without them by sample: the column as a whole
   assert.equal(about({ query: "column", column: "solvent" }), "Step 1, Annealing, solvent: DMF.");
-  assert.equal(answer({ query: "column", step: 2, column: "Rotation speed [rpm]", samples: { numbers: [1] } }, PAGES).text, answer({ query: "column", step: 2, column: "Rotation speed [rpm]" }, PAGES).text);
+  assert.equal(answer({ query: "column", step: 2, column: "Rotation speed [rpm]", samples: { numbers: [1] } }, PAGES), answer({ query: "column", step: 2, column: "Rotation speed [rpm]" }, PAGES));
 });
 
 test("samples are asked by range, from an end, all, or as a group", () => {
@@ -189,7 +178,7 @@ test("samples are asked by range, from an end, all, or as a group", () => {
   // many different values are cut
   const many = structuredClone(BY_SAMPLE);
   many[1].cells.Notes.values = [3, 4, 5, 6, 7, 8].map((row) => ({ value: "n" + row, rows: [row] }));
-  const notes = answer({ query: "column", step: 1, column: "Notes", samples: { all: true } }, many).text;
+  const notes = answer({ query: "column", step: 1, column: "Notes", samples: { all: true } }, many);
   assert.equal(notes, "Step 1, Annealing, notes: sample 1: n3; sample 2: n4; sample 3: n5; sample 4: n6; and 2 more values.");
 });
 
@@ -215,14 +204,14 @@ test("which samples have a value, or none", () => {
 
 test("a column is pointed at by the value next to it", () => {
   const one = (value) => ({ unit: null, values: [{ value }] });
-  const cells = { "Solvent 1": one("ACE"), "Time 1 [s]": { unit: "s", values: [{ value: "30" }] }, "Solvent 2": one("IPA"), "Time 2 [s]": { unit: "s", values: [{ value: "60" }] }, "Material name": one("PbI2"), "Thickness [nm]": { unit: "nm", values: [{ value: "275" }] } };
+  const cells = { "Solvent 1": one("ACE"), "Time 1 [s]": { unit: "s", type: "int", values: [{ value: "30" }] }, "Solvent 2": one("IPA"), "Time 2 [s]": { unit: "s", type: "int", values: [{ value: "60" }] }, "Material name": one("PbI2"), "Thickness [nm]": { unit: "nm", type: "float", values: [{ value: "275" }] } };
   const rows = Object.entries(cells).map(([name, cell]) => ({ name, value: cell.values[0].value + (cell.unit ? " " + cell.unit : ""), partly: false }));
   const pages = [
     { position: 0, title: "Experiment Info", sub: [], rows: [], unfilled: [], cells: {} },
     { position: 1, title: "1. Cleaning", sub: [], rows, unfilled: ["Temperature 1 [°C]", "Temperature 2 [°C]"], cells },
   ];
   const check = (column, anchor) => checkRequest({ kind: "query", query: "column", step: 1, column, anchor }, pages, 0);
-  const ask = (column, anchor) => answer(check(column, anchor), pages).text;
+  const ask = (column, anchor) => answer(check(column, anchor), pages);
   // the value's column has a number: the asked column of that number
   assert.equal(ask("Time 1", { column: "Solvent 1", value: "acetone" }), "Step 1, Cleaning, time 1: 30 s.");
   assert.equal(ask("Time 1", { column: "Solvent 1", value: "IPA" }), "Step 1, Cleaning, time 2: 60 s.");
@@ -232,19 +221,24 @@ test("a column is pointed at by the value next to it", () => {
   assert.equal(ask("thickness", { column: "Material name", value: "PbI2" }), "Step 1, Cleaning, thickness: 275 nm.");
   // a value no column of the step holds is said, never guessed
   assert.equal(ask("Time 1", { column: "Solvent 1", value: "ethanol" }), "Step 1, Cleaning has no ethanol.");
-  // the value is there, but no such column next to it: the column as asked
-  assert.deepEqual(check("thickness", { column: "Solvent", value: "IPA" }), { kind: "query", query: "column", step: 1, column: "Thickness [nm]" });
+  // the value is there, but nothing asked is next to it: said so, never
+  // another group's column
+  assert.equal(ask("thickness", { column: "Solvent", value: "IPA" }), "Step 1, Cleaning has no thickness for IPA.");
+  const alone = structuredClone(pages);
+  alone[1].cells = { "Material name": one("PbI2"), "Thickness [nm]": { unit: "nm", type: "float", values: [{ value: "275" }] }, "Material name 1": one("C60") };
+  alone[1].unfilled = [];
+  assert.equal(answer(checkRequest({ kind: "query", query: "column", step: 1, column: "thickness", anchor: { value: "C60" } }, alone, 0), alone), "Step 1, Cleaning has no thickness for C60.");
   // a column that holds the value exactly, before one that starts with it
   const layers = structuredClone(pages);
-  layers[1].cells = { "Material name": one("C60+BCP"), "Thickness [nm]": { unit: "nm", values: [{ value: "9" }] }, "Material name 1": one("C60"), "Thickness 1 [nm]": { unit: "nm", values: [{ value: "20" }] } };
+  layers[1].cells = { "Material name": one("C60+BCP"), "Thickness [nm]": { unit: "nm", type: "float", values: [{ value: "9" }] }, "Material name 1": one("C60"), "Thickness 1 [nm]": { unit: "nm", type: "float", values: [{ value: "20" }] } };
   layers[1].rows = Object.entries(layers[1].cells).map(([name, cell]) => ({ name, value: cell.values[0].value + (cell.unit ? " " + cell.unit : ""), partly: false }));
-  assert.equal(answer(checkRequest({ kind: "query", query: "column", step: 1, column: "Thickness 1", anchor: { column: "Material name 1", value: "c60" } }, layers, 0), layers).text, "Step 1, Cleaning, thickness 1: 20 nm.");
+  assert.equal(answer(checkRequest({ kind: "query", query: "column", step: 1, column: "Thickness 1", anchor: { column: "Material name 1", value: "c60" } }, layers, 0), layers), "Step 1, Cleaning, thickness 1: 20 nm.");
   // for some samples, each sample's own row says which column holds it
   const mixed = structuredClone(pages);
   mixed[0].samples = [3, 4, 5].map((row) => ({ label: String(row - 2), row }));
   mixed[1].cells["Solvent 1"] = { unit: null, values: [{ value: "ACE", rows: [3] }, { value: "DMF", rows: [4, 5] }] };
   mixed[1].cells["Solvent 2"] = { unit: null, values: [{ value: "IPA", rows: [3] }, { value: "ACE", rows: [4] }, { value: "IPA", rows: [5] }] };
-  const acetone = (samples) => answer(checkRequest({ kind: "query", query: "column", step: 1, column: "time", anchor: { value: "acetone" }, samples }, mixed, 0), mixed).text;
+  const acetone = (samples) => answer(checkRequest({ kind: "query", query: "column", step: 1, column: "time", anchor: { value: "acetone" }, samples }, mixed, 0), mixed);
   assert.equal(acetone({ numbers: [2] }), "Step 1, Cleaning, time of the acetone: sample 2: 60 s.");
   assert.equal(acetone({ all: true }), "Step 1, Cleaning, time of the acetone: sample 1: 30 s; sample 2: 60 s; sample 3: no acetone.");
   // no samples named: still only the rows that hold the value
@@ -252,14 +246,14 @@ test("a column is pointed at by the value next to it", () => {
   // two columns hold the value: both are said
   const twice = structuredClone(pages);
   twice[1].cells["Solvent 2"] = one("ACE");
-  assert.equal(answer(checkRequest({ kind: "query", query: "column", step: 1, column: "time", anchor: { value: "acetone" } }, twice, 0), twice).text, "Step 1, Cleaning, time 1: 30 s. time 2: 60 s.");
+  assert.equal(answer(checkRequest({ kind: "query", query: "column", step: 1, column: "time", anchor: { value: "acetone" } }, twice, 0), twice), "Step 1, Cleaning, time 1: 30 s. time 2: 60 s.");
 });
 
 test("a value said with a unit is compared in the column's unit", () => {
   const pages = structuredClone(BY_SAMPLE);
-  pages[1].cells["Spin time [s]"] = { unit: "s", values: [{ value: "1", rows: [3] }, { value: "60", rows: [4] }, { value: "90", rows: [5, 6, 7, 8] }] };
+  pages[1].cells["Spin time [s]"] = { unit: "s", type: "int", values: [{ value: "1", rows: [3] }, { value: "60", rows: [4] }, { value: "90", rows: [5, 6, 7, 8] }] };
   pages[1].rows.push({ name: "Spin time [s]", value: "1–90 s", partly: false });
-  const which = (value) => answer(checkRequest({ kind: "query", query: "which", step: 1, column: "spin time", value }, pages, 0), pages).text;
+  const which = (value) => answer(checkRequest({ kind: "query", query: "which", step: 1, column: "spin time", value }, pages, 0), pages);
   assert.equal(which("1 minute"), "Step 1, Annealing, spin time 1 minute: sample 2.");
   assert.equal(which("60 seconds"), "Step 1, Annealing, spin time 60 seconds: sample 2.");
   assert.equal(which("1"), "Step 1, Annealing, spin time 1: sample 1.");
@@ -271,6 +265,18 @@ test("a value said with a unit is compared in the column's unit", () => {
 test("samples whose labels repeat across subbatches are named with their subbatch", () => {
   const pages = structuredClone(BY_SAMPLE);
   pages[0].samples = [3, 4, 5, 6, 7, 8].map((row) => ({ label: String(((row - 3) % 3) + 1), name: (((row - 3) % 3) + 1) + " of subbatch " + (row < 6 ? 0 : 1), row }));
-  const text = answer(checkRequest({ kind: "query", query: "column", step: 1, column: "annealing temperature", samples: { numbers: [1] } }, pages, 0), pages).text;
+  const text = answer(checkRequest({ kind: "query", query: "column", step: 1, column: "annealing temperature", samples: { numbers: [1] } }, pages, 0), pages);
   assert.equal(text, "Step 1, Annealing, annealing temperature: sample 1 of subbatch 0: 100 °C; sample 1 of subbatch 1: 120 °C.");
+});
+
+test("only a numeric column's values are numbers", () => {
+  const pages = structuredClone(BY_SAMPLE);
+  pages[1].cells.Code = { unit: null, type: "text", values: [{ value: "001", rows: [3] }, { value: "1", rows: [4] }, { value: "10", rows: [5, 6, 7, 8] }] };
+  pages[1].rows.push({ name: "Code", value: "3 different values", partly: false });
+  const which = (value) => answer(checkRequest({ kind: "query", query: "which", step: 1, column: "code", value }, pages, 0), pages);
+  assert.equal(which("001"), "Step 1, Annealing, code 001: sample 1.");
+  assert.equal(which("1"), "Step 1, Annealing, code 1: sample 2.");
+  // in a numeric column 100 is "100.0" too
+  pages[1].cells["Annealing temperature [°C]"].values[0].value = "100.0";
+  assert.equal(answer(checkRequest({ kind: "query", query: "which", step: 1, column: "annealing temperature", value: "100" }, pages, 0), pages), "Step 1, Annealing, annealing temperature 100: samples 1–3 (3).");
 });

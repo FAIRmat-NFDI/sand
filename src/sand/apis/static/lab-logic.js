@@ -28,11 +28,11 @@ function row(column) {
   return { name: column.name, value, partly: value.endsWith(SOME_EMPTY) };
 }
 
-// A column's values with the sheet rows each is in, and its unit: for a
+// A column's values with the sheet rows each is in, its unit and type: for a
 // question about some samples ("sample 4's temperature"). No rows: the
 // value of every sample.
 function cells(columns) {
-  return Object.fromEntries(columns.map((c) => [c.name, { unit: c.unit ?? null, values: c.values.map((v) => ({ value: v.value, rows: v.rows ?? null })) }]));
+  return Object.fromEntries(columns.map((c) => [c.name, { unit: c.unit ?? null, type: c.type ?? null, values: c.values.map((v) => ({ value: v.value, rows: v.rows ?? null })) }]));
 }
 
 // the column ids count up in sheet order

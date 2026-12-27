@@ -65,13 +65,13 @@ function act(raw) {
     if (asked < 0) {
       if (request.action === "next") return { request, reply: "This is the last step.", ok: false };
       if (request.action === "previous") return { request, reply: "This is the first step.", ok: false };
-      return { request, reply: answer({ query: "step", step: request.step }, pages).text, ok: false };
+      return { request, reply: answer({ query: "step", step: request.step }, pages), ok: false };
     }
     const position = pages[asked].position;
     showStep(position);
     return { request, reply: feedbackLine({ ...request, step: position }), ok: true };
   }
-  if (request.kind === "query") return { request, reply: answer(request, pages).text, ok: true };
+  if (request.kind === "query") return { request, reply: answer(request, pages), ok: true };
   if (request.kind === "unfinished") return { request, reply: UNFINISHED, ok: false };
   if (request.kind === "failed") return { request, reply: FAILED, ok: false };
   return { request, reply: sorryLine(request), ok: false };

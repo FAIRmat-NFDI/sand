@@ -335,3 +335,27 @@ test("a rest whose reading fails is not answered as the question before it", () 
   t.answer({ failed: true }, 2400);
   assert.deepEqual(t.log.taken.map((x) => [x.words, x.requests]), [["what is the temperature in step nine?", [{ kind: "failed" }]]]);
 });
+
+test("pieces heard while a question is read are taken out again when they were not its rest", () => {
+  const t = talk();
+  t.piece("Hi Sand, what is empty?", 1000);
+  t.piece("Rotation speed 4000", 1200);
+  t.piece("for all samples.", 1350);
+  t.answerTo(1, forSand({ kind: "query", query: "empty" }), 1500);
+  assert.equal(t.log.reads[1].words, "what is empty? Rotation speed 4000 for all samples.");
+  t.answer(forSand({ kind: "query", query: "empty" }), 1900);
+  t.time(1350 + SETTLE_MS); // the silence counts from the last words heard
+  assert.deepEqual(t.log.taken.map((x) => [x.words, x.pieces]), [["what is empty?", [1000]]]);
+});
+
+test("the request sent along with a follow-up does not grow without end", () => {
+  const t = talk();
+  let now = 1000;
+  t.piece("Hi Sand, next step.", now);
+  t.answer(forSand({ kind: "action", action: "next" }), (now += 300));
+  for (let i = 0; i < 40; i++) {
+    t.piece("and then the next step after that one please", (now += 2000));
+    t.answer(forSand({ kind: "action", action: "next" }), (now += 300));
+  }
+  assert.ok(t.log.reads.every((r) => (r.before ?? "").length <= 400));
+});
