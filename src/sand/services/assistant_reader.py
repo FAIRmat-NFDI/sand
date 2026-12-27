@@ -14,7 +14,7 @@ from http import HTTPStatus
 
 import httpx
 
-PROMPT_VERSION = 'v3'
+PROMPT_VERSION = 'v4'
 TIMEOUT_S = 8.0  # for all tries together: the user waits for the answer
 TRY_TIMEOUT_S = 4.0
 TRIES = 3
@@ -22,6 +22,8 @@ SERVER_ERROR = 500
 
 ACTIONS = ('step', 'next', 'previous')
 QUERIES = ('column', 'empty', 'step', 'samples', 'where')
+# why a request is none of the list: sand's line says which
+WHYS = ('edit', 'outside', 'unclear')
 
 PROMPT = """You read what a lab worker said to "sand", a voice assistant that shows one step of an experiment sheet at a time. The words come from a speech transcriber and can be wrong ("step six of meeting" for "annealing", "spin coding" for "spin coating", "solvent wine" for "solvent one", "hi son" for "hi sand").
 
@@ -39,14 +41,16 @@ Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "r
   {{"kind": "query", "query": "step", "step": N}}          what step N is or holds: its fields, its values ("what fields are there in step N", "what is in step N")
   {{"kind": "query", "query": "samples"}}                  how many samples there are
   {{"kind": "query", "query": "where"}}                    which step is on the screen
-  {{"kind": "unknown"}}                                    asked of sand, but none of these
+  {{"kind": "unknown", "why": "edit"}}                     asks sand to write or change a value in the sheet ("set the rotation speed to 4000", "change the material to silver")
+  {{"kind": "unknown", "why": "outside"}}                  asks for something else sand cannot do or the sheet does not hold ("what is the weather", "start a timer", "compare it with the last batch")
+  {{"kind": "unknown", "why": "unclear"}}                  said to sand, but the words make no request
 
 Rules:
 - A step may be named by its number or by its type. When both are said and disagree, trust the number.
 - A question that names no step is about the step on the screen.
 - Usually one request. Two only when two things were asked ("go to step 5 and tell me what is empty").
 - "complete": false when the words stop in the middle of a request ("what is the", "can you go to"): more will follow. Then "requests" is what they ask so far, or empty.
-- Dictation of values ("the rotation speed is 4000 for all samples"), or talk to someone else ("hey Sam, pass me the pipette"), is not for sand: "for_sand": false and no requests. Words that ask to change the sheet are dictation too.
+- Dictation of values ("the rotation speed is 4000 for all samples"), or talk to someone else ("hey Sam, pass me the pipette"), is not for sand: "for_sand": false and no requests. A value said plainly is dictation; only words that tell sand to write it ("sand, set ...") are the "edit" request.
 - "said": the part of Said that is the request, copied letter for letter, without the dictation or talk before or after it ("go to step five. The rotation speed is 4000." gives "go to step five."). Empty when there is no request.
 - {called}
 {before}
@@ -129,6 +133,8 @@ def _request(raw: object) -> dict | None:
                 return None
             request['column'] = raw['column'].strip()
         return request
+    if kind == 'unknown' and raw.get('why') in WHYS:
+        return {'kind': 'unknown', 'why': raw['why']}
     return {'kind': 'unknown'} if kind == 'unknown' else None
 
 

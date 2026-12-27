@@ -85,6 +85,12 @@ def test_the_models_answer_is_checked_into_the_list_of_requests():
         {'kind': 'query', 'query': 'empty'},
         {'kind': 'unknown'},
     ]
+    # why it is none of the list, when it is one of the reasons
+    whys = [{'kind': 'unknown', 'why': 'edit'}, {'kind': 'unknown', 'why': 'bored'}]
+    assert checked({'for_sand': True, 'requests': whys})['requests'] == [
+        {'kind': 'unknown', 'why': 'edit'},
+        {'kind': 'unknown'},
+    ]
     # a step written as 5.0 or "5" is a 5
     loose = [{**GO, 'step': 2.0}, {**GO, 'step': '2'}, {**GO, 'step': True}]
     assert checked({'for_sand': True, 'requests': loose})['requests'] == [

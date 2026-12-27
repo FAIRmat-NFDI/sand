@@ -7,7 +7,11 @@
 
 const SOME_EMPTY = " · some empty"; // as lab-logic.js ends a partly filled value
 
-export const OUT_OF_SCOPE = "Sorry, that is not something I can answer. I only know this draft.";
+// Why sand does nothing, said so the user knows what to do next.
+const CAN = 'Try "go to step 5", "what is the thickness in step 9" or "what is empty".';
+export const UNCLEAR = "Sorry, I did not understand that. " + CAN;
+export const OUT_OF_SCOPE = "Sorry, I cannot do that. I can show a step, read a value of this sheet, and say what is empty.";
+export const NO_EDIT = "I do not change the sheet myself. What you said stays in your note, and the change is proposed after the recording.";
 export const UNFINISHED = "Sorry, I did not catch the rest.";
 export const FAILED = "Sorry, I cannot answer right now.";
 
@@ -80,13 +84,13 @@ export function sheetOutline(pages) {
 // The reader's request, checked against the sheet: the step it means
 // (the shown one when it names none), the column as the sheet writes
 // it. A column the step does not have is answered with the steps that
-// do have it, never with another step's value; one no step has is no
-// request sand knows. A step the sheet does not have is kept, the answer
-// says so.
+// do have it, never with another step's value; one no step has, with
+// the columns the step does have. A step the sheet does not have is
+// kept, the answer says so.
 export function checkRequest(request, pages, index) {
   const current = pages[index]?.position ?? 0;
   if (request.kind === "action") return request;
-  if (request.kind !== "query") return { kind: request.kind };
+  if (request.kind !== "query") return request.why ? { kind: request.kind, why: request.why } : { kind: request.kind };
   if (request.query === "samples") return { kind: "query", query: "samples", step: 0 };
   if (request.query === "where") return { kind: "query", query: "where", step: current };
   const step = Number.isInteger(request.step) ? request.step : current;
@@ -97,7 +101,16 @@ export function checkRequest(request, pages, index) {
   if (column) return { kind: "query", query: "column", step, column };
   // not in this step: the steps that have it, so the user can ask again
   const elsewhere = pages.filter((p) => matchColumn(request.column ?? "", headersOf(p))).map((p) => p.position);
-  return elsewhere.length ? { kind: "query", query: "elsewhere", step, said: plain(request.column), elsewhere } : { kind: "unknown" };
+  return { kind: "query", query: "elsewhere", step, said: plain(request.column), elsewhere };
+}
+
+const MANY = 8; // columns said in one line
+
+// the line for a request that is none sand knows
+export function sorryLine(request) {
+  if (request.why === "edit") return NO_EDIT;
+  if (request.why === "outside") return OUT_OF_SCOPE;
+  return UNCLEAR;
 }
 
 function stepName(page) {
@@ -149,7 +162,11 @@ export function answer(request, pages) {
     case "elsewhere": {
       const where = request.elsewhere.map((n) => (n === 0 ? "the Experiment Info" : "step " + n));
       const list = where.length > 1 ? where.slice(0, -1).join(", ") + " and " + where[where.length - 1] : where[0];
-      return { text: name + " has no " + request.said + ". It is in " + list + ".", facts: [] };
+      if (list) return { text: name + " has no " + request.said + ". It is in " + list + ".", facts: [] };
+      // in no step: what this one has, so the user can say it again
+      const has = headersOf(page).map(plain);
+      const shown = has.slice(0, MANY).join(", ") + (has.length > MANY ? " and " + (has.length - MANY) + " more" : "");
+      return { text: "I did not find \"" + request.said + "\" in " + name + "." + (has.length ? " It has: " + shown + "." : ""), facts: [] };
     }
     case "column": {
       const row = page.rows.find((r) => r.name === request.column);

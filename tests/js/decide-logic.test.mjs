@@ -125,6 +125,11 @@ test("sand's own name and nothing it knows: the sorry line", () => {
   t.piece("Hi Sand, what is the boiling point of ethanol?", 1000);
   t.answer(forSand({ kind: "unknown" }), 1400);
   assert.deepEqual(t.log.taken.map((x) => [x.requests, x.why]), [[[{ kind: "unknown" }], "no request sand knows"]]);
+  // the reader's reason goes with it
+  const edit = talk();
+  edit.piece("Hi Sand, set the rotation speed to 4000.", 1000);
+  edit.answer(forSand({ kind: "unknown", why: "edit" }), 1400);
+  assert.deepEqual(edit.log.taken.map((x) => x.requests), [[{ kind: "unknown", why: "edit" }]]);
   const failed = talk();
   failed.piece("Hi Sand, next step.", 1000);
   failed.answer({ failed: true }, 1400);

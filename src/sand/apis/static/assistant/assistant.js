@@ -8,7 +8,7 @@ import { chatReply, shownPages, showStep } from "../lab.js";
 import { onLiveFinal, onLiveText } from "../live-transcript.js";
 import { beep } from "../voice/feedback.js";
 import { finished, heard, requested, startLog } from "./assistant-log.js";
-import { FAILED, OUT_OF_SCOPE, UNFINISHED, answer, checkRequest, feedbackLine } from "./assistant-logic.js";
+import { FAILED, sorryLine, UNFINISHED, answer, checkRequest, feedbackLine } from "./assistant-logic.js";
 import { decidePiece, decideReading, decideSpeaking, decideTime, dueAt, newState, pageAsked } from "./decide-logic.js";
 import { readWords } from "./reader.js";
 
@@ -74,7 +74,7 @@ function act(raw) {
   if (request.kind === "query") return { request, reply: answer(request, pages).text, ok: true };
   if (request.kind === "unfinished") return { request, reply: UNFINISHED, ok: false };
   if (request.kind === "failed") return { request, reply: FAILED, ok: false };
-  return { request, reply: OUT_OF_SCOPE, ok: false };
+  return { request, reply: sorryLine(request), ok: false };
 }
 
 function host(recording) {
@@ -94,7 +94,8 @@ function host(recording) {
       const done = requests.map(act);
       const now = performance.now();
       for (const { request, reply } of done) {
-        if (log) requested(log, now, { words: open.words, sure: open.sure, request, reply, taken: true, why, pieces: open.pieces });
+        // words that ask for a change are the note's: not marked as said to sand
+        if (log) requested(log, now, { words: open.words, sure: open.sure, request, reply, taken: request.why !== "edit", why, pieces: open.pieces });
       }
       chatReply(open.words, done.map((d) => d.reply).join(" "));
       beep(done.some((d) => d.ok) ? "ok" : "error");

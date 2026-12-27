@@ -271,10 +271,16 @@ without it sand does not answer.
 | "hi sand, go to step 5 and tell me what is empty" | both, in that order |
 | "hey sand, stop recording" | stops, as in voice mode |
 
-- **Sand knows only this draft.** A question about anything else ("what
-  is the boiling point of ethanol") gets "Sorry, that is not something I
-  can answer. I only know this draft." It does not change the sheet
-  either: that is what your note is for.
+- **Sand knows only this draft, and says why it does nothing.**
+  - Something else ("what is the weather"): "Sorry, I cannot do that. I
+    can show a step, read a value of this sheet, and say what is empty."
+  - A change ("hi sand, set the rotation speed to 4000"): "I do not
+    change the sheet myself. What you said stays in your note, and the
+    change is proposed after the recording."
+  - A column the step does not have: the steps that have it, or the
+    columns the step does have.
+  - Words it could not make sense of: "Sorry, I did not understand
+    that." with three things to try.
 - **Going to another step to look does not change your note.** Its label
   stays the step you started on; what you say decides what is updated.
 - **A pause right after "hi sand" is fine:** the next thing you say is

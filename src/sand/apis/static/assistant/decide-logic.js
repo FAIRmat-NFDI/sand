@@ -98,7 +98,8 @@ function settle(state, now, host, superseded = false) {
   if (!reading.for_sand || !reading.requests.length || unknown(reading.requests)) {
     // "hey Sam, pass me the pipette": talk to people; said to sand by
     // its own name, it gets the sorry line
-    if (o.sure && !superseded) return reply([{ kind: "unknown" }], "no request sand knows");
+    // the reader's own unknown says why (a change, something else)
+    if (o.sure && !superseded) return reply([reading.requests.find((r) => r.kind === "unknown") ?? { kind: "unknown" }], "no request sand knows");
     return host.skip(o, reading.for_sand ? "no request sand knows" : "not said to sand");
   }
   return reply(reading.requests, superseded ? "called again" : o.pieces.length > 1 ? "joined over a pause" : "read");

@@ -1,5 +1,5 @@
 {
-  "about": "Synthetic words said in the lab view, as a transcriber writes them, and what the assistant's reader must make of each. `said`: the words sent to the reader (after the wake word when sand's own name was heard: `called`; else the whole piece: a name sand's is taken for, a greeting, or the window after a reply). `expect`: null (nothing to act on: not for sand, or nothing sand knows), one request, or one per request. Column labels name the header without its unit. `steps` is the sheet's outline for an invented draft; `shown` the step on the screen. `before`: the request sand answered just before (the words came without a call, in the window after it). `request_said`: the part of the words the reader must return as the request.",
+  "about": "Synthetic words said in the lab view, as a transcriber writes them, and what the assistant's reader must make of each. `said`: the words sent to the reader (after the wake word when sand's own name was heard: `called`; else the whole piece: a name sand's is taken for, a greeting, or the window after a reply). `expect`: null (nothing to act on: not for sand, or nothing sand knows), one request, or one per request. Column labels name the header without its unit. `steps` is the sheet's outline for an invented draft; `shown` the step on the screen. `before`: the request sand answered just before (the words came without a call, in the window after it). `request_said`: the part of the words the reader must return as the request. An expect of kind \"unknown\" asks for no request and that `why`.",
   "shown": 2,
   "steps": [
     {
@@ -304,7 +304,10 @@
       "id": "change-a-value",
       "said": "Please change the rotation speed to 1,000 rpm",
       "called": true,
-      "expect": null
+      "expect": {
+        "kind": "unknown",
+        "why": "edit"
+      }
     },
     {
       "id": "colleague-named-sam",
@@ -436,6 +439,48 @@
       "said": "Okay, so the annealing temperature is 100 degrees for all samples.",
       "called": false,
       "before": "what is the annealing temperature in step 2",
+      "expect": null
+    },
+    {
+      "id": "told-to-write-a-value",
+      "said": "set the annealing temperature to 120 degrees",
+      "called": true,
+      "expect": {
+        "kind": "unknown",
+        "why": "edit"
+      }
+    },
+    {
+      "id": "something-sand-cannot-do",
+      "said": "start a timer for ten minutes",
+      "called": true,
+      "expect": {
+        "kind": "unknown",
+        "why": "outside"
+      }
+    },
+    {
+      "id": "not-in-the-sheet",
+      "said": "what is the weather today?",
+      "called": true,
+      "expect": {
+        "kind": "unknown",
+        "why": "outside"
+      }
+    },
+    {
+      "id": "no-request-in-the-words",
+      "said": "the the step of and",
+      "called": true,
+      "expect": {
+        "kind": "unknown",
+        "why": "unclear"
+      }
+    },
+    {
+      "id": "a-value-said-plainly-after-the-name",
+      "said": "the rotation speed is 4000 for all samples",
+      "called": true,
       "expect": null
     }
   ]

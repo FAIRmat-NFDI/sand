@@ -42,6 +42,10 @@ def right(expect: dict | list | None, requests: list[dict]) -> bool:
     """Every expected request named, in order, and nothing else acted on
     (an 'unknown' is not acted on)."""
     known = [r for r in requests if r['kind'] != 'unknown']
+    # {"kind": "unknown", "why": ...}: nothing acted on, and that reason
+    if isinstance(expect, dict) and expect['kind'] == 'unknown':
+        whys = [r.get('why') for r in requests if r['kind'] == 'unknown']
+        return not known and whys == [expect['why']]
     wanted = [] if expect is None else expect if isinstance(expect, list) else [expect]
     return len(known) == len(wanted) and all(map(same, wanted, known))
 

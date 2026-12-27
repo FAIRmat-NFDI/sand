@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { OUT_OF_SCOPE, answer, checkRequest, feedbackLine, grounded, matchColumn, sheetOutline } from "../../src/sand/apis/static/assistant/assistant-logic.js";
+import { NO_EDIT, OUT_OF_SCOPE, UNCLEAR, answer, checkRequest, feedbackLine, grounded, matchColumn, sheetOutline, sorryLine } from "../../src/sand/apis/static/assistant/assistant-logic.js";
 
 const PAGES = [
   { position: 0, label: "Experiment Info", title: "Experiment Info", sub: ["42 samples"], rows: [{ name: "Batch", value: "275nmPbI2" }], unfilled: ["Notes"] },
@@ -54,8 +54,15 @@ test("a reader's request is checked against the sheet", () => {
   assert.deepEqual(check({ kind: "query", query: "empty" }), { kind: "query", query: "empty", step: 2 });
   assert.deepEqual(check({ kind: "query", query: "where", step: 7 }), { kind: "query", query: "where", step: 2 });
   assert.deepEqual(check({ kind: "query", query: "samples" }), { kind: "query", query: "samples", step: 0 });
-  // a column the step does not have is nothing sand knows
-  assert.deepEqual(check(column(2, "boiling point")), { kind: "unknown" });
+  // a column no step has: the answer says what the step does have
+  const nowhere = check(column(1, "boiling point"));
+  assert.deepEqual(nowhere, { kind: "query", query: "elsewhere", step: 1, said: "boiling point", elsewhere: [] });
+  assert.match(answer(nowhere, PAGES).text, /^I did not find "boiling point" in Step 1, Cleaning UV-Ozone\. It has: .*time/);
+  // why a request is none sand knows is kept for its line
+  assert.deepEqual(check({ kind: "unknown", why: "edit", step: 3 }), { kind: "unknown", why: "edit" });
+  assert.equal(sorryLine({ kind: "unknown", why: "edit" }), NO_EDIT);
+  assert.equal(sorryLine({ kind: "unknown", why: "outside" }), OUT_OF_SCOPE);
+  assert.equal(sorryLine({ kind: "unknown" }), UNCLEAR);
   // a column of another step: the answer says where it is, not its value
   const elsewhere = check(column(1, "rotation speed"));
   assert.deepEqual(elsewhere, { kind: "query", query: "elsewhere", step: 1, said: "rotation speed", elsewhere: [2] });
