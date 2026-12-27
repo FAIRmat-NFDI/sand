@@ -110,6 +110,15 @@ def test_the_models_answer_is_checked_into_the_list_of_requests():
         'where': {'column': 'Variation', 'value': '20', 'step': 0}
     }
     assert samples({'where': {'column': 'Variation'}}) is None
+    # the value next to the cell that says which cell is meant
+    anchor = {'column': ' Solvent 1 name ', 'value': 'acetone'}
+    got = checked({'for_sand': True, 'requests': [{**some, 'anchor': anchor}]})
+    assert got['requests'][0]['anchor'] == {
+        'value': 'acetone',
+        'column': 'Solvent 1 name',
+    }
+    got = checked({'for_sand': True, 'requests': [{**some, 'anchor': {'column': 'x'}}]})
+    assert 'anchor' not in got['requests'][0]
     # which samples have a value; null: have none
     which = {'kind': 'query', 'query': 'which', 'step': 2, 'column': 'Rotation speed'}
     got = checked(

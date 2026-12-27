@@ -1,5 +1,5 @@
 {
-  "about": "Synthetic words said in the lab view, as a transcriber writes them, and what the assistant's reader must make of each. `said`: the words sent to the reader (after the wake word when sand's own name was heard: `called`; else the whole piece: a name sand's is taken for, a greeting, or the window after a reply). `expect`: null (nothing to act on: not for sand, or nothing sand knows), one request, or one per request. Column labels name the header without its unit. `steps` is the sheet's outline for an invented draft; `shown` the step on the screen. `before`: the request sand answered just before (the words came without a call, in the window after it). `request_said`: the part of the words the reader must return as the request. An expect of kind \"unknown\" asks for no request and that `why`. `samples` in an expected column request: which samples are asked for, as the reader returns it (none when it is left out). `value` in a \"which\" request: the value the samples are asked by (the model may add its unit), null for the empty ones.",
+  "about": "Synthetic words said in the lab view, as a transcriber writes them, and what the assistant's reader must make of each. `said`: the words sent to the reader (after the wake word when sand's own name was heard: `called`; else the whole piece: a name sand's is taken for, a greeting, or the window after a reply). `expect`: null (nothing to act on: not for sand, or nothing sand knows), one request, or one per request. Column labels name the header without its unit. `steps` is the sheet's outline for an invented draft; `shown` the step on the screen. `before`: the request sand answered just before (the words came without a call, in the window after it). `request_said`: the part of the words the reader must return as the request. An expect of kind \"unknown\" asks for no request and that `why`. `samples` in an expected column request: which samples are asked for, as the reader returns it (none when it is left out). `value` in a \"which\" request: the value the samples are asked by (the model may add its unit), null for the empty ones. `anchor` in an expected column request: the value the cell is pointed at by (\"the volume of the acetone\"); the column may then be any of the numbered ones.",
   "shown": 2,
   "steps": [
     {
@@ -31,6 +31,8 @@
       "columns": [
         "Solvent 1 name",
         "Solvent 1 volume [uL]",
+        "Solvent 2 name",
+        "Solvent 2 volume [uL]",
         "Rotation speed [rpm]",
         "Annealing temperature [°C]",
         "Spin time [s]",
@@ -684,6 +686,47 @@
       "said": "samples 4 to 8 got 4000 rpm",
       "called": false,
       "expect": null
+    },
+    {
+      "id": "anchor-the-volume-of-a-solvent",
+      "said": "what's the volume of the acetone in step 2",
+      "called": true,
+      "expect": {
+        "kind": "query",
+        "query": "column",
+        "step": 2,
+        "column": [
+          "Solvent 1 volume",
+          "Solvent 2 volume"
+        ],
+        "anchor": "acetone"
+      }
+    },
+    {
+      "id": "anchor-with-a-misheard-word",
+      "said": "how much D M S O did we use",
+      "called": true,
+      "expect": {
+        "kind": "query",
+        "query": "column",
+        "step": 2,
+        "column": [
+          "Solvent 1 volume",
+          "Solvent 2 volume"
+        ],
+        "anchor": "dmso"
+      }
+    },
+    {
+      "id": "anchor-not-when-the-number-is-said",
+      "said": "what is the solvent 2 volume",
+      "called": true,
+      "expect": {
+        "kind": "query",
+        "query": "column",
+        "step": 2,
+        "column": "Solvent 2 volume"
+      }
     }
   ]
 }

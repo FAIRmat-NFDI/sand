@@ -56,9 +56,12 @@ def same(want: dict, got: dict) -> bool:
     for key in ('kind', 'action', 'query', 'step'):
         if key in want and got.get(key) != want[key]:
             return False
-    if not same_samples(want.get('samples'), got.get('samples')):
-        return False
-    if 'value' in want and not same_value(want['value'], got.get('value')):
+    anchor = (got.get('anchor') or {}).get('value')
+    if not (
+        same_samples(want.get('samples'), got.get('samples'))
+        and same_value(want.get('anchor'), anchor)
+        and ('value' not in want or same_value(want['value'], got.get('value')))
+    ):
         return False
     if 'column' not in want:
         return True

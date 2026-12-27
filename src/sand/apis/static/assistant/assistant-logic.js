@@ -98,10 +98,53 @@ export function checkRequest(request, pages, index) {
   if (request.query !== "column" && request.query !== "which") return { kind: "query", query: request.query, step, ...samples };
   const page = pages.find((p) => p.position === step);
   if (!page) return { kind: "query", query: "step", step };
+  if (request.query === "column" && request.anchor?.value) {
+    const pointed = anchored(request, page);
+    // nothing in the step holds the value: said so, not guessed
+    if (!pointed) return { kind: "query", query: "nocolumn", step, said: request.anchor.value };
+    if (pointed.length) return { kind: "query", query: "column", step, column: pointed[0], ...(pointed.length > 1 ? { more: pointed.slice(1) } : {}), ...samples };
+  }
   const column = matchColumn(request.column ?? "", headersOf(page));
   if (!column) return { kind: "query", query: "nocolumn", step, said: plain(request.column) };
   if (request.query === "which") return { kind: "query", query: "which", step, column, value: request.value ?? null };
   return { kind: "query", query: "column", step, column, ...samples };
+}
+
+// "Solvent 2 volume [uL]": its number 2, its name without it
+const numberOf = (header) => plain(header).match(/\b\d+\b/)?.[0] ?? "";
+const unnumbered = (header) =>
+  plain(header)
+    .replace(/\b\d+\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+// "The volume of the acetone": the columns of the step that hold the
+// value (Solvent 1 name), and for each the asked column of its number
+// (Solvent 1 volume). → the columns meant; [] when a column holds the
+// value but none of its number is the one asked; null when no column
+// holds it.
+function anchored(request, page) {
+  const cells = page.cells ?? {};
+  const holds = (header) => cells[header].values.some((v) => v.value !== null && sameValue(request.anchor.value, v.value));
+  let holders = Object.keys(cells).filter(holds);
+  if (!holders.length) return null;
+  // "C60" is the column that holds C60, not the one with "C60+BCP"
+  const squeezed = (text) => String(text).toLowerCase().replace(/\s+/g, "");
+  const exactly = holders.filter((h) => cells[h].values.some((v) => v.value !== null && squeezed(v.value) === squeezed(request.anchor.value)));
+  if (exactly.length) holders = exactly;
+  // the column the reader named for the value, when it is among them
+  const said = unnumbered(request.anchor.column ?? "");
+  const named = holders.filter((h) => said && (unnumbered(h).includes(said) || said.includes(unnumbered(h))));
+  if (named.length) holders = named;
+  const asked = unnumbered(request.column ?? "");
+  const found = [];
+  for (const holder of holders) {
+    const group = headersOf(page).filter((h) => h !== holder && numberOf(h) === numberOf(holder));
+    const names = group.map(unnumbered);
+    const hit = matchColumn(asked, names);
+    if (hit && !found.includes(group[names.indexOf(hit)])) found.push(group[names.indexOf(hit)]);
+  }
+  return found;
 }
 
 // which samples a request is about, as the reader gave it; a list of
@@ -335,6 +378,12 @@ export function answer(request, pages) {
     case "nocolumn":
       return { text: name + " has no " + request.said + ".", facts: [] };
     case "column": {
+      if (request.more) {
+        // the value is next to more than one column: each is said
+        const each = [request.column, ...request.more].map((column) => answer({ ...request, column, more: undefined }, pages));
+        const texts = each.map((a, i) => (i ? a.text.slice(name.length + 2) : a.text));
+        return { text: texts.join(" "), facts: each.flatMap((a) => a.facts) };
+      }
       const row = page.rows.find((r) => r.name === request.column);
       if (!row) {
         return { text: name + ", " + plain(request.column) + ": not filled yet.", facts: [{ step: page.position, name: request.column, value: null }] };

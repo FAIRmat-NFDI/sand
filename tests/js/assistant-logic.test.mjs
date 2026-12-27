@@ -212,3 +212,35 @@ test("which samples have a value, or none", () => {
   assert.equal(which("atmosphere", "N2"), "Step 1, Annealing, atmosphere N2: no sample.");
   assert.equal(which("boiling point", "5"), "Step 1, Annealing has no boiling point.");
 });
+
+test("a column is pointed at by the value next to it", () => {
+  const one = (value) => ({ unit: null, values: [{ value }] });
+  const cells = { "Solvent 1": one("ACE"), "Time 1 [s]": { unit: "s", values: [{ value: "30" }] }, "Solvent 2": one("IPA"), "Time 2 [s]": { unit: "s", values: [{ value: "60" }] }, "Material name": one("PbI2"), "Thickness [nm]": { unit: "nm", values: [{ value: "275" }] } };
+  const rows = Object.entries(cells).map(([name, cell]) => ({ name, value: cell.values[0].value + (cell.unit ? " " + cell.unit : ""), partly: false }));
+  const pages = [
+    { position: 0, title: "Experiment Info", sub: [], rows: [], unfilled: [], cells: {} },
+    { position: 1, title: "1. Cleaning", sub: [], rows, unfilled: ["Temperature 1 [°C]", "Temperature 2 [°C]"], cells },
+  ];
+  const check = (column, anchor) => checkRequest({ kind: "query", query: "column", step: 1, column, anchor }, pages, 0);
+  const ask = (column, anchor) => answer(check(column, anchor), pages).text;
+  // the value's column has a number: the asked column of that number
+  assert.equal(ask("Time 1", { column: "Solvent 1", value: "acetone" }), "Step 1, Cleaning, time 1: 30 s.");
+  assert.equal(ask("Time 1", { column: "Solvent 1", value: "IPA" }), "Step 1, Cleaning, time 2: 60 s.");
+  assert.equal(ask("time", { value: "ipa" }), "Step 1, Cleaning, time 2: 60 s.");
+  assert.equal(ask("temperature", { column: "Solvent", value: "IPA" }), "Step 1, Cleaning, temperature 2: not filled yet.");
+  // no number: the plain column of the step
+  assert.equal(ask("thickness", { column: "Material name", value: "PbI2" }), "Step 1, Cleaning, thickness: 275 nm.");
+  // a value no column of the step holds is said, never guessed
+  assert.equal(ask("Time 1", { column: "Solvent 1", value: "ethanol" }), "Step 1, Cleaning has no ethanol.");
+  // the value is there, but no such column next to it: the column as asked
+  assert.deepEqual(check("thickness", { column: "Solvent", value: "IPA" }), { kind: "query", query: "column", step: 1, column: "Thickness [nm]" });
+  // a column that holds the value exactly, before one that starts with it
+  const layers = structuredClone(pages);
+  layers[1].cells = { "Material name": one("C60+BCP"), "Thickness [nm]": { unit: "nm", values: [{ value: "9" }] }, "Material name 1": one("C60"), "Thickness 1 [nm]": { unit: "nm", values: [{ value: "20" }] } };
+  layers[1].rows = Object.entries(layers[1].cells).map(([name, cell]) => ({ name, value: cell.values[0].value + (cell.unit ? " " + cell.unit : ""), partly: false }));
+  assert.equal(answer(checkRequest({ kind: "query", query: "column", step: 1, column: "Thickness 1", anchor: { column: "Material name 1", value: "c60" } }, layers, 0), layers).text, "Step 1, Cleaning, thickness 1: 20 nm.");
+  // two columns hold the value: both are said
+  const twice = structuredClone(pages);
+  twice[1].cells["Solvent 2"] = one("ACE");
+  assert.equal(answer(checkRequest({ kind: "query", query: "column", step: 1, column: "time", anchor: { value: "acetone" } }, twice, 0), twice).text, "Step 1, Cleaning, time 1: 30 s. time 2: 60 s.");
+});

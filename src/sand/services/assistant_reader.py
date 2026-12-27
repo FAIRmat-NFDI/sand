@@ -14,7 +14,7 @@ from http import HTTPStatus
 
 import httpx
 
-PROMPT_VERSION = 'v7'
+PROMPT_VERSION = 'v8'
 TIMEOUT_S = 8.0  # for all tries together: the user waits for the answer
 TRY_TIMEOUT_S = 4.0
 TRIES = 3
@@ -51,6 +51,7 @@ Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "r
 Rules:
 - "name": with every "step": N, the type of that step as the sheet lists it ("Spin Coating"), so the number can be checked against it.
 - "samples": in a "column", "empty" or "step" request that is about certain samples, which ones. One or more of: {{"numbers": [4, 5]}} ("sample 4 and sample 5's temperature"), {{"ranges": [[4, 8]]}} ("samples 4 to 8"), {{"first": 3}}, {{"last": 2}}, {{"all": true}} ("for each sample", "sample by sample", "which sample has which"), {{"where": {{"step": N, "column": "<a column of step N>", "value": "<value>"}}}} for a group named by a value ("the 20 minute ones", "the samples with PbI2"; a group of the Experiment Info is step 0). Leave "samples" out when no samples are named: the answer is then for the column as a whole.
+- "anchor": in a "column" request, when the user says which cell they mean by a value next to it and not by the column's number ("the volume of the acetone", "the thickness of the C60", "how long was the isopropanol cleaning"): {{"column": "<a column of that step that would hold that value, e.g. Solvent 1 name>", "value": "<the value as said>"}}. "column" is then any one of the numbered columns asked for ("Solvent 1 volume"): sand finds the number from the sheet. Leave it out when the column is named plainly.
 - A step may be named by its number or by its type. When both are said and disagree, trust the number.
 - A question that names no step is about the step on the screen.
 - Usually one request. Two only when two things were asked ("go to step 5 and tell me what is empty").
@@ -146,6 +147,7 @@ def _request(raw: object) -> dict | None:
                 request['value'] = _text(raw.get('value')) or None
             else:
                 request.update(_samples(raw))
+                request.update(_anchor(raw))
         return request
     return _unknown(raw) if kind == 'unknown' else None
 
@@ -181,6 +183,18 @@ def _where(raw: object) -> dict | None:
     step = raw.get('step')
     where = {'column': column, 'value': value}
     return {**where, 'step': step} if _positive(step) or step == 0 else where
+
+
+def _anchor(raw: dict) -> dict:
+    """The value next to the cell that says which cell is meant ("the
+    volume of the acetone"); the page finds it in the sheet."""
+    anchor = raw.get('anchor')
+    if not isinstance(anchor, dict) or not _text(anchor.get('value')):
+        return {}
+    found = {'value': _text(anchor['value'])}
+    if _text(anchor.get('column')):
+        found['column'] = _text(anchor['column'])
+    return {'anchor': found}
 
 
 def _samples(raw: dict) -> dict:

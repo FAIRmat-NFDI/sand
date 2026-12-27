@@ -268,6 +268,7 @@ without it sand does not answer.
 | "hi sand, what is in step 6" | the step's filled values, and how many are not filled |
 | "hi sand, what is sample 4 and sample 5's temperature in step 4" | "sample 4: 100 °C; sample 5: 120 °C" |
 | "... of samples 4 to 8", "the first three", "the last two", "the 20 minute ones" | the same, for a range, an end or a group |
+| "hi sand, what is the volume of the acetone", "the thickness of the C60" | the column next to the one that holds that value: "solvent 1 volume: 200 uL" |
 | "hi sand, which sample has which rotation speed" | the samples by their value: "samples 1–3: 3000 rpm; samples 4–6: 4000 rpm" |
 | "hi sand, which samples were annealed at 120", "which have no thickness yet" | "samples 4 and 5 (2)" |
 | "hi sand, what is empty for sample 7 in step 2" | the columns that sample has empty |
