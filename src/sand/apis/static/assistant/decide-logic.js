@@ -112,12 +112,14 @@ function settle(state, now, host, superseded = false) {
     if (o.sure && !superseded) return reply([{ kind: "unfinished" }], "the rest never came");
     return host.skip(o, superseded ? "called again before its rest came" : "the rest never came");
   }
-  if (!reading.for_sand || !reading.requests.length || unknown(reading.requests)) {
-    // "hey Sam, pass me the pipette": talk to people; said to sand by
-    // its own name, it gets the sorry line
-    // the reader's own unknown says why (a change, something else)
+  // dictation or talk to people, sand's name before it or not ("hi sand,
+  // the rotation speed is 4000"): the note's. No reply, not marked.
+  if (!reading.for_sand) return host.skip(o, "not said to sand");
+  if (!reading.requests.length || unknown(reading.requests)) {
+    // said to sand, and nothing it knows: by its own name, it gets the
+    // sorry line, with the reader's reason (something else, unclear)
     if (o.sure && !superseded) return reply([reading.requests.find((r) => r.kind === "unknown") ?? { kind: "unknown" }], "no request sand knows");
-    return host.skip(o, reading.for_sand ? "no request sand knows" : "not said to sand");
+    return host.skip(o, "no request sand knows");
   }
   return reply(reading.requests, superseded ? "called again" : o.pieces.length > 1 ? "joined over a pause" : "read");
 }

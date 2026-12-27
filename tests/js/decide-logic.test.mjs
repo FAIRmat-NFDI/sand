@@ -318,3 +318,11 @@ test("the wake word alone waits for its request only so long", () => {
   late.piece("The next step is annealing.", 1000 + CALL_MS);
   assert.deepEqual(late.log.reads, []);
 });
+
+test("dictation after sand's name is the note's", () => {
+  const t = talk();
+  t.piece("Hi Sand, the rotation speed is 4000 for all samples.", 1000);
+  t.answer(NOT_FOR_SAND, 1400);
+  assert.deepEqual(t.log.taken, []);
+  assert.deepEqual(t.log.skipped.map((x) => x.why), ["not said to sand"]);
+});

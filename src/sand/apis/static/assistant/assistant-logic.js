@@ -102,7 +102,11 @@ export function checkRequest(request, pages, index) {
     const pointed = anchored(request, page);
     // nothing in the step holds the value: said so, not guessed
     if (!pointed) return { kind: "query", query: "nocolumn", step, said: request.anchor.value };
-    if (pointed.length) return { kind: "query", query: "column", step, column: pointed[0], ...(pointed.length > 1 ? { more: pointed.slice(1) } : {}), ...samples };
+    const columns = [...new Set(pointed.map((p) => p.column))];
+    // via: which column holds the value for which asked column, so the
+    // answer for some samples can follow each sample's own row
+    const via = { value: request.anchor.value, pairs: pointed };
+    if (columns.length) return { kind: "query", query: "column", step, column: columns[0], ...(columns.length > 1 ? { more: columns.slice(1) } : {}), via, ...samples };
   }
   const column = matchColumn(request.column ?? "", headersOf(page));
   if (!column) return { kind: "query", query: "nocolumn", step, said: plain(request.column) };
@@ -120,7 +124,7 @@ const unnumbered = (header) =>
 
 // "The volume of the acetone": the columns of the step that hold the
 // value (Solvent 1 name), and for each the asked column of its number
-// (Solvent 1 volume). → the columns meant; [] when a column holds the
+// (Solvent 1 volume). → [{holder, column}]; [] when a column holds the
 // value but none of its number is the one asked; null when no column
 // holds it.
 function anchored(request, page) {
@@ -142,7 +146,7 @@ function anchored(request, page) {
     const group = headersOf(page).filter((h) => h !== holder && numberOf(h) === numberOf(holder));
     const names = group.map(unnumbered);
     const hit = matchColumn(asked, names);
-    if (hit && !found.includes(group[names.indexOf(hit)])) found.push(group[names.indexOf(hit)]);
+    if (hit) found.push({ holder, column: group[names.indexOf(hit)] });
   }
   return found;
 }
@@ -277,11 +281,21 @@ function valueAt(cell, row) {
   return [...new Set(values.map((v) => v.value))].join(" / ") + (cell.unit ? " " + cell.unit : "");
 }
 
+// The asked column's value for one sample when the column is pointed at
+// by a value ("the acetone's volume"): of the columns next to those that
+// hold the value in this sample's row.
+function viaAt(via, cells, row) {
+  const holds = (cell) => cell.values.some((v) => v.value !== null && sameValue(via.value, v.value) && (!v.rows || v.rows.includes(row)));
+  const here = via.pairs.filter((p) => holds(cells[p.holder]));
+  if (!here.length) return "no " + via.value;
+  return [...new Set(here.map((p) => valueAt(cells[p.column], row)))].join(" / ");
+}
+
 // "samples 1–3: 100 °C; samples 4–6: 120 °C": the samples by their value
-function byValue(samples, cell) {
+function byValue(samples, valueOf) {
   const groups = new Map();
   for (const sample of samples) {
-    const value = valueAt(cell, sample.row);
+    const value = valueOf(sample.row);
     groups.set(value, [...(groups.get(value) ?? []), sample.label]);
   }
   const parts = [...groups].map(([value, labels]) => labelsText(labels) + ": " + value);
@@ -301,7 +315,10 @@ function sampleAnswer(request, page, pages, name) {
   const rest = none.length ? "; " + none.join("; ") : "";
   const cells = page.cells ?? {};
   if (request.query === "column") {
-    return { text: name + ", " + plain(request.column) + ": " + byValue(samples, cells[request.column]).join("; ") + rest + ".", facts };
+    const valueOf = request.via ? (row) => viaAt(request.via, cells, row) : (row) => valueAt(cells[request.column], row);
+    // pointed at by a value, the column's number may differ by sample
+    const asked = request.via && request.more ? unnumbered(request.column) + " of the " + request.via.value : plain(request.column);
+    return { text: name + ", " + asked + ": " + byValue(samples, valueOf).join("; ") + rest + ".", facts };
   }
   const empty = (column) => samples.some((s) => valueAt(cells[column], s.row) === "not filled");
   if (request.query === "empty") {

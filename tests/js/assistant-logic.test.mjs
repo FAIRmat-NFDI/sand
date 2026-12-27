@@ -239,6 +239,14 @@ test("a column is pointed at by the value next to it", () => {
   layers[1].cells = { "Material name": one("C60+BCP"), "Thickness [nm]": { unit: "nm", values: [{ value: "9" }] }, "Material name 1": one("C60"), "Thickness 1 [nm]": { unit: "nm", values: [{ value: "20" }] } };
   layers[1].rows = Object.entries(layers[1].cells).map(([name, cell]) => ({ name, value: cell.values[0].value + (cell.unit ? " " + cell.unit : ""), partly: false }));
   assert.equal(answer(checkRequest({ kind: "query", query: "column", step: 1, column: "Thickness 1", anchor: { column: "Material name 1", value: "c60" } }, layers, 0), layers).text, "Step 1, Cleaning, thickness 1: 20 nm.");
+  // for some samples, each sample's own row says which column holds it
+  const mixed = structuredClone(pages);
+  mixed[0].samples = [3, 4, 5].map((row) => ({ label: String(row - 2), row }));
+  mixed[1].cells["Solvent 1"] = { unit: null, values: [{ value: "ACE", rows: [3] }, { value: "DMF", rows: [4, 5] }] };
+  mixed[1].cells["Solvent 2"] = { unit: null, values: [{ value: "IPA", rows: [3] }, { value: "ACE", rows: [4] }, { value: "IPA", rows: [5] }] };
+  const acetone = (samples) => answer(checkRequest({ kind: "query", query: "column", step: 1, column: "time", anchor: { value: "acetone" }, samples }, mixed, 0), mixed).text;
+  assert.equal(acetone({ numbers: [2] }), "Step 1, Cleaning, time of the acetone: sample 2: 60 s.");
+  assert.equal(acetone({ all: true }), "Step 1, Cleaning, time of the acetone: sample 1: 30 s; sample 2: 60 s; sample 3: no acetone.");
   // two columns hold the value: both are said
   const twice = structuredClone(pages);
   twice[1].cells["Solvent 2"] = one("ACE");
