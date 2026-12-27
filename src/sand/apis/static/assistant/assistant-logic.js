@@ -94,13 +94,21 @@ export function checkRequest(request, pages, index) {
   if (request.query === "samples") return { kind: "query", query: "samples", step: 0 };
   if (request.query === "where") return { kind: "query", query: "where", step: current };
   const step = Number.isInteger(request.step) ? request.step : current;
-  if (request.query !== "column") return { kind: "query", query: request.query, step };
+  const samples = chosen(request.samples);
+  if (request.query !== "column" && request.query !== "which") return { kind: "query", query: request.query, step, ...samples };
   const page = pages.find((p) => p.position === step);
   if (!page) return { kind: "query", query: "step", step };
   const column = matchColumn(request.column ?? "", headersOf(page));
-  const samples = Array.isArray(request.samples) ? request.samples.filter(Number.isInteger) : [];
-  if (column) return { kind: "query", query: "column", step, column, ...(samples.length ? { samples } : {}) };
-  return { kind: "query", query: "nocolumn", step, said: plain(request.column) };
+  if (!column) return { kind: "query", query: "nocolumn", step, said: plain(request.column) };
+  if (request.query === "which") return { kind: "query", query: "which", step, column, value: request.value ?? null };
+  return { kind: "query", query: "column", step, column, ...samples };
+}
+
+// which samples a request is about, as the reader gave it; a list of
+// numbers is one too
+function chosen(samples) {
+  if (Array.isArray(samples)) return samples.length ? { samples: { numbers: samples.filter(Number.isInteger) } } : {};
+  return samples && typeof samples === "object" && Object.keys(samples).length ? { samples } : {};
 }
 
 const typeOf = (title) => plain(title.replace(/^\d+[.:]\s*/, ""));
@@ -132,29 +140,153 @@ function noSuchStep(step, pages) {
 
 const listed = (items) => (items.length > 1 ? items.slice(0, -1).join(", ") + " and " + items[items.length - 1] : items[0]);
 
-// A column's value for the samples asked ("sample 4: 100 °C; sample 5:
-// 120 °C", or "samples 4 and 5: 100 °C" when it is the same), from the
-// page's cells. null: the page does not hold them by sample.
-function ofSamples(request, page, pages) {
-  const cells = page.cells?.[request.column];
-  const rows = pages[0]?.samples;
-  if (!rows?.length) return null;
-  const valueOf = (number) => {
-    const at = rows.filter((r) => r.label === String(number)).map((r) => r.row);
-    if (!at.length) return null;
-    const values = (cells?.values ?? []).filter((v) => v.value !== null && (!v.rows || at.some((row) => v.rows.includes(row))));
-    if (!values.length) return "not filled";
-    return [...new Set(values.map((v) => v.value))].join(" / ") + (cells.unit ? " " + cells.unit : "");
+// ---- questions about some samples. The pages hold each column's values
+// by sheet row (page.cells), the first page each sample's row.
+
+const MAX_GROUPS = 4; // different values said in one line
+
+// "4", "4–8", "1–3, 7 and 9": numbers in a row are said as a range
+function labelsText(labels) {
+  const unique = [...new Set(labels)];
+  if (!unique.every((l) => /^\d+$/.test(l))) return (unique.length > 1 ? "samples " : "sample ") + listed(unique);
+  const numbers = unique.map(Number).sort((a, b) => a - b);
+  const runs = [];
+  for (const n of numbers) {
+    const last = runs[runs.length - 1];
+    if (last && n === last[1] + 1) last[1] = n;
+    else runs.push([n, n]);
+  }
+  const said = runs.flatMap(([from, to]) => (from === to ? [String(from)] : to === from + 1 ? [String(from), String(to)] : [from + "–" + to]));
+  return (numbers.length > 1 ? "samples " : "sample ") + listed(said);
+}
+
+// a value as said and as the sheet writes it: numbers by their value
+// ("120 degrees" is 120), text without case and spaces, the shorter one
+// the start of the longer ("20 minutes" is "20min")
+function sameValue(said, cell) {
+  const a = String(said).toLowerCase().replace(/\s+/g, "");
+  const b = String(cell).toLowerCase().replace(/\s+/g, "");
+  if (/^-?\d+(\.\d+)?$/.test(b)) return /^-?\d/.test(a) && parseFloat(a) === Number(b);
+  return a === b || (a.length > 1 && b.length > 1 && (a.startsWith(b) || b.startsWith(a)));
+}
+
+// the sheet rows of a column that hold the value (null: that are empty)
+function rowsWith(cell, value, all) {
+  const rows = new Set();
+  for (const v of cell.values) {
+    if (value === null ? v.value !== null : v.value === null || !sameValue(value, v.value)) continue;
+    for (const row of v.rows ?? all.map((s) => s.row)) rows.add(row);
+  }
+  return rows;
+}
+
+// the column a group of samples is named by: of the step given, else of
+// the Experiment Info, else of the first step that has it
+function whereCell(where, pages) {
+  const order = [pages.find((p) => p.position === where.step), pages[0], ...pages].filter(Boolean);
+  for (const page of order) {
+    const column = matchColumn(where.column, Object.keys(page.cells ?? {}));
+    if (column) return page.cells[column];
+  }
+  return null;
+}
+
+// The samples a request is about → {samples: [{label, row}], none: what
+// was asked and is not in the sheet}. null: the pages do not know the
+// samples' rows.
+function pick(chosen, pages) {
+  const all = pages[0]?.samples ?? [];
+  if (!all.length) return null;
+  const none = [];
+  let named = null;
+  const add = (list) => {
+    named = named ?? new Set();
+    for (const sample of list) named.add(sample);
   };
-  const asked = request.samples.map((number) => ({ number, value: valueOf(number) }));
-  const none = asked.filter((a) => a.value === null).map((a) => a.number);
-  const found = asked.filter((a) => a.value !== null);
-  const parts = [];
-  if (found.length > 1 && found.every((a) => a.value === found[0].value)) {
-    parts.push("samples " + listed(found.map((a) => a.number)) + ": " + found[0].value);
-  } else parts.push(...found.map((a) => "sample " + a.number + ": " + a.value));
-  if (none.length) parts.push("no sample " + listed(none));
-  return parts.join("; ");
+  for (const n of chosen.numbers ?? []) {
+    const hit = all.filter((s) => s.label === String(n));
+    if (hit.length) add(hit);
+    else none.push("no sample " + n);
+  }
+  for (const [from, to] of chosen.ranges ?? []) {
+    const hit = all.filter((s) => Number(s.label) >= from && Number(s.label) <= to);
+    if (hit.length) add(hit);
+    else none.push("no samples " + from + "–" + to);
+  }
+  if (chosen.first) add(all.slice(0, chosen.first));
+  if (chosen.last) add(all.slice(-chosen.last));
+  let group = null;
+  if (chosen.where) {
+    const cell = whereCell(chosen.where, pages);
+    const rows = cell ? rowsWith(cell, chosen.where.value, all) : new Set();
+    group = all.filter((s) => rows.has(s.row));
+    if (!group.length) none.push("no sample with " + plain(chosen.where.column) + " " + chosen.where.value);
+  }
+  // a group and numbers: the samples in both ("of the first ten, the 20min ones")
+  const picked = named && group ? group.filter((s) => named.has(s)) : (group ?? (named ? all.filter((s) => named.has(s)) : chosen.all ? all : []));
+  return { samples: picked, none };
+}
+
+// a column's value in one sheet row: "100 °C", "not filled"
+function valueAt(cell, row) {
+  const values = (cell?.values ?? []).filter((v) => v.value !== null && (!v.rows || v.rows.includes(row)));
+  if (!values.length) return "not filled";
+  return [...new Set(values.map((v) => v.value))].join(" / ") + (cell.unit ? " " + cell.unit : "");
+}
+
+// "samples 1–3: 100 °C; samples 4–6: 120 °C": the samples by their value
+function byValue(samples, cell) {
+  const groups = new Map();
+  for (const sample of samples) {
+    const value = valueAt(cell, sample.row);
+    groups.set(value, [...(groups.get(value) ?? []), sample.label]);
+  }
+  const parts = [...groups].map(([value, labels]) => labelsText(labels) + ": " + value);
+  const more = parts.length - MAX_GROUPS;
+  return more > 0 ? [...parts.slice(0, MAX_GROUPS), "and " + more + " more values"] : parts;
+}
+
+// The answer for the samples asked, or null when the pages do not hold
+// the sheet by sample (then the answer is for the column as a whole).
+function sampleAnswer(request, page, pages, name) {
+  const picked = pick(request.samples, pages);
+  if (!picked) return null;
+  const { samples, none } = picked;
+  const facts = [];
+  if (!samples.length) return { text: name + ": " + (none.length ? none.join("; ") : "no such samples") + ".", facts };
+  const who = labelsText(samples.map((s) => s.label));
+  const rest = none.length ? "; " + none.join("; ") : "";
+  const cells = page.cells ?? {};
+  if (request.query === "column") {
+    return { text: name + ", " + plain(request.column) + ": " + byValue(samples, cells[request.column]).join("; ") + rest + ".", facts };
+  }
+  const empty = (column) => samples.some((s) => valueAt(cells[column], s.row) === "not filled");
+  if (request.query === "empty") {
+    const open = [...Object.keys(cells).filter(empty), ...page.unfilled].map(plain);
+    const text = open.length ? open.length + " not filled: " + open.join(", ") : "everything is filled";
+    return { text: name + ", " + who + ": " + text + rest + ".", facts };
+  }
+  // what the step holds for them
+  const values = (column) => [...new Set(samples.map((s) => valueAt(cells[column], s.row)))].filter((v) => v !== "not filled");
+  const filled = Object.keys(cells)
+    .filter((column) => values(column).length)
+    .map((column) => plain(column) + " " + values(column).join(" / "));
+  return { text: name + ", " + who + ": " + (filled.length ? filled.join("; ") : "nothing is filled") + rest + ".", facts };
+}
+
+// which samples have the value in the column (null: have it empty)
+function whichAnswer(request, page, pages, name) {
+  const all = pages[0]?.samples ?? [];
+  const cell = page.cells?.[request.column];
+  const asked = name + ", " + plain(request.column) + (request.value === null ? " not filled" : " " + request.value);
+  if (!all.length) return null;
+  // a column no sample has a value in is empty for all
+  const rows = cell ? rowsWith(cell, request.value, all) : new Set(request.value === null ? all.map((s) => s.row) : []);
+  if (request.value === null && cell) for (const s of all) if (valueAt(cell, s.row) === "not filled") rows.add(s.row);
+  const hit = all.filter((s) => rows.has(s.row));
+  if (!hit.length) return { text: asked + ": no sample.", facts: [] };
+  const count = hit.length === all.length ? "all " + hit.length + " samples" : labelsText(hit.map((s) => s.label)) + (hit.length > 1 ? " (" + hit.length + ")" : "");
+  return { text: asked + ": " + count + ".", facts: [] };
 }
 
 // The answer to a query, from the pages, with the facts it states:
@@ -163,7 +295,13 @@ export function answer(request, pages) {
   const page = pages.find((p) => p.position === request.step);
   if (!page) return noSuchStep(request.step, pages);
   const name = stepName(page);
+  if (request.samples && ["column", "empty", "step"].includes(request.query)) {
+    const some = sampleAnswer(request, page, pages, name);
+    if (some) return some;
+  }
   switch (request.query) {
+    case "which":
+      return whichAnswer(request, page, pages, name) ?? { text: UNCLEAR, facts: [] };
     case "where":
       return { text: name + ".", facts: [{ step: page.position, name: "title", value: page.title }] };
     case "samples": {
@@ -197,8 +335,6 @@ export function answer(request, pages) {
     case "nocolumn":
       return { text: name + " has no " + request.said + ".", facts: [] };
     case "column": {
-      const some = request.samples?.length ? ofSamples(request, page, pages) : null;
-      if (some) return { text: name + ", " + plain(request.column) + ": " + some + ".", facts: [] };
       const row = page.rows.find((r) => r.name === request.column);
       if (!row) {
         return { text: name + ", " + plain(request.column) + ": not filled yet.", facts: [{ step: page.position, name: request.column, value: null }] };

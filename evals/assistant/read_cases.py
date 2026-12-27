@@ -28,11 +28,37 @@ def no_unit(name: str) -> str:
     return name.lower().split(' [')[0].strip()
 
 
+def same_value(want: str | None, got: str | None) -> bool:
+    """A value as the case writes it and as the model heard it: "120"
+    is "120 degrees"."""
+    if want is None or got is None:
+        return want is got
+    return got.lower().replace(' ', '').startswith(want.lower().replace(' ', ''))
+
+
+def same_samples(want: dict | None, got: dict | None) -> bool:
+    """The same samples asked; a group's column and value as loosely as
+    the page takes them."""
+    if want is None or got is None:
+        return want is got
+    rest = [key for key in {*want, *got} if key != 'where']
+    if any(want.get(key) != got.get(key) for key in rest):
+        return False
+    group, found = want.get('where'), got.get('where')
+    if group is None or found is None:
+        return group is found
+    return no_unit(found['column']) == no_unit(group['column']) and same_value(
+        group['value'], found['value']
+    )
+
+
 def same(want: dict, got: dict) -> bool:
     for key in ('kind', 'action', 'query', 'step'):
         if key in want and got.get(key) != want[key]:
             return False
-    if want.get('samples', []) != got.get('samples', []):
+    if not same_samples(want.get('samples'), got.get('samples')):
+        return False
+    if 'value' in want and not same_value(want['value'], got.get('value')):
         return False
     if 'column' not in want:
         return True

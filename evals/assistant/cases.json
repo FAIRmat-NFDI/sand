@@ -1,5 +1,5 @@
 {
-  "about": "Synthetic words said in the lab view, as a transcriber writes them, and what the assistant's reader must make of each. `said`: the words sent to the reader (after the wake word when sand's own name was heard: `called`; else the whole piece: a name sand's is taken for, a greeting, or the window after a reply). `expect`: null (nothing to act on: not for sand, or nothing sand knows), one request, or one per request. Column labels name the header without its unit. `steps` is the sheet's outline for an invented draft; `shown` the step on the screen. `before`: the request sand answered just before (the words came without a call, in the window after it). `request_said`: the part of the words the reader must return as the request. An expect of kind \"unknown\" asks for no request and that `why`. `samples` in an expected column request: the sample numbers asked for (none when it is left out).",
+  "about": "Synthetic words said in the lab view, as a transcriber writes them, and what the assistant's reader must make of each. `said`: the words sent to the reader (after the wake word when sand's own name was heard: `called`; else the whole piece: a name sand's is taken for, a greeting, or the window after a reply). `expect`: null (nothing to act on: not for sand, or nothing sand knows), one request, or one per request. Column labels name the header without its unit. `steps` is the sheet's outline for an invented draft; `shown` the step on the screen. `before`: the request sand answered just before (the words came without a call, in the window after it). `request_said`: the part of the words the reader must return as the request. An expect of kind \"unknown\" asks for no request and that `why`. `samples` in an expected column request: which samples are asked for, as the reader returns it (none when it is left out). `value` in a \"which\" request: the value the samples are asked by (the model may add its unit), null for the empty ones.",
   "shown": 2,
   "steps": [
     {
@@ -10,7 +10,8 @@
       ],
       "columns": [
         "Batch",
-        "Notes"
+        "Notes",
+        "Variation"
       ]
     },
     {
@@ -492,10 +493,12 @@
         "query": "column",
         "step": 2,
         "column": "Annealing temperature",
-        "samples": [
-          4,
-          5
-        ]
+        "samples": {
+          "numbers": [
+            4,
+            5
+          ]
+        }
       }
     },
     {
@@ -507,10 +510,180 @@
         "query": "column",
         "step": 2,
         "column": "Rotation speed",
-        "samples": [
-          12
-        ]
+        "samples": {
+          "numbers": [
+            12
+          ]
+        }
       }
+    },
+    {
+      "id": "samples-a-range",
+      "said": "what is the rotation speed of samples 4 to 8",
+      "called": true,
+      "expect": {
+        "kind": "query",
+        "query": "column",
+        "step": 2,
+        "column": "Rotation speed",
+        "samples": {
+          "ranges": [
+            [
+              4,
+              8
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "samples-the-first",
+      "said": "spin time for the first three samples",
+      "called": true,
+      "expect": {
+        "kind": "query",
+        "query": "column",
+        "step": 2,
+        "column": "Spin time",
+        "samples": {
+          "first": 3
+        }
+      }
+    },
+    {
+      "id": "samples-the-last",
+      "said": "what annealing temperature did the last two samples get",
+      "called": true,
+      "expect": {
+        "kind": "query",
+        "query": "column",
+        "step": 2,
+        "column": "Annealing temperature",
+        "samples": {
+          "last": 2
+        }
+      }
+    },
+    {
+      "id": "samples-each",
+      "said": "which sample has which rotation speed?",
+      "called": true,
+      "expect": {
+        "kind": "query",
+        "query": "column",
+        "step": 2,
+        "column": "Rotation speed",
+        "samples": {
+          "all": true
+        }
+      }
+    },
+    {
+      "id": "samples-a-group",
+      "said": "what is the rotation speed of the 20 minute variation samples",
+      "called": true,
+      "expect": {
+        "kind": "query",
+        "query": "column",
+        "step": 2,
+        "column": "Rotation speed",
+        "samples": {
+          "where": {
+            "step": 0,
+            "column": "Variation",
+            "value": "20"
+          }
+        }
+      }
+    },
+    {
+      "id": "samples-numbers-and-a-range",
+      "said": "rotation speed of sample 1, sample 3 and samples 10 to 12",
+      "called": true,
+      "expect": {
+        "kind": "query",
+        "query": "column",
+        "step": 2,
+        "column": "Rotation speed",
+        "samples": {
+          "numbers": [
+            1,
+            3
+          ],
+          "ranges": [
+            [
+              10,
+              12
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "empty-for-a-sample",
+      "said": "what is still empty for sample 7 in step 2",
+      "called": true,
+      "expect": {
+        "kind": "query",
+        "query": "empty",
+        "step": 2,
+        "samples": {
+          "numbers": [
+            7
+          ]
+        }
+      }
+    },
+    {
+      "id": "which-samples-have-a-value",
+      "said": "which samples were spun at 3000 rpm?",
+      "called": true,
+      "expect": {
+        "kind": "query",
+        "query": "which",
+        "step": 2,
+        "column": "Rotation speed",
+        "value": "3000"
+      }
+    },
+    {
+      "id": "how-many-samples-have-a-value",
+      "said": "how many samples have an annealing temperature of 100 degrees",
+      "called": true,
+      "expect": {
+        "kind": "query",
+        "query": "which",
+        "step": 2,
+        "column": "Annealing temperature",
+        "value": "100"
+      }
+    },
+    {
+      "id": "which-samples-are-empty",
+      "said": "which samples have no spin time yet?",
+      "called": true,
+      "expect": {
+        "kind": "query",
+        "query": "which",
+        "step": 2,
+        "column": "Spin time",
+        "value": null
+      }
+    },
+    {
+      "id": "how-many-samples-in-all",
+      "said": "how many samples do we have",
+      "called": true,
+      "expect": {
+        "kind": "query",
+        "query": "samples"
+      }
+    },
+    {
+      "id": "dictation-about-samples",
+      "said": "samples 4 to 8 got 4000 rpm",
+      "called": false,
+      "expect": null
     }
   ]
 }

@@ -14,14 +14,14 @@ from http import HTTPStatus
 
 import httpx
 
-PROMPT_VERSION = 'v6'
+PROMPT_VERSION = 'v7'
 TIMEOUT_S = 8.0  # for all tries together: the user waits for the answer
 TRY_TIMEOUT_S = 4.0
 TRIES = 3
 SERVER_ERROR = 500
 
 ACTIONS = ('step', 'next', 'previous')
-QUERIES = ('column', 'empty', 'step', 'samples', 'where')
+QUERIES = ('column', 'empty', 'step', 'samples', 'where', 'which')
 # why a request is none of the list: sand's line says which
 WHYS = ('edit', 'outside', 'unclear')
 
@@ -41,7 +41,8 @@ Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "r
   {{"kind": "query", "query": "column", "step": N, "name": "<type of step N>", "column": "<a column of that step, exactly as listed>"}}
   {{"kind": "query", "query": "empty", "step": N}}         which columns of step N are empty, missing, not filled
   {{"kind": "query", "query": "step", "step": N}}          what step N is or holds: its fields, its values ("what fields are there in step N", "what is in step N")
-  {{"kind": "query", "query": "samples"}}                  how many samples there are
+  {{"kind": "query", "query": "which", "step": N, "name": "<type of step N>", "column": "<a column of that step>", "value": "<value>"}}   which, or how many, samples have that value in the column ("which samples were annealed at 120", "how many samples have PbI2"); "value": null for the samples where the column is empty ("which samples have no thickness")
+  {{"kind": "query", "query": "samples"}}                  how many samples there are in all
   {{"kind": "query", "query": "where"}}                    which step is on the screen
   {{"kind": "unknown", "why": "edit"}}                     asks sand to write or change a value in the sheet ("set the rotation speed to 4000", "change the material to silver")
   {{"kind": "unknown", "why": "outside"}}                  asks for something else sand cannot do or the sheet does not hold ("what is the weather", "start a timer", "compare it with the last batch")
@@ -49,7 +50,7 @@ Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "r
 
 Rules:
 - "name": with every "step": N, the type of that step as the sheet lists it ("Spin Coating"), so the number can be checked against it.
-- "samples": only in a "column" request that asks for certain samples by number ("sample 4 and sample 5's temperature" gives "samples": [4, 5]). Leave it out otherwise.
+- "samples": in a "column", "empty" or "step" request that is about certain samples, which ones. One or more of: {{"numbers": [4, 5]}} ("sample 4 and sample 5's temperature"), {{"ranges": [[4, 8]]}} ("samples 4 to 8"), {{"first": 3}}, {{"last": 2}}, {{"all": true}} ("for each sample", "sample by sample", "which sample has which"), {{"where": {{"step": N, "column": "<a column of step N>", "value": "<value>"}}}} for a group named by a value ("the 20 minute ones", "the samples with PbI2"; a group of the Experiment Info is step 0). Leave "samples" out when no samples are named: the answer is then for the column as a whole.
 - A step may be named by its number or by its type. When both are said and disagree, trust the number.
 - A question that names no step is about the step on the screen.
 - Usually one request. Two only when two things were asked ("go to step 5 and tell me what is empty").
@@ -134,11 +135,17 @@ def _request(raw: object) -> dict | None:
         if has_step:
             request['step'] = step
             request.update(_name(raw))
-        if raw['query'] == 'column':
+        if raw['query'] in ('empty', 'step'):
+            request.update(_samples(raw))
+        if raw['query'] in ('column', 'which'):
             if not isinstance(raw.get('column'), str) or not raw['column'].strip():
                 return None
             request['column'] = raw['column'].strip()
-            request.update(_samples(raw))
+            if raw['query'] == 'which':
+                # null: the samples where it is empty
+                request['value'] = _text(raw.get('value')) or None
+            else:
+                request.update(_samples(raw))
         return request
     return _unknown(raw) if kind == 'unknown' else None
 
@@ -150,17 +157,62 @@ def _name(raw: dict) -> dict:
     return {'name': name.strip()} if isinstance(name, str) and name.strip() else {}
 
 
-MAX_SAMPLES = 10  # more would not fit a line sand says
+MAX_LISTED = 50  # sample numbers or ranges in one request
+
+
+def _positive(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _text(value: object) -> str:
+    """A value as the model gave it, a number too; '' when it is none."""
+    if isinstance(value, bool) or not isinstance(value, str | int | float):
+        return ''
+    return str(value).strip()
+
+
+def _where(raw: object) -> dict | None:
+    """A group of samples named by a value of a column."""
+    if not isinstance(raw, dict):
+        return None
+    column, value = _text(raw.get('column')), _text(raw.get('value'))
+    if not column or not value:
+        return None
+    step = raw.get('step')
+    where = {'column': column, 'value': value}
+    return {**where, 'step': step} if _positive(step) or step == 0 else where
 
 
 def _samples(raw: dict) -> dict:
-    """The sample numbers a column is asked for, when some are named."""
+    """Which samples a request is about: {numbers, ranges, first, last,
+    all, where}, only the keys that are given and well formed."""
     named = raw.get('samples')
-    if not isinstance(named, list):
+    if isinstance(named, list):
+        named = {'numbers': named}
+    if not isinstance(named, dict):
         return {}
-    numbers = [n for n in named if isinstance(n, int) and not isinstance(n, bool)]
-    numbers = list(dict.fromkeys(n for n in numbers if n > 0))[:MAX_SAMPLES]
-    return {'samples': numbers} if numbers else {}
+    chosen: dict = {}
+    numbers = named.get('numbers') if isinstance(named.get('numbers'), list) else []
+    numbers = list(dict.fromkeys(n for n in numbers if _positive(n)))[:MAX_LISTED]
+    if numbers:
+        chosen['numbers'] = numbers
+    ranges = named.get('ranges') if isinstance(named.get('ranges'), list) else []
+    ranges = [
+        [min(r), max(r)]
+        for r in ranges
+        if isinstance(r, list) and len(r) == 2 and all(map(_positive, r))  # noqa: PLR2004
+    ][:MAX_LISTED]
+    if ranges:
+        chosen['ranges'] = ranges
+    for end in ('first', 'last'):
+        if _positive(named.get(end)):
+            chosen[end] = named[end]
+    if named.get('all') is True:
+        chosen['all'] = True
+    where = _where(named.get('where'))
+    if where:
+        chosen['where'] = where
+    return {'samples': chosen} if chosen else {}
 
 
 def _unknown(raw: dict) -> dict:

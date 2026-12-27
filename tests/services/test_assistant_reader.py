@@ -91,14 +91,40 @@ def test_the_models_answer_is_checked_into_the_list_of_requests():
         {**GO, 'name': 'Spin Coating'},
         GO,
     ]
-    # the samples a column is asked for: numbers only, each once
+    # the samples a request is about: only what is well formed
     some = {'kind': 'query', 'query': 'column', 'column': 'Rotation speed'}
+
+    def samples(named):
+        got = checked({'for_sand': True, 'requests': [{**some, 'samples': named}]})
+        return got['requests'][0].get('samples')
+
+    assert samples([4, '5', 4, 0, 5]) == {'numbers': [4, 5]}
+    assert samples('all') is None
+    assert samples({'ranges': [[8, 4], [1], [2, 'x']], 'first': 3, 'last': 0}) == {
+        'ranges': [[4, 8]],
+        'first': 3,
+    }
+    assert samples({'all': True, 'numbers': []}) == {'all': True}
+    where = {'step': 0, 'column': ' Variation ', 'value': 20}
+    assert samples({'where': where}) == {
+        'where': {'column': 'Variation', 'value': '20', 'step': 0}
+    }
+    assert samples({'where': {'column': 'Variation'}}) is None
+    # which samples have a value; null: have none
+    which = {'kind': 'query', 'query': 'which', 'step': 2, 'column': 'Rotation speed'}
     got = checked(
-        {'for_sand': True, 'requests': [{**some, 'samples': [4, '5', 4, 0, 5]}]}
+        {
+            'for_sand': True,
+            'requests': [{**which, 'value': 3000}, which, {**which, 'column': ''}],
+        }
     )
-    assert got['requests'] == [{**some, 'samples': [4, 5]}]
-    got = checked({'for_sand': True, 'requests': [{**some, 'samples': 'all'}]})
-    assert got['requests'] == [some]
+    assert got['requests'] == [
+        {**which, 'value': '3000'},
+        {**which, 'value': None},
+        {'kind': 'unknown'},
+    ]
+    empty = {'kind': 'query', 'query': 'empty', 'step': 2, 'samples': {'last': 2}}
+    assert checked({'for_sand': True, 'requests': [empty]})['requests'] == [empty]
     # why it is none of the list, when it is one of the reasons
     whys = [{'kind': 'unknown', 'why': 'edit'}, {'kind': 'unknown', 'why': 'bored'}]
     assert checked({'for_sand': True, 'requests': whys})['requests'] == [
