@@ -4,7 +4,7 @@
 // Pure functions: tested with node.
 
 import { missingText } from "./edit-logic.js";
-import { valueCell } from "./overview-logic.js";
+import { labelsOf, rowNames, valueCell } from "./overview-logic.js";
 
 const SOME_EMPTY = " · some empty"; // as valueCell ends a partly filled column
 
@@ -28,6 +28,13 @@ function row(column) {
   return { name: column.name, value, partly: value.endsWith(SOME_EMPTY) };
 }
 
+// A column's values with the sheet rows each is in, its unit and type: for a
+// question about some samples ("sample 4's temperature"). No rows: the
+// value of every sample.
+function cells(columns) {
+  return Object.fromEntries(columns.map((c) => [c.name, { unit: c.unit ?? null, type: c.type ?? null, values: c.values.map((v) => ({ value: v.value, rows: v.rows ?? null })) }]));
+}
+
 // the column ids count up in sheet order
 function inSheetOrder(columns) {
   return [...columns].sort((a, b) => a.column_id.localeCompare(b.column_id));
@@ -40,12 +47,19 @@ function infoPage(view) {
   // an Experiment Info column that varies is no field
   const varying = (view.variations || []).filter((v) => !steps.has(v.step));
   const samples = info.samples ?? 0;
+  const columns = inSheetOrder([...fields, ...varying]);
+  const names = rowNames(info.rows || []);
   return {
+    // each sample's label, its name as the overview writes it ("1 of
+    // subbatch 0" when the labels repeat, "row 7" without a label), its
+    // subbatch and its sheet row
+    samples: (info.rows || []).map((r) => ({ label: r.label === null ? null : String(r.label), name: String(labelsOf([r.row], names)[0]), subbatch: r.subbatch ?? null, row: r.row })),
+    cells: cells(columns),
     position: 0,
     label: INFO,
     title: INFO,
     sub: [samples + (samples === 1 ? " sample" : " samples")],
-    rows: inSheetOrder([...fields, ...varying]).map(row),
+    rows: columns.map(row),
     unfilled: (info.unfilled || []).map((c) => c.header),
   };
 }
@@ -58,6 +72,7 @@ function stepPage(step) {
     title: step.step_type ? step.position + ". " + step.step_type : step.label,
     sub: [step.material, step.layer].filter(Boolean),
     rows: step.params.map(row),
+    cells: cells(step.params),
     unfilled: (step.unfilled || []).map((c) => c.header),
   };
 }

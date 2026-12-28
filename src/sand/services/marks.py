@@ -38,6 +38,10 @@ class Utterance:
 
     text: str
     pending: bool = False
+    # The part of the piece that was said to sand, as the page cut it
+    # ("go to step five." of "go to step five. The speed is 4000.").
+    # '' = the whole piece.
+    words: str = ''
 
 
 def _wrap(text: str, start: int, end: int) -> str:
@@ -62,8 +66,9 @@ def mark_stop(transcript: str) -> str:
 
 
 def mark_requests(transcript: str, utterances: list[Utterance]) -> str:
-    """Each utterance marked from its wake word to its end; a pending one
-    whole, with the wake word that ends the text before it. Utterances
+    """Each utterance marked from its wake word to its end, or the part
+    of it that was said to sand (`words`); a pending one with the wake
+    word that ends the text before it. Utterances
     are in the order said and found in that order, so a repeated piece
     marks the one meant. One not found is left as it is."""
     marked = transcript
@@ -73,13 +78,19 @@ def mark_requests(transcript: str, utterances: list[Utterance]) -> str:
         start = marked.find(said, cursor) if said else -1
         if start < 0:
             continue
-        end = start + len(said)
-        if utterance.pending:
+        # the part said to sand; one that is not in the piece marks nothing
+        first = said.find(utterance.words.strip())
+        if first < 0:
+            continue
+        last = first + len(utterance.words.strip() or said)
+        end = start + last
+        if utterance.pending and first == 0:
             wake = _WAKE_AT_END.search(marked, 0, start)
             from_ = wake.start() if wake else start
         else:
-            wake = _WAKE.search(said)
-            from_ = start + (wake.start() if wake else 0)
+            # the wake word right before the words is marked with them
+            wake = _WAKE_AT_END.search(said, 0, first) if first else _WAKE.search(said)
+            from_ = start + (wake.start() if wake else first)
         if not _free(marked, from_, end):
             cursor = end
             continue

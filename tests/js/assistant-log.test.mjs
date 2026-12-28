@@ -40,3 +40,10 @@ test("a recording the assistant heard nothing in sends no log", () => {
   assert.equal(finished(startLog("", 0)), null);
   assert.equal(finished(undefined), null);
 });
+
+test("a request names the utterances its words came from", () => {
+  const log = startLog("", 1000);
+  requested(log, 5200, { words: "what is empty in step 4", sure: true, request: { kind: "query", query: "empty", step: 4 }, reply: "x", taken: true, why: "joined over a pause", pieces: [{ at: 3000, text: "what is empty" }, { at: 4100, text: "in step 4" }] });
+  assert.deepEqual(log.requests[0].pieces, [{ at: 2, text: "what is empty" }, { at: 3.1, text: "in step 4" }]);
+  assert.equal(log.requests[0].at, 4.2);
+});

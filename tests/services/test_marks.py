@@ -97,3 +97,43 @@ def test_the_note_without_what_was_said_to_sand():
         'spin coating at 3000 rpm for all samples. then annealing at 100 degrees. '
         'annealing temperature in step 6? Hey Sam, pass me the pipette.'
     )
+
+
+def test_the_part_of_a_piece_that_was_said_to_sand_is_marked():
+    # "Hi, son": sand's name misheard; what was said before it is the note's
+    piece = 'The speed is 4000. Hi, son. Go to step five.'
+    taken = [Utterance(piece, words='Hi, son. Go to step five.')]
+    assert (
+        mark_requests(piece, taken) == 'The speed is 4000. «Hi, son. Go to step five.»'
+    )
+    # dictation after the request, in the same piece
+    piece = 'Hi sand, go to step five. The rotation speed is 4000.'
+    taken = [Utterance(piece, words='go to step five.')]
+    assert (
+        mark_requests(piece, taken)
+        == '«Hi sand, go to step five.» The rotation speed is 4000.'
+    )
+    # over two pieces, each with its part
+    text = 'Okay. Hi sand, what is the material name in step nine? It is silver.'
+    taken = [
+        Utterance(
+            'Okay. Hi sand, what is the material name',
+            words='what is the material name',
+        ),
+        Utterance('in step nine? It is silver.', words='in step nine?'),
+    ]
+    assert mark_requests(text, taken) == (
+        'Okay. «Hi sand, what is the material name» «in step nine?» It is silver.'
+    )
+    # after a wake word and a pause
+    text = 'dry. Hi Sand. go to step 5. then annealing.'
+    taken = [Utterance('go to step 5. then annealing.', True, 'go to step 5.')]
+    assert mark_requests(text, taken) == 'dry. «Hi Sand. go to step 5.» then annealing.'
+
+
+def test_a_part_that_is_not_in_the_piece_marks_nothing():
+    taken = [Utterance('5 milliliters of acetone', words='in step 5')]
+    text = 'in step 5 5 milliliters of acetone'
+    assert mark_requests(text, taken) == text
+    taken = [Utterance('go to step 5.', words='something else')]
+    assert mark_requests('dry. go to step 5.', taken) == 'dry. go to step 5.'

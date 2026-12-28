@@ -13,6 +13,7 @@ const HEADLINE = { material_name: "material", layer_type: "layer", tool_gb_name:
 const FAMILY_LABELS = { rotation_steps: "Spin", cleaning_steps: "Cleaning", solvents: "Solvent", solutes: "Solute" };
 const RANGE_FROM = 4; // this many distinct numbers read better as "900–2700"
 const NUMERIC = new Set(["int", "float"]); // a text column's "001" is a code, not a number
+export const isNumericType = (type) => NUMERIC.has(type);
 export const EMPTY = "(empty)";
 
 function isNumber(text) {
@@ -364,7 +365,7 @@ function runTogether(items) {
 // the chips' names by row: the label; with labels repeated across
 // subbatches (each restarts at 1), "1 of subbatch 0" as Catalog.names
 // says it; a row without a label is named by its row (labelsOf)
-function rowNames(rows) {
+export function rowNames(rows) {
   const labels = rows.map((r) => r.label).filter((l) => l !== null);
   const repeated = new Set(labels).size !== labels.length;
   const name = (r) => (repeated && r.label !== null && r.subbatch !== null
@@ -399,7 +400,7 @@ function numbered(label) {
   return { prefix: m[1], n: Number(m[2]), suffix: m[3] || "" };
 }
 
-function labelsOf(rows, byRow) {
+export function labelsOf(rows, byRow) {
   return rows.map((r) => byRow.get(r) ?? "row " + r);
 }
 
