@@ -5,6 +5,7 @@
 // is hidden (styles.css, body.lab-mode). The user picks the step before
 // the hands go in.
 
+import { pageAsked } from "./assistant/decide-logic.js";
 import { selectedExperiment } from "./experiments.js";
 import { addInputsListener } from "./inputs.js";
 import { chatItems, markRequest, pieceParts, wordsAfterPieces } from "./lab-chat-logic.js";
@@ -214,8 +215,10 @@ function render() {
   unfilledEl.hidden = page.unfilled.length === 0;
   unfilledEl.style.setProperty("--chip-font", (page.unfilled.length > MANY_UNFILLED ? 0.95 : 1.2) + "vw");
   chipsEl.replaceChildren(...page.unfilled.map((name) => el("span", "lab-chip", name)));
-  prevBtn.disabled = index === 0;
-  nextBtn.disabled = index === pages.length - 1;
+  // the arrows move among the steps, as "previous step" does: the
+  // Experiment Info is reached by its strip button
+  prevBtn.disabled = pageAsked({ action: "previous" }, pages, index) < 0;
+  nextBtn.disabled = pageAsked({ action: "next" }, pages, index) < 0;
   renderStrip();
   follow = true;
   renderChat();

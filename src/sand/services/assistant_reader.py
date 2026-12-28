@@ -30,13 +30,13 @@ WHYS = ('edit', 'outside', 'unclear')
 # sure this is flexible; a better transcript may make them needless.
 PROMPT = """You read what a lab worker said to "sand", a voice assistant that shows one step of an experiment sheet at a time. The words come from a speech transcriber and can be wrong ("step six of meeting" for "annealing", "spin coding" for "spin coating", "solvent wine" for "solvent one", "hi son" for "hi sand").
 
-The sheet's steps and their columns:
+The sheet's Experiment Info page and its steps, with their columns:
 {sheet}
 
 The step on the screen now: {shown}
 
 Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "requests": [...]}}. Each request is one of:
-  {{"kind": "action", "action": "step", "step": N, "name": "<type of step N>"}}   show step N ("the first step" is step 1; N = 0 is the Experiment Info page, asked for by name)
+  {{"kind": "action", "action": "step", "step": N, "name": "<type of step N>"}}   show step N ("the first step" is step 1; N = 0 is the Experiment Info page)
   {{"kind": "action", "action": "next"}}                   the step after the one on the screen
   {{"kind": "action", "action": "previous"}}
   {{"kind": "query", "query": "column", "step": N, "name": "<type of step N>", "column": "<a column of that step, exactly as listed>"}}
@@ -100,7 +100,7 @@ def sheet_text(steps: list[dict]) -> str:
         columns = '; '.join(step.get('columns', []))
         if step['position'] == 0:
             # the sheet's header: named as such, and by 0 in a request
-            head = 'the Experiment Info page (not a step; step 0 in a request)'
+            head = 'Experiment Info page, step 0 in a request'
         else:
             head = f'step {step["position"]}: {step["title"]}'
         lines.append(f'{head}{sub}: {columns}')

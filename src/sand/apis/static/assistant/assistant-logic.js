@@ -77,6 +77,14 @@ function misnamed(request, pages) {
   return Boolean(said) && !have.includes(said) && !said.includes(have);
 }
 
+// the line when a step action has nowhere to go (decide-logic.js
+// pageAsked gave -1): the ends of the steps, or the Experiment Info
+export function stopLine(request, pages, index) {
+  if (request.action === "next") return "This is the last step.";
+  if (request.action === "previous") return pages[index]?.position === 0 ? "This is the Experiment Info, before the first step." : "This is the first step.";
+  return answer({ query: "step", step: request.step }, pages);
+}
+
 // the line for a request that is none sand knows
 export function sorryLine(request) {
   return request.why === "outside" ? OUT_OF_SCOPE : UNCLEAR;

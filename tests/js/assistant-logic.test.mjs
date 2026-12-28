@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { OUT_OF_SCOPE, UNCLEAR, answer, checkRequest, feedbackLine, sheetOutline, sorryLine } from "../../src/sand/apis/static/assistant/assistant-logic.js";
+import { OUT_OF_SCOPE, UNCLEAR, answer, checkRequest, feedbackLine, sheetOutline, sorryLine, stopLine } from "../../src/sand/apis/static/assistant/assistant-logic.js";
 import { matchColumn } from "../../src/sand/apis/static/assistant/columns-logic.js";
 
 const PAGES = [
@@ -117,6 +117,14 @@ test("answers come from the pages", () => {
 test("the out-of-scope line and the feedback lines", () => {
   assert.equal(feedbackLine({ action: "step", step: 3 }), "→ step 3");
   assert.equal(feedbackLine({ action: "step", step: 0 }), "→ Experiment Info");
+});
+
+test("the line when a step action has nowhere to go", () => {
+  const pages = [{ position: 0, title: "Experiment Info" }, { position: 1, title: "1. Spin Coating" }, { position: 2, title: "2. Annealing" }];
+  assert.equal(stopLine({ action: "next" }, pages, 2), "This is the last step.");
+  assert.equal(stopLine({ action: "previous" }, pages, 1), "This is the first step.");
+  assert.equal(stopLine({ action: "previous" }, pages, 0), "This is the Experiment Info, before the first step.");
+  assert.equal(stopLine({ action: "step", step: 7 }, pages, 1), "No step 7. The last is 2.");
   assert.equal(feedbackLine({ action: "next" }), "→ next step");
 });
 

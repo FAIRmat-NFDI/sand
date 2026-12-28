@@ -72,8 +72,8 @@
       }
     },
     {
-      "id": "experiment-info-by-name",
-      "said": "Go to the experiment info.",
+      "id": "step-zero-is-the-info-page",
+      "said": "Go to step zero.",
       "called": true,
       "expect": {
         "kind": "action",
