@@ -104,6 +104,16 @@ class Disputed(_Model):
         return [e for e in [*self.first, *self.second] if isinstance(e, Edit)]
 
 
+class Unsure(_Model):
+    """The reader could not place a value (propose.py): the column is in
+    several steps and none was named, or no cell takes it. `why` is
+    the reader's words, shown to the user."""
+
+    reason: Literal['unsure']
+    said: str
+    why: str = ''
+
+
 class Unreadable(_Model):
     """An LLM answer that is not valid JSON for the schema. Never in the
     LLM's schema. `said` is the whole instruction: nothing of it is done.
@@ -121,7 +131,8 @@ class Unreadable(_Model):
 
 
 Unresolved = Annotated[
-    Ambiguous | NotFound | Disputed | Unreadable, Field(discriminator='reason')
+    Ambiguous | NotFound | Disputed | Unsure | Unreadable,
+    Field(discriminator='reason'),
 ]
 
 

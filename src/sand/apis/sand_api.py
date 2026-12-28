@@ -14,7 +14,7 @@ from sand.apis.routers.input_collections import router as input_collections_rout
 from sand.apis.routers.live_transcript import router as live_transcript_router
 from sand.feedback import sand_version
 from sand.keyterms import KEYTERMS
-from sand.services.assistant_reader import Reader
+from sand.services.assistant_reader import configured
 from sand.services.input_collections import InputCollectionsService
 from sand.services.inputs import InputsService
 from sand.services.sending import SendingService
@@ -65,12 +65,7 @@ app.state.deepgram_keyterms = (
     else sand_api_entry_point.deepgram_keyterms
 )
 app.state.store_live_transcript = sand_api_entry_point.store_live_transcript
-app.state.assistant_reader = Reader(
-    url=sand_api_entry_point.assistant_llm_url,
-    model=sand_api_entry_point.assistant_llm_model,
-    api_key=sand_api_entry_point.assistant_llm_api_key
-    or os.environ.get('SAND_ASSISTANT_LLM_KEY', ''),
-)
+app.state.assistant_reader = configured(sand_api_entry_point)
 
 app.include_router(
     input_collections_router, prefix='/api', dependencies=[require_login]

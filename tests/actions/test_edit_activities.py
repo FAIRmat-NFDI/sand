@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 import pytest
 from status_shape import check_report, check_status
+from synthetic_sheet import build as synthetic
 from temporalio.exceptions import ApplicationError
 
 from sand.actions import common
@@ -15,19 +16,24 @@ from sand.actions.edit.models import (
     ApplyInput,
     EditInput,
     JobInput,
-    LlmAnswer,
     PrepareInput,
     ReplayInput,
     StoreInput,
     WriteStatusInput,
 )
 from sand.rules.job_status import interpreting, starting
+from sand.services import assistant_reader
+from sand.services.assistant_reader import (
+    NOTE_TIMEOUT_S,
+    ModelRefused,
+    Reader,
+    ReaderError,
+    checked,
+)
 from sand.services.inputs import CollectedInput
 from sand.sheet_edit import changelog
 from sand.sheet_edit.catalog import build
-from sand.sheet_edit.edits import proposed_edits_schema
 from sand.sheet_edit.events import is_event_file
-from sand.sheet_edit.resolve import CACHE_VERSION, system_prompt
 from sand.sheet_edit.session import (
     CACHE_FILE,
     CHANGELOG_FILE,
@@ -58,10 +64,55 @@ SPEED_EDIT = {
 }
 
 
+CATALOG = build(synthetic())
+
+
 def answer(*edits, unresolved=()):
-    return LlmAnswer(
-        text=json.dumps({'edits': list(edits), 'unresolved': list(unresolved)})
-    )
+    """The reader's answer that makes these edits (the pipeline's shape,
+    as the tests state them): each one as the reader would propose it."""
+    return {
+        'proposals': [proposal_of(e) for e in edits],
+        'unsure': [{'from': u['said'], 'why': ''} for u in unresolved],
+    }
+
+
+def proposal_of(edit: dict) -> dict:
+    column = CATALOG.column(edit['target'])
+    section = column.column.section
+    made = {
+        'step': 'info' if section.position is None else section.position,
+        'column': column.column.header,
+        'value': edit['new'],
+        'unit': edit.get('unit'),
+        'old': edit.get('old'),
+        'from': edit['said'],
+    }
+    rows = edit['rows']
+    if rows != 'all' and 'first' in rows:
+        made['samples'] = {'ranges': [[int(rows['first']), int(rows['last'])]]}
+    elif rows != 'all':
+        made['samples'] = {'numbers': [int(s) for s in rows['samples']]}
+    return made
+
+
+@dataclass
+class FakeModel:
+    """The reader's `read`, answering what the test queued for the next
+    input; a read nobody queued is a test's mistake."""
+
+    queue: list = field(default_factory=list)
+    calls: list = field(default_factory=list)
+    failing: Exception | None = None
+
+    async def read(  # noqa: PLR0913
+        self, reader, said, steps, shown, *, called, timeout=None, **how
+    ):
+        self.calls.append({'said': said, 'steps': steps, 'shown': shown})
+        assert called is None and timeout == NOTE_TIMEOUT_S
+        if self.failing is not None:
+            raise self.failing
+        assert self.queue, f'the model was not expected to read {said!r}'
+        return {**checked(self.queue.pop(0), said), 'seconds': 0.1}
 
 
 @dataclass
@@ -111,6 +162,7 @@ class FakeWriter:
 class FakeServices:
     writer: FakeWriter
     inputs: list[CollectedInput]
+    model: FakeModel = field(default_factory=FakeModel)
 
     def build_client(self, token):
         return contextlib.nullcontext(object())
@@ -135,7 +187,10 @@ def upload(synthetic_xlsx, monkeypatch):
     monkeypatch.setattr(common, 'collections_service', lambda: collections)
     monkeypatch.setattr(common, 'inputs_service', lambda: collections)
     monkeypatch.setattr(common, 'user_token', lambda user_id: 'token')
-    monkeypatch.setattr(common, 'llm_model_name', lambda: MODEL)
+    monkeypatch.setattr(
+        common, 'assistant_reader', lambda: Reader('http://model/v1', MODEL, 'k')
+    )
+    monkeypatch.setattr(assistant_reader, 'read', collections.model.read)
     return collections
 
 
@@ -168,12 +223,14 @@ def prepare(upload, number, job_id='job-1', snapshot=None) -> PrepareInput:
 
 
 def apply(upload, number, answers, job_id='job-1', snapshot=None) -> ApplyInput:
+    """`answers`: what the model answers when asked about this input;
+    [] when the cached answer must serve."""
     collected = snapshot or job(upload, job_id)
+    upload.model.queue = list(answers[:1])
     return ApplyInput(
         **collected.model_dump(),
         number=number,
         entry_id=upload.inputs[number - 1].entry_id,
-        answers=answers,
     )
 
 
@@ -284,6 +341,14 @@ async def test_collect_gives_the_inputs_in_order_the_confirmations_and_the_model
     assert result['confirmations'] == {'k1': CONFIRMED}
 
 
+async def test_collect_refuses_without_a_model(upload, monkeypatch):
+    monkeypatch.setattr(common, 'assistant_reader', lambda: Reader('', '', ''))
+    with pytest.raises(ApplicationError, match='no model'):
+        await activities.collect_edit_inputs(
+            EditInput(upload_id='u1', user_id='user', collection_entry_id='c1')
+        )
+
+
 @pytest.mark.parametrize(
     'raw', [b'{"k1": {"by": "tester", "at": "2026', b'[]', b'{"k1": {"by": "tester"}}']
 )
@@ -308,21 +373,28 @@ async def test_collect_refuses_without_a_sheet_or_with_a_pending_transcript(uplo
 # --- one input, first time -----------------------------------------------------
 
 
-async def test_prepare_gives_the_two_prompts_for_the_original_sheet(
-    upload, synthetic_xlsx
+async def test_prepare_says_the_first_input_is_to_read_and_the_reader_gets_the_sheet(
+    upload,
 ):
     prepared = await activities.prepare_input(prepare(upload, 1))
-    assert prepared['prompts'] != []
-    a, b = prepared['prompts']
-    assert a['system'] == system_prompt(second_opinion=False)
-    assert b['system'] == system_prompt(second_opinion=True)
-    assert a['text'].endswith(f'\nInstruction: {SAID}')
-    assert a['schema'] == b['schema'] == proposed_edits_schema(build(synthetic_xlsx))
+    assert prepared == {'read': True}
     assert upload.writer.written == []
+    upload.inputs[0].label = '2: Spin Coating'
+    await activities.read_and_apply_input(apply(upload, 1, [answer(SPEED_EDIT)]))
+    (call,) = upload.model.calls
+    assert call['said'] == SAID
+    assert call['shown'] == 2  # noqa: PLR2004  the step the note was made on
+    step_2 = next(s for s in call['steps'] if s['position'] == 2)  # noqa: PLR2004
+    assert 'Rotation speed [rpm] = 3000' in step_2['columns']
+
+
+async def test_a_note_without_a_step_label_is_read_with_none_shown(upload):
+    await activities.read_and_apply_input(apply(upload, 1, [answer(SPEED_EDIT)]))
+    assert upload.model.calls[0]['shown'] is None
 
 
 async def test_apply_caches_the_agreed_proposal_and_reports_the_edit(upload):
-    report = await activities.agree_cache_and_apply_input(
+    report = await activities.read_and_apply_input(
         apply(upload, 1, [answer(SPEED_EDIT), answer(SPEED_EDIT)])
     )
     assert report['input'] == 1
@@ -368,15 +440,19 @@ async def test_apply_caches_the_agreed_proposal_and_reports_the_edit(upload):
         [],
     )
     data = cache_file(upload)
-    assert (data['model'], data['prompt_version']) == (MODEL, CACHE_VERSION)
+    assert (data['model'], data['prompt_version']) == (
+        MODEL,
+        activities.cache_version(),
+    )
+    assert activities.cache_version().startswith('v')
     (entry,) = data['proposals'].values()
     assert entry['job'] == 'job-1'
     assert entry['proposal']['edits'] == [SPEED_EDIT]
 
     # the same words on the same sheet: nothing to ask
     prepared = await activities.prepare_input(prepare(upload, 1))
-    assert prepared == {'prompts': []}
-    again = await activities.agree_cache_and_apply_input(apply(upload, 1, []))
+    assert prepared == {'read': False}
+    again = await activities.read_and_apply_input(apply(upload, 1, []))
     assert again == {**report, 'from_cache': True}
     # the cache is not rewritten; the status is, with the report. A cached
     # read is no new event: it was logged when it was asked
@@ -391,57 +467,44 @@ async def test_apply_caches_the_agreed_proposal_and_reports_the_edit(upload):
 
 async def test_the_report_counts_refused_and_unchanged_edits(upload):
     fast = {**SPEED_EDIT, 'new': 'fast'}  # a word in a number column: refused
-    report = await activities.agree_cache_and_apply_input(
+    report = await activities.read_and_apply_input(
         apply(upload, 1, [answer(fast), answer(fast)])
     )
     assert (report['ready'], report['not_applied'], report['unchanged']) == ([], 1, 0)
     same = {**SPEED_EDIT, 'new': '3000'}  # the cells hold 3000 already
-    report = await activities.agree_cache_and_apply_input(
-        apply(upload, 1, [answer(same), answer(same)])
+    # another job: the first answer is cached for this one
+    report = await activities.read_and_apply_input(
+        apply(upload, 1, [answer(same)], job_id='job-2')
     )
     assert (report['ready'], report['not_applied'], report['unchanged']) == ([], 0, 1)
 
 
-async def test_disagreeing_answers_make_the_input_disputed(upload):
-    other = {**SPEED_EDIT, 'target': 'C027'}
-    report = await activities.agree_cache_and_apply_input(
-        apply(upload, 1, [answer(SPEED_EDIT), answer(other)])
+async def test_a_value_the_reader_cannot_place_is_shown_as_unsure(upload):
+    unsure = {'said': 'the annealing time is 10'}
+    report = await activities.read_and_apply_input(
+        apply(upload, 1, [answer(unresolved=[unsure])])
     )
     assert report['ready'] == []
     assert report['unresolved'] == 1  # the page says "Unclear"
-    assert report['preview'].startswith(f'disputed: "{SAID}"')
+    assert report['preview'].startswith('unsure: "the annealing time is 10"')
 
 
-async def test_an_answer_the_child_could_not_get_is_this_inputs_problem(upload):
-    report = await activities.agree_cache_and_apply_input(
-        apply(
-            upload,
-            1,
-            [answer(SPEED_EDIT), LlmAnswer(error='Max retry attempts reached.')],
-        )
-    )
-    assert report['ready'] == []
-    assert report['preview'] == (
-        '? sand could not propose an edit for this note. '
-        'Try again, or write the note more clear.'
-    )
-    assert (await activities.prepare_input(prepare(upload, 1)))['prompts'] == []
-    # the next job asks again: an unreadable answer is never published
-    await activities.agree_cache_and_apply_input(apply(upload, 2, [answer()] * 2))
-    await activities.store_final_sheet_and_changelog(job(upload))
-    (published,) = cache_file(upload, CACHE_FILE)['proposals'].values()
-    assert published['proposal']['unresolved'] == []  # input 2 only
-    assert (await activities.prepare_input(prepare(upload, 1, 'job-2')))[
-        'prompts'
-    ] != []
+async def test_a_model_that_cannot_be_reached_is_retried_and_a_refusal_fails(upload):
+    upload.model.failing = ReaderError('the model is not reachable')
+    with pytest.raises(ApplicationError, match='not reachable') as failure:
+        await activities.read_and_apply_input(apply(upload, 1, [answer(SPEED_EDIT)]))
+    assert not failure.value.non_retryable
+    upload.model.failing = ModelRefused('the model answered 401')
+    with pytest.raises(ApplicationError, match='401') as failure:
+        await activities.read_and_apply_input(apply(upload, 1, [answer(SPEED_EDIT)]))
+    assert failure.value.non_retryable
+    assert upload.writer.written == []  # nothing cached, nothing reported
 
 
 async def test_the_old_value_is_checked_where_the_model_read_it(upload):
     misread = {**SPEED_EDIT, 'old': '2000'}
-    await activities.agree_cache_and_apply_input(
-        apply(upload, 1, [answer(SPEED_EDIT)] * 2)
-    )
-    await activities.agree_cache_and_apply_input(
+    await activities.read_and_apply_input(apply(upload, 1, [answer(SPEED_EDIT)] * 2))
+    await activities.read_and_apply_input(
         apply(upload, 1, [answer(misread)] * 2, 'job-2')
     )
     assert [e['old_read'] for e in cache_file(upload)['proposals'].values()] == [[[]]]
@@ -452,9 +515,9 @@ async def test_the_old_value_is_checked_where_the_model_read_it(upload):
 
 async def test_applying_twice_with_the_same_answers_is_one_entry(upload):
     answers = [answer(SPEED_EDIT)] * 2
-    first = await activities.agree_cache_and_apply_input(apply(upload, 1, answers))
-    again = await activities.agree_cache_and_apply_input(apply(upload, 1, answers))
-    assert again == first
+    first = await activities.read_and_apply_input(apply(upload, 1, answers))
+    again = await activities.read_and_apply_input(apply(upload, 1, answers))
+    assert again == {**first, 'from_cache': True}
     assert len(cache_file(upload)['proposals']) == 1
 
 
@@ -463,27 +526,23 @@ async def test_two_jobs_on_one_upload_cannot_lose_each_others_answers(upload):
     published at a job's end, and a job never reads it mid-run for
     what it got itself."""
     a, b = 'job-a', 'job-b'
-    await activities.agree_cache_and_apply_input(
+    await activities.read_and_apply_input(
         apply(upload, 1, [answer(SPEED_EDIT)] * 2, job_id=a)
     )
-    await activities.agree_cache_and_apply_input(
+    await activities.read_and_apply_input(
         apply(upload, 1, [answer(SPEED_EDIT)] * 2, job_id=b)
     )
-    await activities.agree_cache_and_apply_input(
-        apply(upload, 2, [answer()] * 2, job_id=b)
-    )
+    await activities.read_and_apply_input(apply(upload, 2, [answer()] * 2, job_id=b))
     await activities.store_final_sheet_and_changelog(job(upload, job_id=b))
     assert job_cache_file(b) not in upload.writer.files
     assert len(cache_file(upload, CACHE_FILE)['proposals']) == 2  # noqa: PLR2004
 
     # job a goes on: its own answer for input 1 is still there, and what b
     # published serves it for input 2
-    assert (await activities.prepare_input(prepare(upload, 2, job_id=a)))[
-        'prompts'
-    ] == []
-    report = await activities.agree_cache_and_apply_input(
-        apply(upload, 2, [], job_id=a)
-    )
+    assert (await activities.prepare_input(prepare(upload, 2, job_id=a))) == {
+        'read': False
+    }
+    report = await activities.read_and_apply_input(apply(upload, 2, [], job_id=a))
     assert report['from_cache'] is True
     await activities.store_final_sheet_and_changelog(job(upload, job_id=a))
     assert job_cache_file(a) not in upload.writer.files
@@ -491,9 +550,9 @@ async def test_two_jobs_on_one_upload_cannot_lose_each_others_answers(upload):
     assert sorted(e['job'] for e in shared.values()) == [a, b]
 
     # the next job starts from everything both published
-    assert (await activities.prepare_input(prepare(upload, 2, job_id='job-c')))[
-        'prompts'
-    ] == []
+    assert (await activities.prepare_input(prepare(upload, 2, job_id='job-c'))) == {
+        'read': False
+    }
 
 
 def speed_edit(first, last, new):
@@ -520,7 +579,7 @@ async def test_a_rejection_reads_again_the_inputs_that_named_its_value(upload):
     ]
     # the first round: every input read once, with the edits above it
     first = [
-        await activities.agree_cache_and_apply_input(apply(upload, n, [answer(e)] * 2))
+        await activities.read_and_apply_input(apply(upload, n, [answer(e)] * 2))
         for n, e in ((1, SPEED_EDIT), (2, edit_2), (3, edit_3))
     ]
     await activities.store_final_sheet_and_changelog(job(upload))
@@ -530,7 +589,7 @@ async def test_a_rejection_reads_again_the_inputs_that_named_its_value(upload):
     await confirm(upload, key_1)
     for number in (2, 3):
         prepared = await activities.prepare_input(prepare(upload, number, 'job-2'))
-        assert prepared == {'prompts': []}
+        assert prepared == {'read': False}
     del upload.writer.files[CONFIRMATIONS_FILE]
 
     # input 1 rejected: the 3000 inputs 2 and 3 named now sits on samples
@@ -540,8 +599,8 @@ async def test_a_rejection_reads_again_the_inputs_that_named_its_value(upload):
         prepared = await activities.prepare_input(
             prepare(upload, number, snapshot=rejected)
         )
-        assert len(prepared['prompts']) == 2  # noqa: PLR2004
-        await activities.agree_cache_and_apply_input(
+        assert prepared == {'read': True}
+        await activities.read_and_apply_input(
             apply(upload, number, [answer(edit)] * 2, snapshot=rejected)
         )
     await activities.store_final_sheet_and_changelog(rejected)
@@ -570,29 +629,20 @@ async def test_an_answer_that_still_holds_is_not_asked_again(upload):
         'said': said,
     }
     upload.inputs = [collected('e1', SAID), collected('e2', said)]
-    first = await activities.agree_cache_and_apply_input(
+    first = await activities.read_and_apply_input(
         apply(upload, 1, [answer(SPEED_EDIT)] * 2)
     )
-    await activities.agree_cache_and_apply_input(
-        apply(upload, 2, [answer(time_edit)] * 2)
-    )
+    await activities.read_and_apply_input(apply(upload, 2, [answer(time_edit)] * 2))
     await confirm(upload, first['ready'][0]['key'])
 
-    assert await activities.prepare_input(prepare(upload, 2)) == {'prompts': []}
-    report = await activities.agree_cache_and_apply_input(apply(upload, 2, []))
+    assert await activities.prepare_input(prepare(upload, 2)) == {'read': False}
+    report = await activities.read_and_apply_input(apply(upload, 2, []))
     assert len(report['ready']) == 1
     assert len(cache_file(upload)['proposals']) == 2  # noqa: PLR2004
 
 
-async def test_applying_without_answers_needs_the_cache(upload):
-    with pytest.raises(ApplicationError, match='no answer and no cached proposal'):
-        await activities.agree_cache_and_apply_input(apply(upload, 1, []))
-
-
 async def test_a_lost_cache_under_a_running_job_stops_it(upload):
-    await activities.agree_cache_and_apply_input(
-        apply(upload, 1, [answer(SPEED_EDIT)] * 2)
-    )
+    await activities.read_and_apply_input(apply(upload, 1, [answer(SPEED_EDIT)] * 2))
     del upload.writer.files[JOB_CACHE]
     with pytest.raises(ApplicationError, match='has no cached proposal'):
         await activities.prepare_input(prepare(upload, 2))
@@ -606,14 +656,12 @@ async def test_replay_applies_the_leading_cached_inputs_in_one_go(upload):
         'replayed': 0,
         'reports': [],
     }
-    first = await activities.agree_cache_and_apply_input(
+    first = await activities.read_and_apply_input(
         apply(upload, 1, [answer(SPEED_EDIT)] * 2)
     )
     replayed = await activities.replay_cached_inputs(replay(upload))
     assert replayed == {'replayed': 1, 'reports': [{**first, 'from_cache': True}]}
-    second = await activities.agree_cache_and_apply_input(
-        apply(upload, 2, [answer()] * 2)
-    )
+    second = await activities.read_and_apply_input(apply(upload, 2, [answer()] * 2))
     replayed = await activities.replay_cached_inputs(replay(upload))
     assert replayed['replayed'] == 2  # noqa: PLR2004
     assert replayed['reports'][1] == {**second, 'from_cache': True}
@@ -623,10 +671,10 @@ async def test_replay_applies_the_leading_cached_inputs_in_one_go(upload):
 async def test_replay_writes_the_confirmed_edits_and_stops_where_the_sheet_is_new(
     upload,
 ):
-    first = await activities.agree_cache_and_apply_input(
+    first = await activities.read_and_apply_input(
         apply(upload, 1, [answer(SPEED_EDIT)] * 2)
     )
-    await activities.agree_cache_and_apply_input(apply(upload, 2, [answer()] * 2))
+    await activities.read_and_apply_input(apply(upload, 2, [answer()] * 2))
     [key] = [edit['key'] for edit in first['ready']]
     await confirm(upload, key)
     # input 2 was read with input 1's edit: both are replayed
@@ -649,9 +697,7 @@ async def test_replay_writes_the_confirmed_edits_and_stops_where_the_sheet_is_ne
 
 
 async def test_replay_stops_at_a_lost_cache(upload):
-    await activities.agree_cache_and_apply_input(
-        apply(upload, 1, [answer(SPEED_EDIT)] * 2)
-    )
+    await activities.read_and_apply_input(apply(upload, 1, [answer(SPEED_EDIT)] * 2))
     del upload.writer.files[JOB_CACHE]
     assert (await activities.replay_cached_inputs(replay(upload)))['replayed'] == 0
 
@@ -669,58 +715,63 @@ async def confirm(upload, key: str) -> None:
 async def test_a_confirmed_edit_is_written_and_the_next_input_sees_the_same_sheet(
     upload,
 ):
-    report = await activities.agree_cache_and_apply_input(
+    report = await activities.read_and_apply_input(
         apply(upload, 1, [answer(SPEED_EDIT)] * 2)
     )
     (ready,) = report['ready']
-    before = await activities.prepare_input(prepare(upload, 2))
-    assert '"4000"' in before['prompts'][0]['text']  # the edit waiting above
+    assert await activities.prepare_input(prepare(upload, 2)) == {'read': True}
+    await activities.read_and_apply_input(apply(upload, 2, [answer()]))
+    # the edit waiting above is in the sheet the reader sees
+    step_2 = next(s for s in upload.model.calls[-1]['steps'] if s['position'] == 2)  # noqa: PLR2004
+    assert (
+        'Rotation speed [rpm] = 4000 (samples 1–3) / 3000 (samples 4–5, 7–13)'
+        in step_2['columns']
+    )
 
     await confirm(upload, ready['key'])
-    written = await activities.agree_cache_and_apply_input(apply(upload, 1, []))
+    written = await activities.read_and_apply_input(apply(upload, 1, []))
     assert written['confirmed'] == [ready['key']]
     assert written['held'] == []
     assert written['cells_written'] == SAMPLES_1_TO_3
-
-    after = await activities.prepare_input(prepare(upload, 2))
-    assert before == after
+    # input 2 was read on that sheet: its answer holds
+    assert await activities.prepare_input(prepare(upload, 2)) == {'read': False}
 
 
 async def test_a_confirmation_made_during_the_job_waits_for_the_next_run(upload):
     """The job's confirmations are the ones collected at its start: one
     landing while the model answers is written by the next run."""
     collected = job(upload)
-    report = await activities.agree_cache_and_apply_input(
+    report = await activities.read_and_apply_input(
         apply(upload, 1, [answer(SPEED_EDIT)] * 2)
     )
     (ready,) = report['ready']
     prepared = await activities.prepare_input(prepare(upload, 2, snapshot=collected))
     await confirm(upload, ready['key'])  # lands while the model answers
-    second = await activities.agree_cache_and_apply_input(
+    second = await activities.read_and_apply_input(
         apply(upload, 2, [answer()] * 2, snapshot=collected)
     )
     assert second['cells_written'] == 0
     assert (await activities.prepare_input(prepare(upload, 2, snapshot=collected))) == {
-        'prompts': []
+        'read': False
     }
-    assert prepared['prompts'] != []
+    assert prepared == {'read': True}
     assert (await activities.store_final_sheet_and_changelog(collected))[
         'changed'
     ] is False
 
     # the next job, collected after the confirmation, writes it; input 2
     # was read on that sheet
-    assert (await activities.agree_cache_and_apply_input(apply(upload, 1, [])))[
+    assert (await activities.read_and_apply_input(apply(upload, 1, [])))[
         'cells_written'
     ] == 3  # noqa: PLR2004
-    assert (await activities.prepare_input(prepare(upload, 2)))['prompts'] == []
+    assert await activities.prepare_input(prepare(upload, 2)) == {'read': False}
 
 
 async def test_a_writer_refusal_is_reported_not_raised(upload, monkeypatch):
     from sand.sheet_edit import apply as pipeline
     from sand.sheet_edit.write import WriteRefused
 
-    report = await activities.agree_cache_and_apply_input(
+    report = await activities.read_and_apply_input(
         apply(upload, 1, [answer(SPEED_EDIT)] * 2)
     )
     await confirm(upload, report['ready'][0]['key'])
@@ -729,7 +780,7 @@ async def test_a_writer_refusal_is_reported_not_raised(upload, monkeypatch):
         raise WriteRefused('the cell is locked')
 
     monkeypatch.setattr(pipeline, 'write_cells', refuse)
-    refused = await activities.agree_cache_and_apply_input(apply(upload, 1, []))
+    refused = await activities.read_and_apply_input(apply(upload, 1, []))
     assert refused['refused'] == 'the cell is locked'
     assert refused['cells_written'] == 0
 
@@ -740,7 +791,7 @@ async def test_a_writer_refusal_is_reported_not_raised(upload, monkeypatch):
 async def test_store_final_sheet_and_changelog_stores_the_final_sheet_with_its_changelog(
     upload, synthetic_xlsx
 ):
-    report = await activities.agree_cache_and_apply_input(
+    report = await activities.read_and_apply_input(
         apply(upload, 1, [answer(SPEED_EDIT)] * 2)
     )
     await confirm(upload, report['ready'][0]['key'])
@@ -754,7 +805,7 @@ async def test_store_final_sheet_and_changelog_stores_the_final_sheet_with_its_c
         'new': '',
         'said': 'clear solvent 2 of sample 1',
     }
-    await activities.agree_cache_and_apply_input(apply(upload, 2, [answer(clear)] * 2))
+    await activities.read_and_apply_input(apply(upload, 2, [answer(clear)] * 2))
 
     done = await activities.store_final_sheet_and_changelog(job(upload))
     final = upload.writer.files[FINAL_FILE]
@@ -782,10 +833,8 @@ async def test_store_final_sheet_and_changelog_stores_the_final_sheet_with_its_c
 
 
 async def answer_both(upload):
-    await activities.agree_cache_and_apply_input(
-        apply(upload, 1, [answer(SPEED_EDIT)] * 2)
-    )
-    await activities.agree_cache_and_apply_input(apply(upload, 2, [answer()] * 2))
+    await activities.read_and_apply_input(apply(upload, 1, [answer(SPEED_EDIT)] * 2))
+    await activities.read_and_apply_input(apply(upload, 2, [answer()] * 2))
 
 
 async def test_the_end_of_a_job_is_one_request(upload):
@@ -825,7 +874,7 @@ async def test_the_stored_status_and_its_reports_have_the_defined_fields(upload)
         {**reserved, **job_status('job-1')}, total=2, replayed=0, done=1
     )
     first = apply(upload, 1, [answer(SPEED_EDIT)] * 2)
-    report = await activities.agree_cache_and_apply_input(
+    report = await activities.read_and_apply_input(
         first.model_copy(update={'status': read})
     )
     check_report(report)
@@ -833,7 +882,7 @@ async def test_the_stored_status_and_its_reports_have_the_defined_fields(upload)
     check_status(json.loads(upload.writer.files[STATUS_FILE]))
 
     await confirm(upload, report['ready'][0]['key'])
-    await activities.agree_cache_and_apply_input(apply(upload, 2, [answer()] * 2))
+    await activities.read_and_apply_input(apply(upload, 2, [answer()] * 2))
     fields = {**job_status('job-1'), 'collection_entry_id': 'c1', 'inputs': [report]}
     await activities.store_final_sheet_and_changelog(
         StoreInput(**job(upload).model_dump(exclude={'status'}), status=fields)
@@ -847,7 +896,7 @@ async def test_an_input_read_is_one_request_with_its_status(upload):
     status = {'job_id': 'job-1', 'phase': 'interpreting', 'inputs': []}
     before = upload.writer.requests
 
-    report = await activities.agree_cache_and_apply_input(
+    report = await activities.read_and_apply_input(
         apply(upload, 1, [answer(SPEED_EDIT)] * 2).model_copy(update={'status': status})
     )
 
@@ -867,7 +916,7 @@ async def test_an_input_whose_write_was_lost_fails_for_a_retry(upload, monkeypat
     monkeypatch.setattr(upload.writer, 'upload_raw_files', lost)
     status = {'job_id': 'job-1', 'phase': 'interpreting', 'inputs': []}
     with pytest.raises(ApplicationError, match='did not store'):
-        await activities.agree_cache_and_apply_input(
+        await activities.read_and_apply_input(
             apply(upload, 1, [answer(SPEED_EDIT)] * 2).model_copy(
                 update={'status': status}
             )
@@ -923,9 +972,10 @@ async def test_a_replay_after_a_read_input_reports_only_the_ones_after(upload):
     await activities.store_final_sheet_and_changelog(job(upload))
     reserved = {'job_id': 'starting', 'phase': 'starting', 'updated_at': STARTED}
     upload.writer.files[STATUS_FILE] = json.dumps(reserved).encode()
-    # input 1 read again by the next job (as after a change of it)
-    first = await activities.agree_cache_and_apply_input(
-        apply(upload, 1, [answer(SPEED_EDIT)] * 2, job_id='job-2')
+    # input 1 reworded: the next job reads it again
+    upload.inputs[0] = collected('e1', f'{SAID}, please')
+    first = await activities.read_and_apply_input(
+        apply(upload, 1, [answer(SPEED_EDIT)], job_id='job-2')
     )
     status = {'job_id': 'job-2', 'started_at': STARTED, 'inputs': [first]}
     before = upload.writer.requests
@@ -946,9 +996,7 @@ async def test_a_replay_after_a_read_input_reports_only_the_ones_after(upload):
 
 
 async def test_a_replay_with_an_input_to_read_stores_nothing(upload):
-    await activities.agree_cache_and_apply_input(
-        apply(upload, 1, [answer(SPEED_EDIT)] * 2)
-    )
+    await activities.read_and_apply_input(apply(upload, 1, [answer(SPEED_EDIT)] * 2))
     before = upload.writer.requests
 
     result = await activities.replay_cached_inputs(
@@ -1050,10 +1098,8 @@ async def test_a_failure_does_not_replace_a_newer_jobs_status(upload):
 async def test_store_final_sheet_and_changelog_without_confirmations_stores_the_original(
     upload, synthetic_xlsx
 ):
-    await activities.agree_cache_and_apply_input(
-        apply(upload, 1, [answer(SPEED_EDIT)] * 2)
-    )
-    await activities.agree_cache_and_apply_input(apply(upload, 2, [answer()] * 2))
+    await activities.read_and_apply_input(apply(upload, 1, [answer(SPEED_EDIT)] * 2))
+    await activities.read_and_apply_input(apply(upload, 2, [answer()] * 2))
     done = await activities.store_final_sheet_and_changelog(job(upload))
     assert done['changed'] is False
     assert done['changes'] == 0
@@ -1061,10 +1107,8 @@ async def test_store_final_sheet_and_changelog_without_confirmations_stores_the_
 
 
 async def test_a_confirmation_matching_nothing_is_counted(upload):
-    await activities.agree_cache_and_apply_input(
-        apply(upload, 1, [answer(SPEED_EDIT)] * 2)
-    )
-    await activities.agree_cache_and_apply_input(apply(upload, 2, [answer()] * 2))
+    await activities.read_and_apply_input(apply(upload, 1, [answer(SPEED_EDIT)] * 2))
+    await activities.read_and_apply_input(apply(upload, 2, [answer()] * 2))
     await confirm(upload, 'a key from a reworded input')
     done = await activities.store_final_sheet_and_changelog(job(upload))
     assert done['changed'] is False
@@ -1074,10 +1118,8 @@ async def test_a_confirmation_matching_nothing_is_counted(upload):
 async def test_a_failed_check_stores_nothing(upload, monkeypatch):
     from sand.sheet_edit import changelog
 
-    await activities.agree_cache_and_apply_input(
-        apply(upload, 1, [answer(SPEED_EDIT)] * 2)
-    )
-    await activities.agree_cache_and_apply_input(apply(upload, 2, [answer()] * 2))
+    await activities.read_and_apply_input(apply(upload, 1, [answer(SPEED_EDIT)] * 2))
+    await activities.read_and_apply_input(apply(upload, 2, [answer()] * 2))
 
     def fail(original, final, log):
         raise changelog.CheckFailed('a cell differs')

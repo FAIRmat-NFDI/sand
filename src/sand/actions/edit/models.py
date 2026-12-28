@@ -52,16 +52,8 @@ class PrepareInput(JobInput):
     number: int = Field(ge=1)  # 1-based position in `texts`
 
 
-class LlmAnswer(BaseModel):
-    """One pass's answer: the model's JSON as text, or why there is none."""
-
-    text: str | None = None
-    error: str | None = None
-
-
 class ApplyInput(PrepareInput):
     entry_id: str
-    answers: list[LlmAnswer]  # empty when the proposal came from the cache
     # the job's status after this input, without its report: written with
     # the report and the job's own cache file in one request
     status: dict

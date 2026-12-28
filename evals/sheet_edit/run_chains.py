@@ -12,11 +12,10 @@ Also counted: the readings the job asked for, the readings reuse saved,
 and the notes read again although their earlier answer made the same
 edits there (the price of being careful).
 
-    ~/fairmat/nomad-distro-dev/.venv/bin/python \\
-        evals/sheet_edit/run_chains.py [--only ID] [--model gemini/...]
+    SAND_ASSISTANT_LLM_KEY=... uv run python evals/sheet_edit/run_chains.py \\
+        [--only ID] [--url https://.../v1 --model gemini-2.5-flash]
 
-Run it like run_testcases.py: with the distribution's Python, the key
-from the shell (GEMINI_API_KEY). Every answer is kept under
+Run it like run_testcases.py. Every answer is kept under
 cache/chains/<model>/, by the prompt it answers, so a rerun asks only
 new questions. Never run in CI.
 """
@@ -36,6 +35,7 @@ sys.path.insert(0, str(HERE.parents[1] / 'tests' / 'sheet_edit'))
 import run_testcases as rt  # noqa: E402
 from synthetic_sheet import build as synthetic  # noqa: E402
 
+from sand.services.assistant_reader import request  # noqa: E402
 from sand.sheet_edit.apply import (  # noqa: E402
     Answer,
     Cache,
@@ -46,8 +46,7 @@ from sand.sheet_edit.apply import (  # noqa: E402
     interpret_instruction,
 )
 from sand.sheet_edit.catalog import Catalog  # noqa: E402
-from sand.sheet_edit.edits import Unreadable  # noqa: E402
-from sand.sheet_edit.resolve import agree, prompts, read_answer  # noqa: E402
+from sand.sheet_edit.propose import outline, proposed  # noqa: E402
 from sand.sheet_edit.workbook import sha256  # noqa: E402
 
 # a click on a note, and whether it names one / brings words
@@ -271,12 +270,12 @@ def play(
             label = (
                 'read' if click is None else f'{click.do} {click.note or ""}'.strip()
             )
-        except rt.JobWouldFail as why:
+        except rt.ReadFailed as why:
             played.failed = f'job {job}: {why}'
             return played
         try:
             _compare(played, job, label, notes.notes, steps, sheet, saved, fresh)
-        except rt.JobWouldFail as why:
+        except rt.ReadFailed as why:
             played.failed = f'job {job}, the fresh reading: {why}'
             return played
     return played
@@ -362,25 +361,16 @@ def _interpret(text: str, sheet: bytes, answer: Answer) -> Interpretation:
 # --- the model ------------------------------------------------------------------
 
 
-def asking(call: rt.Ask, chain_id: str) -> Resolve:
-    """As run_testcases.asking, each pass kept under the prompt it
+def reading(call: rt.Reading, chain_id: str, reader) -> Resolve:
+    """As run_testcases.reading, each answer kept under the prompt it
     answers: the same note on the same sheet is asked once, whichever
-    job or comparison asks it."""
+    job or comparison asks it. The chains' notes carry no step label."""
 
     def ask(text: str, catalog: Catalog):
-        opinions = []
-        for p in prompts(text, catalog):
-            asked = sha256(f'{p.system}\n{p.text}'.encode())[:16]
-            name = f'{chain_id}.{asked}.{rt.PASSES[p.second_opinion]}'
-            try:
-                answer = call(name, p.system, p.text, p.schema)
-            except rt.ModelGaveUp as why:
-                opinions.append(
-                    Unreadable(reason='unreadable', detail=str(why), said=text)
-                )
-            else:
-                opinions.append(read_answer(answer, text, catalog))
-        return agree(opinions, catalog)
+        steps = outline(catalog)
+        _, body, _ = request(reader, text, steps, None, called=None)
+        name = f'{chain_id}.{rt.prompt_key(body)}'
+        return proposed(call(name, text, steps, None), catalog)
 
     return ask
 
@@ -443,7 +433,8 @@ def report(played: list[Played]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('--model', help="default: the job's, from nomad.yaml")
+    parser.add_argument('--url', help="the model server's base; default: nomad.yaml")
+    parser.add_argument('--model', help="the model's name; default: nomad.yaml")
     parser.add_argument('--only', help='play this one chain')
     args = parser.parse_args(argv)
 
@@ -452,13 +443,13 @@ def main(argv: list[str] | None = None) -> int:
     chosen = [c for c in chains if args.only in (None, c.id)]
     if not chosen:
         parser.error(f'no chain {args.only!r}; ids: {", ".join(c.id for c in chains)}')
-    model = args.model or rt.configured_model()
-    print(f'model {model}', file=sys.stderr, flush=True)
-    call = rt.cached_model(model, HERE / 'cache' / 'chains')
+    reader = rt.configured_reader(args.url, args.model)
+    print(f'model {reader.model} at {reader.url}', file=sys.stderr, flush=True)
+    call = rt.cached_reader(reader, HERE / 'cache' / 'chains')
     played = []
     for number, chain in enumerate(chosen, 1):
         print(f'{number}/{len(chosen)} {chain.id}', file=sys.stderr, flush=True)
-        played.append(play(chain, sheet, asking(call, chain.id)))
+        played.append(play(chain, sheet, reading(call, chain.id, reader)))
     print(report(played))
     return 0 if all(p.ok for p in played) else 1
 

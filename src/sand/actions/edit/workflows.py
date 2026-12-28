@@ -8,14 +8,13 @@ order, each interpreted against the sheet the earlier ones left.
         the final sheet stored there too, and the job is done
     status "interpreting r/n"
       per input k > r, IN ORDER (input k reads the sheet after k-1):
-        activity prepare_input(k) ──▶ cached, or the two prompts
-        to ask: a status "asking k" (the page's spinner); cached: a
+        activity prepare_input(k) ──▶ cached, or to read
+        to read: a status "asking k" (the page's spinner); cached: a
         status only if the last is older than HEARTBEAT
-        two child ExtractionWorkflows IN PARALLEL (the two opinions)
-        activity agree_cache_and_apply_input(k, answers)
-            ──▶ the user's preview, edits ready to confirm, confirmed ones
-            written; its cache file and status "interpreting k/n" in one
-            request
+        activity read_and_apply_input(k) ──▶ the reader's proposals for the
+            note (services.assistant_reader, one call), the user's preview,
+            edits ready to confirm, confirmed ones written; its cache file
+            and status "interpreting k/n" in one request
         activity replay_cached_inputs(after k) ──▶ the inputs after k whose
             answers still hold, in one go (an input changed above re-reads
             only what it touches); with all of them, the sheet stored there
@@ -24,16 +23,13 @@ order, each interpreted against the sheet the earlier ones left.
         written} stored in one request
     on ANY failure: status "failed" {error}, then re-raise
 
-A model answer the child cannot get (its error message) is one input's
-problem: that input is shown as unreadable and the job goes on. An
-activity or child that fails outright fails the job. The browser's only
-bridge to all of this is the status file in the upload. A rerun costs
-model calls only for inputs whose cached answers no longer hold
-(apply.py `lookup`); the cached ones are replayed in one activity.
+A model that cannot be reached is retried with the activity; one that
+refuses (a wrong key) fails the job. The browser's only bridge to all of
+this is the status file in the upload. A rerun costs model calls only
+for inputs whose cached answers no longer hold (apply.py `lookup`); the
+cached ones are replayed in one activity.
 """
 
-import asyncio
-import json
 from datetime import timedelta
 
 from temporalio import workflow
@@ -41,11 +37,11 @@ from temporalio.common import RetryPolicy
 from temporalio.exceptions import ApplicationError
 
 with workflow.unsafe.imports_passed_through():
-    from sand.actions.common import LLM_CHILD_TIMEOUT, LLM_TASK_QUEUE, error_message
+    from sand.actions.common import error_message
     from sand.actions.edit.activities import (
-        agree_cache_and_apply_input,
         collect_edit_inputs,
         prepare_input,
+        read_and_apply_input,
         replay_cached_inputs,
         store_final_sheet_and_changelog,
         write_edit_status,
@@ -54,7 +50,6 @@ with workflow.unsafe.imports_passed_through():
         ApplyInput,
         EditInput,
         JobInput,
-        LlmAnswer,
         PrepareInput,
         ReplayInput,
         StoreInput,
@@ -68,9 +63,9 @@ with workflow.unsafe.imports_passed_through():
         interpreting,
         writing_sheet,
     )
-    from sand.sheet_edit.resolve import PROMPT_VERSION
+    from sand.services.assistant_reader import PROMPT_VERSION
 
-# the two opinions must differ by what they read, not by chance
+# the reader asks at temperature 0: the same note reads the same
 TEMPERATURE = 0
 # a status at least this often while notes are read: the API takes a
 # status older than STALE_JOB_S (30 min) for a dead job and opens the lock
@@ -178,12 +173,7 @@ class EditSheetWorkflow:
                     start_to_close_timeout=timedelta(minutes=5),
                     retry_policy=RetryPolicy(maximum_attempts=3),
                 )
-                if len(prepared['prompts']) not in (0, 2):
-                    raise ApplicationError(
-                        f'input {number}: {len(prepared["prompts"])} prompts, not 2',
-                        non_retryable=True,
-                    )
-                if prepared['prompts']:
+                if prepared['read']:
                     # the page's "Reading..." goes on this input only: one
                     # whose answer is reused is not read by the model (#217)
                     await write(progress(number - 1, asking=entry_id))
@@ -191,23 +181,13 @@ class EditSheetWorkflow:
                     # the API's staleness guard must not open while one
                     # input is being worked on
                     await heartbeat(progress(number - 1))
-                # the two opinions at once; none when the proposal is cached
-                answers = await asyncio.gather(
-                    *(
-                        self._ask(
-                            prompt, job.llm_model_name, f'{job_id}-input{number}-{name}'
-                        )
-                        for name, prompt in zip(('a', 'b'), prepared['prompts'])
-                    )
-                )
                 # the report goes with its cache file and the status, one write
                 report = await workflow.execute_activity(
-                    agree_cache_and_apply_input,
+                    read_and_apply_input,
                     ApplyInput(
                         **job.model_dump(),
                         number=number,
                         entry_id=entry_id,
-                        answers=list(answers),
                         status=progress(number),
                     ),
                     start_to_close_timeout=timedelta(minutes=5),
@@ -275,31 +255,3 @@ class EditSheetWorkflow:
                 non_retryable=True,
             )
         return replay
-
-    @staticmethod
-    async def _ask(prompt: dict, model: str, child_id: str) -> LlmAnswer:
-        """One opinion from nomad-llm-extraction's ExtractionWorkflow. The
-        prompt is passed prebuilt, so the model reads exactly what
-        resolve.py composed; the child parses and schema-checks the
-        answer and retries with the error a few times. An answer it
-        reports it could not get is this input's problem; a child that
-        fails outright (no worker, provider down) raises and fails the
-        job, so nothing is cached as unreadable for an infrastructure
-        error."""
-        result = await workflow.execute_child_workflow(
-            'ExtractionWorkflow',
-            {
-                'prompt': f'{prompt["system"]}\n\n{prompt["text"]}',
-                'extraction_schema': prompt['schema'],
-                # no api_key: the child's engine reads the provider env var
-                'llm_engine_config': {'model_name': model},
-                'llm_engine_optional_params': {'temperature': TEMPERATURE},
-            },
-            id=child_id,
-            task_queue=LLM_TASK_QUEUE,
-            execution_timeout=LLM_CHILD_TIMEOUT,
-        )
-        if result.get('err_message'):
-            return LlmAnswer(error=result['err_message'])
-        # the child hands back the parsed JSON; read_answer wants the text
-        return LlmAnswer(text=json.dumps(result.get('extracted_data')))

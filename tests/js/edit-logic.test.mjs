@@ -321,6 +321,7 @@ test("edits only shows a problem as one short line", () => {
   assert.equal(problemShort("disputed: \"speed up\""), "Disputed: \"speed up\"");
   assert.equal(problemShort("? disputed: \"speed up\""), "Disputed: \"speed up\"");
   assert.equal(problemShort("not found: \"and dry\""), "Not found: \"and dry\"");
+  assert.equal(problemShort("unsure: \"the time is 10\""), "Unsure: \"the time is 10\"");
   assert.equal(problemShort("? not found: \"and dry\""), "Not found: \"and dry\"");
   assert.equal(problemShort("✗ not applied: \"time 9999\""), "Not applied: \"time 9999\"");
   assert.equal(problemShort("? sand could not propose an edit for this note. Try again, or write the note more clear."),

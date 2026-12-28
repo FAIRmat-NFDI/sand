@@ -42,7 +42,7 @@ def model(content: str, status: int = 200, seen: list | None = None):
     return httpx.MockTransport(answer)
 
 
-def test_the_prompt_holds_the_sheet_without_values_and_the_step_shown():
+def test_the_prompt_holds_the_sheet_and_the_step_shown():
     text = prompt('go to step two', STEPS, 2, called=True)
     assert (
         'step 2: 2. Spin Coating (PbI2, Absorber): Material name; Rotation speed [rpm]'
@@ -58,6 +58,86 @@ def test_the_prompt_holds_the_sheet_without_values_and_the_step_shown():
     unsure = prompt('hi son next', STEPS, 0, called=False)
     assert 'The step on the screen now: the Experiment Info page' in unsure
     assert 'not clearly called' in unsure
+    # the proposals' rules are always there; the values when the outline has them
+    assert '"proposals": the values said for the sheet' in text
+    assert 'a column may show its value: "= 3000"' in text
+    valued = [{**STEPS[1], 'columns': ['Rotation speed [rpm] = 3000']}]
+    assert 'Rotation speed [rpm] = 3000' in prompt('x', valued, 2, called=True)
+
+
+def test_a_whole_note_is_read_without_a_call_and_may_have_no_step_shown():
+    text = prompt('speed 4000 «hi sand, next step»', STEPS, None, called=None)
+    assert 'The step on the screen now: not known' in text
+    assert 'The words are a whole recording, saved as a note' in text
+    assert 'Sand was' not in text
+    assert prompt('x', STEPS, 2, called=None).count('step 2') >= 1
+
+
+def test_the_proposals_and_the_unsure_are_checked_into_their_shape():
+    speed = {
+        'step': 2,
+        'column': ' Rotation speed [rpm] ',
+        'value': 4000,
+        'unit': 'rpm',
+        'old': 3000,
+        'from': 'the rotation speed is 4000',
+    }
+    clear = {'step': 'Info', 'column': 'Batch', 'value': None, 'from': 'no batch'}
+    anchored = {
+        **speed,
+        'column': 'Solvent 1 volume',
+        'anchor': {'column': 'Solvent 1 name', 'value': 'DMSO'},
+        'samples': {'ranges': [[1, 3]]},
+        'from': 'the volume of the DMSO is 100 for samples 1 to 3',
+    }
+    odd = [
+        {'step': 0, 'column': 'x', 'value': '1', 'from': 'x'},  # no step 0
+        {'step': 2, 'value': '1', 'from': 'x'},  # no column
+        {'step': 2, 'column': 'x', 'value': '1'},  # no words
+        {'step': 2, 'column': 'x', 'value': [1], 'from': 'x'},  # no value
+        {'step': 2, 'column': 'x', 'value': '1', 'from': 'x', 'samples': 'all'},
+        'speed 4000',
+    ]
+    got = checked(
+        {
+            'for_sand': False,
+            'proposals': [speed, clear, anchored, *odd],
+            'unsure': [{'from': 'the time is 10', 'why': 'which step'}, {'why': 'x'}],
+        }
+    )
+    assert got['for_sand'] is False
+    assert got['proposals'] == [
+        {
+            'step': 2,
+            'column': 'Rotation speed [rpm]',
+            'value': '4000',
+            'unit': 'rpm',
+            'old': '3000',
+            'from': 'the rotation speed is 4000',
+        },
+        {
+            'step': 'info',
+            'column': 'Batch',
+            'value': '',
+            'unit': None,
+            'old': None,
+            'from': 'no batch',
+        },
+        {
+            'step': 2,
+            'column': 'Solvent 1 volume',
+            'value': '4000',
+            'unit': 'rpm',
+            'old': '3000',
+            'from': 'the volume of the DMSO is 100 for samples 1 to 3',
+            'anchor': {'value': 'DMSO', 'column': 'Solvent 1 name'},
+            'samples': {'ranges': [[1, 3]]},
+        },
+    ]
+    assert got['unsure'] == [{'from': 'the time is 10', 'why': 'which step'}]
+    # a note's proposals stay when nothing was for sand
+    assert checked({'proposals': [speed]})['proposals'] != []
+    assert checked({'proposals': 'none'})['proposals'] == []
 
 
 def test_the_experiment_info_is_named_in_a_request_and_step_0_is_kept():
@@ -91,6 +171,8 @@ def test_the_models_answer_is_checked_into_the_list_of_requests():
         'complete': True,
         'said': '',
         'requests': [GO, {**column, 'column': 'Material name'}],
+        'proposals': [],
+        'unsure': [],
     }
     # what is not in the list is unknown, never passed on
     odd = [
@@ -190,6 +272,8 @@ def test_the_models_answer_is_checked_into_the_list_of_requests():
         'complete': True,
         'said': '',
         'requests': [],
+        'proposals': [],
+        'unsure': [],
     }
     # the request's own words, only when they are in what was said
     heard = 'go to step two. The rotation speed is 4000.'
@@ -209,7 +293,24 @@ def test_the_request_answered_before_goes_with_words_said_without_a_call():
         'in step nine', STEPS, 2, called=False, before='what is the thickness'
     )
     assert 'just before, and already answered: what is the thickness' in text
-    assert 'just before' not in prompt('next', STEPS, 2, called=True)
+    assert 'Said to sand just before' not in prompt('next', STEPS, 2, called=True)
+
+
+@pytest.mark.asyncio
+async def test_a_note_gets_its_own_timeout():
+    seen = []
+    content = json.dumps({'proposals': [], 'unsure': []})
+    got = await read(
+        READER,
+        'speed 4000',
+        STEPS,
+        None,
+        called=None,
+        transport=model(content, seen=seen),
+        timeout=60,
+    )
+    assert got['proposals'] == [] and got['requests'] == []
+    assert 'saved as a note' in json.loads(seen[0].content)['messages'][0]['content']
 
 
 @pytest.mark.asyncio

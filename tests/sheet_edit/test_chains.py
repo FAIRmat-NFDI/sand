@@ -134,23 +134,23 @@ def test_a_click_below_an_undecided_note_is_made(synthetic_xlsx):
     ]
 
 
-def test_each_pass_is_kept_under_the_prompt_it_answers(synthetic_xlsx):
+def test_each_answer_is_kept_under_the_prompt_it_answers(synthetic_xlsx):
     from sand.sheet_edit.catalog import build
 
     names = []
 
-    def call(name, system, text, schema):
+    def call(name, said, steps, shown):
         names.append(name)
-        return json.dumps({'edits': [], 'unresolved': []})
+        return {'proposals': [], 'unsure': []}
 
-    ask = rc.asking(call, 'c')
+    reader = rc.rt.Reader(url='http://model', model='m', api_key='')
+    ask = rc.reading(call, 'c', reader)
     catalog = build(synthetic_xlsx)
     ask(SPEED, catalog)
     ask(SPEED, catalog)
     ask(TIME, catalog)
-    assert names[:2] == names[2:4]
-    assert names[0].endswith('.first') and names[1].endswith('.second')
-    assert len(set(names)) == 4  # noqa: PLR2004
+    assert names[0] == names[1] != names[2]
+    assert all(n.startswith('c.') for n in names)
 
 
 def test_an_answer_reused_on_the_same_sheet_again_is_compared_once(synthetic_xlsx):

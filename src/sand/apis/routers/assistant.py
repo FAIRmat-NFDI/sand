@@ -34,6 +34,8 @@ class ReadResponse(BaseModel):
     # a part the model named that is not in them
     said: str | None
     requests: list[dict]
+    proposals: list[dict]  # values said for the sheet (sheet_edit/propose.py)
+    unsure: list[dict]  # values the model could not place
     seconds: float
 
 

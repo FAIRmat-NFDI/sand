@@ -8,6 +8,7 @@ commercial one while developing): nothing provider-specific here.
 """
 
 import json
+import os
 import re
 import time
 from dataclasses import dataclass
@@ -15,10 +16,11 @@ from http import HTTPStatus
 
 import httpx
 
-PROMPT_VERSION = 'v10'
+PROMPT_VERSION = 'v11'
 TIMEOUT_S = 8.0  # for all tries together: the user waits for the answer
 TRY_TIMEOUT_S = 4.0
 TRIES = 3
+NOTE_TIMEOUT_S = 90.0  # a saved note, read by the edit job: nobody waits
 SERVER_ERROR = 500
 
 ACTIONS = ('step', 'next', 'previous')
@@ -31,12 +33,12 @@ INFO_STEP = 'info'  # the Experiment Info page in a request; it is no step
 # sure this is flexible; a better transcript may make them needless.
 PROMPT = """You read what a lab worker said to "sand", a voice assistant that shows one step of an experiment sheet at a time. The words come from a speech transcriber and can be wrong ("step six of meeting" for "annealing", "spin coding" for "spin coating", "solvent wine" for "solvent one", "hi son" for "hi sand").
 
-The sheet's Experiment Info page and its steps, with their columns:
+The sheet's Experiment Info page and its steps, with their columns (a column may show its value: "= 3000"; "= 100 (samples 1–5) / 120 (samples 7–13)" when samples differ; "(empty)"; "(formula)" is computed and cannot be written):
 {sheet}
 
 The step on the screen now: {shown}
 
-Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "requests": [...]}}. Each request is one of:
+Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "requests": [...], "proposals": [...], "unsure": [...]}}. Each request is one of:
   {{"kind": "action", "action": "step", "step": N, "name": "<type of step N>"}}   show step N ("the first step" is step 1)
   {{"kind": "action", "action": "next"}}                   the step after the one on the screen
   {{"kind": "action", "action": "previous"}}
@@ -46,7 +48,7 @@ Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "r
   {{"kind": "query", "query": "which", "step": N, "name": "<type of step N>", "column": "<a column of that step>", "value": "<value>"}}   which, or how many, samples have that value in the column ("which samples were annealed at 120", "how many samples have PbI2"); "value": null for the samples where the column is empty ("which samples have no thickness")
   {{"kind": "query", "query": "samples"}}                  how many samples there are in all
   {{"kind": "query", "query": "where"}}                    which step is on the screen
-  {{"kind": "unknown", "why": "edit"}}                     asks sand to write or change a value in the sheet ("set the rotation speed to 4000", "change the material to silver")
+  {{"kind": "unknown", "why": "edit"}}                     asks sand to write or change a value in the sheet ("set the rotation speed to 4000", "change the material to silver"); the value itself is also a proposal below
   {{"kind": "unknown", "why": "outside"}}                  asks for something else sand cannot do or the sheet does not hold ("what is the weather", "start a timer", "compare it with the last batch")
   {{"kind": "unknown", "why": "unclear"}}                  said to sand, but the words make no request
 
@@ -62,6 +64,18 @@ Rules:
 - Dictation of values ("the rotation speed is 4000 for all samples"), or talk to someone else ("hey Sam, pass me the pipette"), is not for sand: "for_sand": false and no requests. A value said plainly is dictation; only words that tell sand to write it ("sand, set ...") are the "edit" request.
 - "said": the part of Said that is the request, copied letter for letter, without the dictation or talk before or after it ("go to step five. The rotation speed is 4000." gives "go to step five."). Empty when there is no request.
 - {called}
+
+"proposals": the values said for the sheet, each one:
+  {{"step": N, "column": "<a column of step N, exactly as listed>", "value": "<the value>", "unit": "<the unit said with a number, or null>", "samples": {{...}}, "anchor": {{...}}, "old": "<the value the column shows above, or null>", "from": "<the words it comes from>"}}
+"unsure": a value said for the sheet that fits more than one cell, or no cell: {{"from": "<the words>", "why": "<what is not clear: which step, which column>"}}
+Rules for proposals:
+- A value said plainly ("the rotation speed is 4000", "we spin coated for ten seconds") is a proposal, and so is a value sand is told to write ("sand, set the rotation speed to 4000"). Talk about what is being done ("we are doing the spin coating now"), a question ("what is the rotation speed?") and words marked «...» (said to sand, answered then) are no proposal.
+- "value": a number in digits, without its unit ("2,500 rpm" is "2500" with "unit": "rpm"; "four thousand" is "4000"); text as said, but the sheet's spelling where it is clearly the same word ("ethanol" is "Ethanol" when the sheet writes it so). Hesitation and restarts are not part of a value ("ethyl propanol, an x... an acetone mixture" is "ethyl propanol and acetone mixture").
+- A value said again for the same cell corrects the one before ("200 2,000 rpm" is 2000; "2500, no, 2000" is 2000): one proposal, the last value.
+- No step named: the step on the screen, unless the column is in one step only. The column in several steps and nothing says which: "unsure", not a guess.
+- "samples": as in a request; left out when none are named: all samples. "anchor": as in a request ("the volume of the DMSO": "column": "Solvent 1 volume", "anchor": {{"column": "Solvent 1 name", "value": "DMSO"}}; sand finds the number). The anchor may be a value these same words set just before.
+- "old": the value the sheet shows above for that column, copied; null when it shows none or the samples differ.
+- "from": the words the proposal comes from, copied letter for letter: the value with the name it was said with.
 {before}
 Said: {said}"""  # noqa: E501
 
@@ -72,6 +86,12 @@ NOT_CALLED = (
     'sheet were said to sand, whatever the name; anything else was not.'
 )
 
+
+NOTE = (
+    'The words are a whole recording, saved as a note. What was said to sand '
+    'is marked «...» and was answered then: "requests" is empty. The values '
+    'dictated between are the proposals.'
+)
 
 BEFORE = (
     '\nSaid to sand just before, and already answered: {before}\n'
@@ -95,6 +115,17 @@ class Reader:
         return bool(self.url and self.model)
 
 
+def configured(settings) -> Reader:
+    """The reader of sand's settings (apis/__init__.py): the key falls
+    back to the SAND_ASSISTANT_LLM_KEY environment variable."""
+    return Reader(
+        url=settings.assistant_llm_url,
+        model=settings.assistant_llm_model,
+        api_key=settings.assistant_llm_api_key
+        or os.environ.get('SAND_ASSISTANT_LLM_KEY', ''),
+    )
+
+
 def sheet_text(steps: list[dict]) -> str:
     lines = []
     for step in steps:
@@ -109,13 +140,28 @@ def sheet_text(steps: list[dict]) -> str:
 
 
 def prompt(
-    said: str, steps: list[dict], shown: int, *, called: bool, before: str = ''
+    said: str,
+    steps: list[dict],
+    shown: int | None,
+    *,
+    called: bool | None,
+    before: str = '',
 ) -> str:
+    """`called` None: a saved note, read whole (the edit job); `shown`
+    None: the step it was made on is not known."""
+    if shown is None:
+        on_screen = 'not known'
+    else:
+        on_screen = 'the Experiment Info page' if shown == 0 else f'step {shown}'
+    if called is None:
+        mode = NOTE
+    else:
+        mode = CALLED if called else NOT_CALLED
     return PROMPT.format(
         before=BEFORE.format(before=before) if before else '',
         sheet=sheet_text(steps),
-        shown='the Experiment Info page' if shown == 0 else f'step {shown}',
-        called=CALLED if called else NOT_CALLED,
+        shown=on_screen,
+        called=mode,
         said=said,
     )
 
@@ -186,6 +232,7 @@ def _name(raw: dict) -> dict:
 
 MAX_LISTED = 50  # sample numbers or ranges in one request
 MAX_LABEL = 20
+MAX_PROPOSALS = 100  # proposals or unsure items read from one note
 
 
 def _positive(value: object) -> bool:
@@ -291,7 +338,14 @@ def checked(answer: object, said: str = '') -> dict:
     it names one that is not in the words (which part is, is then not
     known)."""
     if not isinstance(answer, dict):
-        return {'for_sand': False, 'complete': True, 'said': '', 'requests': []}
+        return {
+            'for_sand': False,
+            'complete': True,
+            'said': '',
+            'requests': [],
+            'proposals': [],
+            'unsure': [],
+        }
     part = answer.get('said')
     part = part.strip() if isinstance(part, str) else ''
     for_sand = answer.get('for_sand') is True
@@ -303,7 +357,54 @@ def checked(answer: object, said: str = '') -> dict:
         'complete': answer.get('complete') is not False,
         'said': _placed(part, said) if raw and part else '',
         'requests': [_request(r) or {'kind': 'unknown'} for r in raw],
+        'proposals': _listed(answer.get('proposals'), _proposal),
+        'unsure': _listed(answer.get('unsure'), _unsure),
     }
+
+
+def _listed(raw: object, one) -> list[dict]:
+    items = raw if isinstance(raw, list) else []
+    return [p for p in map(one, items[:MAX_PROPOSALS]) if p is not None]
+
+
+def _proposal(raw: object) -> dict | None:
+    """One proposal in its shape, or None: without a step, a column, a
+    value and its words there is nothing code can check. A number is
+    kept as its text; "value": null clears the cell."""
+    if not isinstance(raw, dict):
+        return None
+    step = _step(raw)
+    if not _positive(step) and step != INFO_STEP:
+        return None
+    column, said = _text(raw.get('column')), _text(raw.get('from'))
+    value = raw.get('value')
+    if isinstance(value, bool):
+        value = 'TRUE' if value else 'FALSE'
+    if (
+        not column
+        or not said
+        or not (value is None or isinstance(value, str | int | float))
+    ):
+        return None
+    samples = _samples(raw)
+    if samples is None:
+        return None
+    return {
+        'step': step,
+        'column': column,
+        'value': _text(value) if value is not None else '',
+        'unit': _text(raw.get('unit')) or None,
+        'old': _text(raw.get('old')) or None,
+        'from': said,
+        **_anchor(raw),
+        **samples,
+    }
+
+
+def _unsure(raw: object) -> dict | None:
+    if not isinstance(raw, dict) or not _text(raw.get('from')):
+        return None
+    return {'from': _text(raw['from']), 'why': _text(raw.get('why'))}
 
 
 def _json(text: str) -> object:
@@ -318,12 +419,38 @@ def _json(text: str) -> object:
         return None
 
 
-class _Refused(ReaderError):
+class ModelRefused(ReaderError):
     """The model's server refused the request (a wrong key, a wrong
     model name): asking again changes nothing."""
 
 
-async def _ask(client: httpx.AsyncClient, url: str, body: dict, headers: dict) -> dict:
+def request(  # noqa: PLR0913
+    reader: Reader,
+    said: str,
+    steps: list[dict],
+    shown: int | None,
+    *,
+    called: bool | None,
+    before: str = '',
+) -> tuple[str, dict, dict]:
+    """The call as the OpenAI chat API takes it: (url, body, headers).
+    The evaluation asks with it too, so it asks exactly as sand does."""
+    body = {
+        'model': reader.model,
+        'messages': [
+            {
+                'role': 'user',
+                'content': prompt(said, steps, shown, called=called, before=before),
+            }
+        ],
+        'temperature': 0,
+        'response_format': {'type': 'json_object'},
+    }
+    headers = {'Authorization': f'Bearer {reader.api_key}'} if reader.api_key else {}
+    return f'{reader.url.rstrip("/")}/chat/completions', body, headers
+
+
+async def ask(client: httpx.AsyncClient, url: str, body: dict, headers: dict) -> dict:
     """One call → the JSON object the model wrote."""
     try:
         response = await client.post(url, json=body, headers=headers)
@@ -332,7 +459,7 @@ async def _ask(client: httpx.AsyncClient, url: str, body: dict, headers: dict) -
     status = response.status_code
     if status != HTTPStatus.OK:
         busy = status == HTTPStatus.TOO_MANY_REQUESTS or status >= SERVER_ERROR
-        raise (ReaderError if busy else _Refused)(f'the model answered {status}')
+        raise (ReaderError if busy else ModelRefused)(f'the model answered {status}')
     try:
         text = response.json()['choices'][0]['message']['content']
     except (ValueError, KeyError, IndexError, TypeError) as exc:
@@ -347,42 +474,35 @@ async def read(  # noqa: PLR0913
     reader: Reader,
     said: str,
     steps: list[dict],
-    shown: int,
+    shown: int | None,
     *,
-    called: bool,
+    called: bool | None,
     before: str = '',
     transport: httpx.AsyncBaseTransport | None = None,
+    timeout: float = TIMEOUT_S,
 ) -> dict:
-    """→ {for_sand, complete, said, requests, seconds}. `before`: the request
-    sand answered just before these words, when they came without a
-    call. `transport`: tests.
+    """→ {for_sand, complete, said, requests, proposals, unsure, seconds}.
+    `before`: the request sand answered just before these words, when
+    they came without a call. `transport`: tests. `timeout`: for all
+    tries together; the edit job gives a note NOTE_TIMEOUT_S.
 
     An answer that is no JSON, or a server that fails, is asked again, up
-    to TRIES times within TIMEOUT_S: the user is waiting."""
-    body = {
-        'model': reader.model,
-        'messages': [
-            {
-                'role': 'user',
-                'content': prompt(said, steps, shown, called=called, before=before),
-            }
-        ],
-        'temperature': 0,
-        'response_format': {'type': 'json_object'},
-    }
-    headers = {'Authorization': f'Bearer {reader.api_key}'} if reader.api_key else {}
-    url = f'{reader.url.rstrip("/")}/chat/completions'
+    to TRIES times within the timeout: the user is waiting."""
+    url, body, headers = request(
+        reader, said, steps, shown, called=called, before=before
+    )
     start = time.monotonic()
     failure = ReaderError('the model was not asked')
     async with httpx.AsyncClient(transport=transport) as client:
         for _ in range(TRIES):
-            left = TIMEOUT_S - (time.monotonic() - start)
+            left = timeout - (time.monotonic() - start)
             if left <= 0:
                 break
-            client.timeout = httpx.Timeout(min(TRY_TIMEOUT_S, left))
+            per_try = TRY_TIMEOUT_S if timeout == TIMEOUT_S else timeout
+            client.timeout = httpx.Timeout(min(per_try, left))
             try:
-                answer = await _ask(client, url, body, headers)
-            except _Refused:
+                answer = await ask(client, url, body, headers)
+            except ModelRefused:
                 raise
             except ReaderError as exc:
                 failure = exc

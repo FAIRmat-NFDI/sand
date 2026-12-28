@@ -14,8 +14,8 @@ next to each line. One instruction's whole outcome reads as
 
 The first character says what to do: nothing (fine, or a · to glance at),
 ? (confirm one by one), ✗ or ⚠ (rephrase), = (nothing to change).
-An unclear part starts with what it is: "ambiguous", "disputed" or
-"not found" (rephrase).
+An unclear part starts with what it is: "ambiguous", "disputed",
+"unsure" or "not found" (rephrase).
 """
 
 from collections.abc import Iterable
@@ -34,6 +34,7 @@ from sand.sheet_edit.edits import (
     Samples,
     Unreadable,
     Unresolved,
+    Unsure,
 )
 from sand.sheet_edit.ground import Grounded, Refused
 from sand.sheet_edit.render import EMPTY, value_text
@@ -150,6 +151,8 @@ def _unresolved_lines(item: Unresolved, catalog: Catalog) -> list[str]:
         return [f'ambiguous: "{item.said}"', *_indented(_choices(item, catalog))]
     if isinstance(item, Disputed):
         return [f'disputed: "{item.said}"', *_disputed_lines(item, catalog)]
+    if isinstance(item, Unsure):
+        return [f'unsure: "{item.said}"', *_indented([item.why] if item.why else [])]
     if isinstance(item, Unreadable):
         # the detail (a schema error, "Max retry attempts reached") is for
         # the logs, not the user

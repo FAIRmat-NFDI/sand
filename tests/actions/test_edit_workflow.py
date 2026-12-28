@@ -1,22 +1,20 @@
 """EditSheetWorkflow on Temporal's test server: the activities are stubs
-that record what they got, the LLM child echoes its payload back."""
+that record what they got."""
 
 import asyncio
-import json
 import uuid
 from dataclasses import dataclass, field
-from datetime import timedelta
 
 import pytest
 from status_shape import check_fields
-from temporalio import activity, workflow
+from temporalio import activity
 from temporalio.client import WorkflowFailureError
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
-from sand.actions.common import LLM_TASK_QUEUE, error_message
+from sand.actions.common import error_message
 from sand.actions.edit.models import (
     ApplyInput,
     EditInput,
@@ -25,46 +23,27 @@ from sand.actions.edit.models import (
     StoreInput,
     WriteStatusInput,
 )
-from sand.actions.edit.workflows import TEMPERATURE, EditSheetWorkflow
+from sand.actions.edit.workflows import EditSheetWorkflow
 from sand.rules.job_status import Status
-from sand.sheet_edit.resolve import PROMPT_VERSION
+from sand.services.assistant_reader import PROMPT_VERSION
 
 pytestmark = pytest.mark.asyncio
 
 MODEL = 'gemini/test'
-PROMPTS = [
-    {'system': 'rules A', 'text': 'table\nInstruction: speed 4000', 'schema': {'a': 1}},
-    {'system': 'rules B', 'text': 'elbat\nInstruction: speed 4000', 'schema': {'a': 1}},
-]
 EDIT = EditInput(upload_id='u1', user_id='user', collection_entry_id='c1')
-
-
-@workflow.defn(name='ExtractionWorkflow')
-class FakeExtraction:
-    """nomad-llm-extraction's child, as the workflow sees it: the parsed
-    answer, or an error message after its retries."""
-
-    @workflow.run
-    async def run(self, payload: dict) -> dict:
-        if 'FAIL' in payload['prompt']:
-            return {'extracted_data': {}, 'err_message': 'Max retry attempts reached.'}
-        if 'RAISE' in payload['prompt']:
-            raise ApplicationError('provider down', non_retryable=True)
-        if 'SLOW' in payload['prompt']:
-            await workflow.sleep(timedelta(minutes=6))  # skipped in tests
-        return {'extracted_data': {'got': payload}, 'err_message': None}
 
 
 @dataclass
 class Stubs:
     """The activities, recording every call; `cached` says which inputs
     the model already answered: the leading ones are replayed, a later
-    one makes prepare report nothing to ask."""
+    one makes prepare report nothing to read. A text with SLOW in it
+    takes the reader six minutes; one with RAISE fails like a model
+    that refused."""
 
     texts: list[str]
     cached: set[int] = field(default_factory=set)
     failing: str | None = None  # the activity that raises
-    prompts_for: dict[int, int] = field(default_factory=dict)  # input -> how many
     calls: list[tuple[str, object]] = field(default_factory=list)
     read: set[int] = field(default_factory=set)  # applied in this job
 
@@ -118,20 +97,16 @@ class Stubs:
         @activity.defn(name='prepare_input')
         async def prepare(data: PrepareInput) -> dict:
             stubs.record('prepare', data)
-            if data.number in stubs.cached:
-                return {'cached': True, 'prompts': []}
-            text = data.texts[data.number - 1]
-            how_many = stubs.prompts_for.get(data.number, len(PROMPTS))
-            return {
-                'cached': False,
-                'prompts': [
-                    {**p, 'text': f'{p["text"]} {text}'} for p in PROMPTS[:how_many]
-                ],
-            }
+            return {'read': data.number not in stubs.cached}
 
-        @activity.defn(name='agree_cache_and_apply_input')
+        @activity.defn(name='read_and_apply_input')
         async def apply(data: ApplyInput) -> dict:
             stubs.record('apply', data)
+            text = data.texts[data.number - 1]
+            if 'RAISE' in text:
+                raise ApplicationError('the model answered 401', non_retryable=True)
+            if 'SLOW' in text:
+                await asyncio.sleep(0)  # the test server skips time
             stubs.read.add(data.number)
             report = {'input': data.number, 'preview': f'preview {data.number}'}
             if data.status:
@@ -168,14 +143,11 @@ async def run(stubs: Stubs) -> dict:
         data_converter=pydantic_data_converter
     ) as env:
         queue = f'sand-{uuid.uuid4()}'
-        async with (
-            Worker(
-                env.client,
-                task_queue=queue,
-                workflows=[EditSheetWorkflow],
-                activities=stubs.activities(),
-            ),
-            Worker(env.client, task_queue=LLM_TASK_QUEUE, workflows=[FakeExtraction]),
+        async with Worker(
+            env.client,
+            task_queue=queue,
+            workflows=[EditSheetWorkflow],
+            activities=stubs.activities(),
         ):
             # a workflow task that keeps failing would retry forever
             return await asyncio.wait_for(
@@ -189,7 +161,7 @@ async def run(stubs: Stubs) -> dict:
             )
 
 
-async def test_each_input_in_order_two_opinions_each_then_the_sheet():
+async def test_each_input_in_order_then_the_sheet():
     stubs = Stubs(['speed 4000', 'clear solvent 2'])
     result = await run(stubs)
 
@@ -230,16 +202,6 @@ async def test_each_input_in_order_two_opinions_each_then_the_sheet():
     # its status: the job's, with every report; no write of its own after
     assert store.status['job_id'] == result['job_id']
     assert [r['input'] for r in store.status['inputs']] == [1, 2]
-
-    # the child got the prompt as composed, the model and temperature 0
-    a, b = [json.loads(answer.text)['got'] for answer in first.answers]
-    assert a['prompt'] == 'rules A\n\ntable\nInstruction: speed 4000 speed 4000'
-    assert b['prompt'] == 'rules B\n\nelbat\nInstruction: speed 4000 speed 4000'
-    assert a['extraction_schema'] == {'a': 1}
-    assert a['llm_engine_config'] == {'model_name': MODEL}
-    assert a['llm_engine_optional_params'] == {'temperature': TEMPERATURE}
-    assert TEMPERATURE == 0
-    assert [answer.error for answer in first.answers] == [None, None]
 
     assert result['inputs'] == [
         {'input': 1, 'preview': 'preview 1'},
@@ -313,7 +275,7 @@ async def test_the_leading_cached_inputs_are_replayed_in_one_go():
         'store_final_sheet_and_changelog',
     ]
     (third,) = stubs.of('apply')
-    assert (third.number, len(third.answers)) == (3, 2)
+    assert third.number == 3  # noqa: PLR2004
     assert [r['input'] for r in result['inputs']] == [1, 2, 3]
     assert [r['from_cache'] for r in result['inputs'][:2]] == [True, True]
     interpreting = [s for s in stubs.of('status') if s['phase'] == 'interpreting']
@@ -346,7 +308,6 @@ async def test_the_cached_inputs_after_a_read_one_are_one_step():
     result = await run(stubs)
 
     assert [a.number for a in stubs.of('apply')] == [2, 5]
-    assert all(len(a.answers) == 2 for a in stubs.of('apply'))  # noqa: PLR2004
     assert [r.after for r in stubs.of('replay')] == [0, 2]
     assert [p.number for p in stubs.of('prepare')] == [2, 5]
     assert [r['input'] for r in result['inputs']] == [1, 2, 3, 4, 5]
@@ -371,32 +332,15 @@ async def test_a_replay_that_does_not_add_up_fails_the_job():
     assert error_message(failure.value) == 'replayed 2 of 1 inputs with 2 reports'
 
 
-async def test_an_answer_the_child_cannot_get_reaches_apply_as_an_error():
-    stubs = Stubs(['FAIL this one', 'speed 4000'])
-    await run(stubs)
-    first, second = stubs.of('apply')
-    assert [a.text for a in first.answers] == [None, None]
-    assert [a.error for a in first.answers] == ['Max retry attempts reached.'] * 2
-    assert [a.error for a in second.answers] == [None, None]
-
-
-async def test_a_child_that_fails_outright_fails_the_job():
+async def test_a_model_that_refuses_fails_the_job():
     stubs = Stubs(['speed 4000', 'RAISE here'])
     with pytest.raises(WorkflowFailureError) as failure:
         await run(stubs)
-    assert error_message(failure.value) == 'provider down'
+    assert error_message(failure.value) == 'the model answered 401'
     last = stubs.of('status')[-1]
-    assert (last['phase'], last['error']) == ('failed', 'provider down')
+    assert (last['phase'], last['error']) == ('failed', 'the model answered 401')
     assert [r['input'] for r in last['inputs']] == [1]  # what got through
-    assert len(stubs.of('apply')) == 1
-
-
-async def test_prepare_must_give_two_prompts_or_none():
-    stubs = Stubs(['speed 4000'], prompts_for={1: 1})
-    with pytest.raises(WorkflowFailureError) as failure:
-        await run(stubs)
-    assert error_message(failure.value) == 'input 1: 1 prompts, not 2'
-    assert stubs.of('apply') == []
+    assert len(stubs.of('apply')) == 2  # noqa: PLR2004
 
 
 async def test_no_inputs_is_a_finished_job_with_nothing_to_do():

@@ -1,12 +1,4 @@
-"""What sand's actions share: where the LLM children run and how errors
-are read."""
-
-from datetime import timedelta
-
-# nomad-llm-extraction registers its ExtractionWorkflow here; children are
-# started BY NAME so sand never imports the peer plugin.
-LLM_TASK_QUEUE = 'cpu-task-queue'
-LLM_CHILD_TIMEOUT = timedelta(minutes=10)
+"""What sand's actions share: the services, the model, how errors are read."""
 
 
 def error_message(exc: BaseException) -> str:
@@ -41,7 +33,11 @@ def user_token(user_id: str) -> str:
     return generate_simple_token(user_id, TOKEN_EXPIRES_S)
 
 
-def llm_model_name() -> str:
+def assistant_reader():
+    """The model that reads notes and requests (services.assistant_reader),
+    from sand's settings: the one model setting of sand."""
     from nomad.config import config
 
-    return config.get_plugin_entry_point('sand.apis:sand_api').llm_model_name
+    from sand.services.assistant_reader import configured
+
+    return configured(config.get_plugin_entry_point('sand.apis:sand_api'))

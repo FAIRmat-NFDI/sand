@@ -270,10 +270,10 @@ export function previewNotes(report) {
   });
 }
 
-const UNCLEAR = /^(ambiguous|disputed|not found): /;
+const UNCLEAR = /^(ambiguous|disputed|unsure|not found): /;
 
 // the preview lines that say no edit was made: an unclear part
-// ("ambiguous", "disputed", "not found", "? sand could not propose")
+// ("ambiguous", "disputed", "unsure", "not found", "? sand could not propose")
 // or a refused edit ("✗ not applied"), each with its indented lines.
 // Indented "? doubt" lines under a ready edit are not.
 export function problemLines(report) {
@@ -294,7 +294,7 @@ export function problemLines(report) {
 export function problemShort(line) {
   if (line.startsWith("? sand could not propose")) return "No edit proposed";
   // "? ambiguous": a report read before the ? went, until the next read
-  const head = /^(?:(?:\? )?(ambiguous|disputed|not found)|✗ (not applied)): (.*)$/.exec(line);
+  const head = /^(?:(?:\? )?(ambiguous|disputed|unsure|not found)|✗ (not applied)): (.*)$/.exec(line);
   if (!head) return null;
   const kind = head[1] || head[2];
   return kind[0].toUpperCase() + kind.slice(1) + ": " + head[3];
