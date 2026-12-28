@@ -34,26 +34,39 @@ const UNITS = [
 ];
 const unitOf = (text) => UNITS.find(([names]) => names.includes(squeezed(text).replace(/\./g, "")));
 
+// A number as the sheet writes it and as it is said: "100.0", "1e-05"
+// (the sheet's small and large values), "-.5".
+const NUMBER = String.raw`-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?`;
+const WHOLE = new RegExp("^" + NUMBER + "$");
+const HEAD = new RegExp("^" + NUMBER);
+const asNumber = (text) => (WHOLE.test(text) ? Number(text) : null);
+// equal as measured, at any size: 1e-5 is 0.00001, and is not 2e-5
+const sameNumber = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b));
+
 // "120 degrees" is 120 in a column of °C, "1 minute" is 60 in a column
 // of seconds and is not 1. A unit that cannot be brought to the column's
 // is no match; a bare number is the column's unit.
 function sameQuantity(said, number, unit) {
-  const head = said.match(/^-?\d+(\.\d+)?/);
+  const head = said.match(HEAD);
   if (!head) return false;
   const saidUnit = said.slice(head[0].length);
-  if (!saidUnit || !unit) return Number(head[0]) === number;
+  if (!saidUnit || !unit) return sameNumber(Number(head[0]), number);
   const [from, to] = [unitOf(saidUnit), unitOf(unit)];
-  if (!from || !to || from[1] !== to[1]) return saidUnit === squeezed(unit) && Number(head[0]) === number;
-  return Math.abs((Number(head[0]) * from[2]) / to[2] - number) < 1e-9;
+  if (!from || !to || from[1] !== to[1]) return saidUnit === squeezed(unit) && sameNumber(Number(head[0]), number);
+  return sameNumber((Number(head[0]) * from[2]) / to[2], number);
 }
 
 // How a said value is a cell's: "exact", "close" (text only: the
 // shorter the start of the longer, "20 minutes" is "20min", "acetone"
-// is "ACE"), or null. Only a numeric column's values are numbers: a text
-// column's "001" is a code, not a 1.
+// is "ACE"), or null. A numeric column's values are numbers, and never
+// close: "1" is not "10". A text column's "001" is a code, not a 1.
 function matchOf(said, value, cell) {
   const [a, b] = [squeezed(said), squeezed(value)];
-  if (isNumericType(cell.type) && /^-?\d+(\.\d+)?$/.test(b)) return sameQuantity(a, Number(b), cell.unit) ? "exact" : null;
+  if (isNumericType(cell.type)) {
+    const number = asNumber(b);
+    if (number !== null) return sameQuantity(a, number, cell.unit) ? "exact" : null;
+    return a === b ? "exact" : null;
+  }
   if (a === b) return "exact";
   return a.length > 1 && b.length > 1 && (a.startsWith(b) || b.startsWith(a)) ? "close" : null;
 }

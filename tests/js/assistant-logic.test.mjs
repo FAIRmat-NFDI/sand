@@ -264,6 +264,27 @@ test("a value said with a unit is compared in the column's unit", () => {
   assert.equal(which("60 rpm"), "Step 1, Annealing, spin time 60 rpm: no sample.");
 });
 
+test("a numeric column's values are compared as numbers, however the sheet writes them", () => {
+  const pages = structuredClone(BY_SAMPLE);
+  // as sheet_edit/formulas.py as_text writes small and large values
+  pages[1].cells["Pressure [mbar]"] = { unit: "mbar", type: "float", values: [{ value: "1e-05", rows: [3] }, { value: "2e-05", rows: [4] }, { value: "1.5e+16", rows: [5] }, { value: "10", rows: [6] }, { value: "n/a", rows: [7, 8] }] };
+  pages[1].rows.push({ name: "Pressure [mbar]", value: "5 different values", partly: false });
+  const which = (value) => answer(checkRequest({ kind: "query", query: "which", step: 1, column: "pressure", value }, pages, 0), pages).replace("Step 1, Annealing, pressure " + value + ": ", "");
+  assert.equal(which("0.00001"), "sample 1.");
+  assert.equal(which("0.00001 mbar"), "sample 1.");
+  assert.equal(which("1e-5"), "sample 1.");
+  assert.equal(which("0.00002"), "sample 2.");
+  assert.equal(which("15000000000000000"), "sample 3.");
+  // never by its first digits: 1 is not 10, nor 1e-05
+  assert.equal(which("1"), "no sample.");
+  // what is no number in it is found as written
+  assert.equal(which("n/a"), "samples 5–6 (2).");
+  assert.equal(which("n"), "no sample.");
+  // the group of samples and the value next to a column, by the same rule
+  const group = answer(checkRequest({ kind: "query", query: "column", step: 1, column: "annealing temperature", samples: { where: { step: 1, column: "pressure", value: "0.00001" } } }, pages, 0), pages);
+  assert.equal(group, T + "sample 1: 100 °C.");
+});
+
 test("samples whose labels repeat across subbatches are named with their subbatch", () => {
   const pages = structuredClone(BY_SAMPLE);
   pages[0].samples = [3, 4, 5, 6, 7, 8].map((row) => ({ label: String(((row - 3) % 3) + 1), name: (((row - 3) % 3) + 1) + " of subbatch " + (row < 6 ? 0 : 1), row }));
