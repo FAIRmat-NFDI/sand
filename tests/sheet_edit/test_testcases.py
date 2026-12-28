@@ -21,6 +21,7 @@ from sand.sheet_edit.edits import (  # noqa: E402
     NotFound,
     ProposedEdits,
     Samples,
+    Unreadable,
 )
 
 CASES = rt.HERE / 'testcases.json'
@@ -304,6 +305,12 @@ def test_the_cache_is_reused_only_for_the_same_question(tmp_path):
     assert rt.reusable(slot, 'gemini/flash', 'step 2')['answer']['edits'] == []
     assert rt.reusable(slot, 'openai/flash', 'step 2') is None
     assert rt.reusable(slot, 'gemini/flash', 'step 3') is None
+    # the same words on two steps are two questions
+    asked = rt._asked(
+        'table\nWorking on step: 2: Spin Coating\nInstruction: speed 4000'
+    )
+    assert asked == 'Working on step: 2: Spin Coating\nInstruction: speed 4000'
+    assert rt._asked('table\nInstruction: speed 4000') == 'speed 4000'
     assert rt.reusable(tmp_path / 'none.json', 'gemini/flash', 'step 2') is None
 
 
@@ -441,14 +448,30 @@ def notes(lab_catalog):
 
 def test_every_note_resolves_on_the_lab_sheet(notes, lab_catalog):
     assert len(notes) >= MIN_NOTES
-    steps = {c.column.section.label for c in lab_catalog.columns}
     for case in notes:
         assert case.text and case.kind, case.id
-        assert case.step in steps or case.step == '', case.id
         for want in case.edits:
             assert want.rows, case.id
     assert any(not c.edits for c in notes), 'notes that are no edit'
     assert any(isinstance(w.new, tuple) for c in notes for w in c.edits)
+
+
+def test_a_kind_the_file_does_not_list_is_refused_when_loading(lab_catalog, tmp_path):
+    raw = {
+        'kinds': {'dictation': ''},
+        'cases': [
+            {
+                'id': 'x',
+                'text': 'speed 4000',
+                'kind': 'dictaton',
+                'expect': {'edits': []},
+            }
+        ],
+    }
+    path = tmp_path / 'notes.json'
+    path.write_text(json.dumps(raw))
+    with pytest.raises(ValueError, match='kind'):
+        rt.load_cases(path, lab_catalog)
 
 
 def test_a_step_label_that_is_no_step_is_refused_when_loading(lab_catalog, tmp_path):
@@ -511,6 +534,18 @@ def test_the_report_counts_by_kind_and_what_was_asked_back(
         ),
     )
     assert asked.ok and asked.asked_back == 1
+    gave_up = rt.judge(
+        nothing,
+        interpret_instruction(
+            nothing.text,
+            lab_xlsx,
+            lambda t, c: ProposedEdits(
+                edits=[],
+                unresolved=[Unreadable(reason='unreadable', detail='x', said='so')],
+            ),
+        ),
+    )
+    assert gave_up.asked_back == 0
     report = rt.report([quiet, asked])
     assert 'asked back 1 times' in report
     assert 'nothing' in report.splitlines()[-1]

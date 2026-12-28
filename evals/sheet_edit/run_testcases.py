@@ -53,7 +53,7 @@ from sand.sheet_edit.ground import Grounded, Refused, same_value  # noqa: E402
 from sand.sheet_edit.resolve import (  # noqa: E402
     PROMPT_VERSION,
     agree,
-    known_step,  # noqa: E402
+    known_step,
     prompts,
     read_answer,
 )
@@ -98,6 +98,7 @@ class Case:
 
 def load_cases(path: Path, catalog: Catalog) -> list[Case]:
     data = json.loads(path.read_text())
+    kinds = data.get('kinds', {})
     cases = []
     for raw in data['cases']:
         expect = raw.get('expect', {})
@@ -113,7 +114,7 @@ def load_cases(path: Path, catalog: Catalog) -> list[Case]:
                 unresolved=tuple(expect.get('unresolved', [])),
                 why=raw.get('why', ''),
                 step=_step_label(raw.get('step_label', ''), catalog),
-                kind=raw.get('kind', ''),
+                kind=_kind(raw.get('kind', ''), kinds),
             )
         )
     ids = [c.id for c in cases]
@@ -129,6 +130,13 @@ def _step_label(label: str, catalog: Catalog) -> str:
     if label and not known_step(label, catalog):
         raise ValueError(f"step label {label!r} is none of the sheet's steps")
     return label
+
+
+def _kind(kind: str, kinds: dict) -> str:
+    """A kind the file lists under `kinds`: a typo would be its own row."""
+    if kind and kinds and kind not in kinds:
+        raise ValueError(f"kind {kind!r} is not in the file's kinds")
+    return kind
 
 
 def column_id(step: int | str, column: str, catalog: Catalog) -> str:
@@ -210,7 +218,7 @@ class Verdict:
     check_missed: int = 0
     check_extra: int = 0
     held: int = 0
-    asked_back: int = 0  # unresolved items: what a chat would ask the user
+    asked_back: int = 0  # unresolved items, a chat's questions (a give-up is none)
     refused_ok: bool = True  # the unresolved kinds asked for were said
     failed: str = ''
     notes: list[str] = field(default_factory=list)
@@ -234,7 +242,9 @@ def judge(case: Case, result: Interpretation) -> Verdict:
         if isinstance(u, Unreadable)
     ]
     v = Verdict(case, preview='\n'.join([result.preview, *why]))
-    v.asked_back = len(result.proposal.unresolved)
+    v.asked_back = sum(
+        not isinstance(u, Unreadable) for u in result.proposal.unresolved
+    )
     ready = list(result.ready.values())
     refused = {r.edit.target for r in result.results if isinstance(r, Refused)}
     kinds = {u.reason for u in result.proposal.unresolved}
@@ -512,7 +522,7 @@ def cached_model(model: str, cache: Path) -> Ask:
 
     def call(name: str, system: str, text: str, schema: dict) -> str:
         prompt = f'{system}\n\n{text}'
-        said = text.rpartition('Instruction: ')[2]
+        said = _asked(text)
         slot = folder / f'{name}.json'
         kept = reusable(slot, model, said)
         if kept is not None:
@@ -551,6 +561,15 @@ def cached_model(model: str, cache: Path) -> Ask:
         raise ModelGaveUp(GAVE_UP)
 
     return call
+
+
+def _asked(text: str) -> str:
+    """What the user text holds beside the table: the step on the screen,
+    when there is one, and the instruction. The cache key, as the job's
+    `words_key` has both."""
+    marker = 'Working on step: '
+    at = text.rfind(marker)
+    return text[at:] if at >= 0 else text.rpartition('Instruction: ')[2]
 
 
 def reusable(slot: Path, model: str, said: str) -> dict | None:

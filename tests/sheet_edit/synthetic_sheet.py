@@ -163,6 +163,8 @@ LAB_CONSTANTS = {
     **{k: v for k, v in CONSTANTS.items() if k[0] != '8: Evaporation'},
     ('2: Spin Coating', 'Solution volume [uL]'): 80,
     ('2: Spin Coating', 'Acceleration [rpm/s]'): 1000,
+    ('3: Spin Coating', 'Material name'): 'IPA wash',
+    ('3: Spin Coating', 'Solvent 1 name'): 'IPA',
     ('3: Spin Coating', 'Rotation speed [rpm]'): 1500,
     ('5: Close Space Sublimation', 'Carrier gas'): 'no',
     ('6: Annealing', 'Relative humidity [%]'): 30,
@@ -221,10 +223,10 @@ def build(sections=SECTIONS, constants=CONSTANTS) -> bytes:
     return buffer.getvalue()
 
 
-def letter(section: str, header: str) -> str:
+def letter(section: str, header: str, sections=SECTIONS) -> str:
     """Column letter of (section label, header) in the built sheet."""
     col = 1
-    for label, headers in SECTIONS:
+    for label, headers in sections:
         for h in headers:
             if (label, h) == (section, header):
                 return get_column_letter(col)
