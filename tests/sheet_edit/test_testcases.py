@@ -1,6 +1,7 @@
 """The evaluation's cases and judgement, without a model: every case
 resolves on the synthetic sheet, and the judge counts right."""
 
+import json
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parents[2] / 'evals' / 'sheet_edit'))
 
 import run_testcases as rt  # noqa: E402
+from synthetic_sheet import build_lab  # noqa: E402
 
 from sand.sheet_edit.apply import interpret_instruction  # noqa: E402
 from sand.sheet_edit.catalog import build  # noqa: E402
@@ -414,3 +416,126 @@ def test_check_is_read_from_the_case(cases):
     assert by_id['wrong-old'].edits[0].check is True
     assert by_id['unit-spelled'].edits[0].check is False
     assert by_id['range'].edits[0].check is None
+
+
+# --- the notes (notes.json, on the lab layout)
+
+NOTES = rt.HERE / 'notes.json'
+MIN_NOTES = 20
+
+
+@pytest.fixture(scope='module')
+def lab_xlsx():
+    return build_lab()
+
+
+@pytest.fixture(scope='module')
+def lab_catalog(lab_xlsx):
+    return build(lab_xlsx)
+
+
+@pytest.fixture(scope='module')
+def notes(lab_catalog):
+    return rt.load_cases(NOTES, lab_catalog)
+
+
+def test_every_note_resolves_on_the_lab_sheet(notes, lab_catalog):
+    assert len(notes) >= MIN_NOTES
+    steps = {c.column.section.label for c in lab_catalog.columns}
+    for case in notes:
+        assert case.text and case.kind, case.id
+        assert case.step in steps or case.step == '', case.id
+        for want in case.edits:
+            assert want.rows, case.id
+    assert any(not c.edits for c in notes), 'notes that are no edit'
+    assert any(isinstance(w.new, tuple) for c in notes for w in c.edits)
+
+
+def test_a_step_label_that_is_no_step_is_refused_when_loading(lab_catalog, tmp_path):
+    raw = {
+        'cases': [
+            {
+                'id': 'x',
+                'text': 'rotation speed 4000',
+                'step_label': '3: Spin coating',  # not the sheet's spelling
+                'expect': {'edits': []},
+            }
+        ]
+    }
+    path = tmp_path / 'notes.json'
+    path.write_text(json.dumps(raw))
+    with pytest.raises(ValueError, match='step label'):
+        rt.load_cases(path, lab_catalog)
+
+
+def test_any_of_several_spellings_is_right(notes, lab_catalog, lab_xlsx):
+    case = next(c for c in notes if c.id == 'note-speed-twice')
+    (want,) = case.edits
+    assert want.new == ('1000', '2500')
+    for new in want.new:
+        answer = _proposal(case, lab_catalog, new=new)
+        verdict = rt.judge(
+            case, interpret_instruction(case.text, lab_xlsx, lambda t, c: answer)
+        )
+        assert verdict.ok, (new, verdict.notes)
+    other = _proposal(case, lab_catalog, new='3500', said='speed is 3500')
+    verdict = rt.judge(
+        case,
+        interpret_instruction(
+            case.text + ' speed is 3500', lab_xlsx, lambda t, c: other
+        ),
+    )
+    assert not verdict.ok
+    assert (verdict.missed, verdict.collateral) == (1, 1)
+
+
+def test_the_report_counts_by_kind_and_what_was_asked_back(
+    notes, lab_catalog, lab_xlsx
+):
+    nothing = next(c for c in notes if c.id == 'note-nothing-so')
+    quiet = rt.judge(
+        nothing,
+        interpret_instruction(
+            nothing.text, lab_xlsx, lambda t, c: ProposedEdits(edits=[], unresolved=[])
+        ),
+    )
+    assert quiet.ok and quiet.asked_back == 0
+    asked = rt.judge(
+        nothing,
+        interpret_instruction(
+            nothing.text,
+            lab_xlsx,
+            lambda t, c: ProposedEdits(
+                edits=[], unresolved=[NotFound(reason='not_found', said='so')]
+            ),
+        ),
+    )
+    assert asked.ok and asked.asked_back == 1
+    report = rt.report([quiet, asked])
+    assert 'asked back 1 times' in report
+    assert 'nothing' in report.splitlines()[-1]
+    assert rt.by_kind([quiet, asked])[1].split()[:3] == ['nothing', '2', '2']
+
+
+def test_cases_without_a_kind_make_no_kind_table(cases, catalog, synthetic_xlsx):
+    case = next(c for c in cases if c.id == 'range')
+    answer = _proposal(case, catalog)
+    verdict = rt.judge(
+        case, interpret_instruction(case.text, synthetic_xlsx, lambda t, c: answer)
+    )
+    assert rt.by_kind([verdict]) == []
+
+
+def test_the_step_on_the_screen_reaches_both_passes(lab_catalog):
+    seen = []
+
+    def call(name, system, text, schema):
+        seen.append(text)
+        return json.dumps({'edits': [], 'unresolved': []})
+
+    rt.asking(call, 'x', '3: Spin Coating')('rotation speed 4000', lab_catalog)
+    assert len(seen) == len(rt.PASSES)
+    assert all('Working on step: 3: Spin Coating\n' in t for t in seen)
+    seen.clear()
+    rt.asking(call, 'x')('rotation speed 4000', lab_catalog)
+    assert not any('Working on step' in t for t in seen)

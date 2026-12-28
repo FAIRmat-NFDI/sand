@@ -3,6 +3,11 @@
 The real KIT sheet stays private (docs/ is local-only); this one mirrors
 what matters for editing: repeated step types, numbered column families,
 formula columns, per-sample variation and a gap in the sample labels.
+
+`build()` is the small sheet most tests use. `build_lab()` has the real
+sheet's nine steps and the columns lab notes name (acceleration, relative
+humidity, carrier gas, a layer type on the evaporation), so notes
+recorded at the bench replay on it with their step numbers unchanged.
 """
 
 import io
@@ -63,6 +68,49 @@ SECTIONS = [
     ('8: Evaporation', ['Material name', 'Thickness [nm]', 'Rate [angstrom/s]']),
 ]
 
+LAB_SPIN_COATING = [
+    'Material name',
+    'Layer type',
+    'Tool/GB name',
+    'Solvent 1 name',
+    'Solvent 1 volume [uL]',
+    'Solute 1 type',
+    'Solute 1 Concentration [mM]',
+    'Solution volume [uL]',
+    'Spin Delay [s]',
+    'Rotation speed [rpm]',
+    'Rotation time [s]',
+    'Acceleration [rpm/s]',
+    'Annealing time [min]',
+    'Annealing temperature [°C]',
+    'Annealing athmosphere',
+    'Notes',
+]
+LAB_SECTIONS = [
+    SECTIONS[0],
+    SECTIONS[1],
+    ('2: Spin Coating', LAB_SPIN_COATING),
+    ('3: Spin Coating', LAB_SPIN_COATING),
+    ('4: Seq-Evaporation', SEQ_EVAPORATION),
+    (
+        '5: Close Space Sublimation',
+        ['Material name', 'Source material name 1', 'Source material name 2']
+        + ['Substrate temperature [°C]', 'Thickness [nm]', 'Deposition Time [s]']
+        + ['Carrier gas', 'Notes'],
+    ),
+    (
+        '6: Annealing',
+        ['Annealing time [min]', 'Annealing temperature [°C]']
+        + ['Annealing athmosphere', 'Relative humidity [%]', 'Notes'],
+    ),
+    ('7: Spin Coating', LAB_SPIN_COATING),  # left empty, like the KIT sheet
+    ('8: Seq-Evaporation', SEQ_EVAPORATION),
+    (
+        '9: Evaporation',
+        ['Material name', 'Layer type', 'Thickness [nm]', 'Rate [angstrom/s]'],
+    ),
+]
+
 # 12 samples, no sample 6; variation in groups of three
 SAMPLE_LABELS = [1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13]
 VARIATIONS = ['10min'] * 3 + ['20min'] * 3 + ['10min-hot'] * 3 + ['20min-hot'] * 3
@@ -111,14 +159,31 @@ CONSTANTS = {
 }
 
 
-def build() -> bytes:
+LAB_CONSTANTS = {
+    **{k: v for k, v in CONSTANTS.items() if k[0] != '8: Evaporation'},
+    ('2: Spin Coating', 'Solution volume [uL]'): 80,
+    ('2: Spin Coating', 'Acceleration [rpm/s]'): 1000,
+    ('3: Spin Coating', 'Rotation speed [rpm]'): 1500,
+    ('5: Close Space Sublimation', 'Carrier gas'): 'no',
+    ('6: Annealing', 'Relative humidity [%]'): 30,
+    ('9: Evaporation', 'Material name'): 'Cu',
+    ('9: Evaporation', 'Layer type'): 'Electrode',
+    ('9: Evaporation', 'Thickness [nm]'): 80,
+}
+
+
+def build_lab() -> bytes:
+    return build(LAB_SECTIONS, LAB_CONSTANTS)
+
+
+def build(sections=SECTIONS, constants=CONSTANTS) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = 'Experiment Data'
 
     col = 1
     where: dict[tuple[str, str], str] = {}  # (section, header) -> column letter
-    for label, headers in SECTIONS:
+    for label, headers in sections:
         first = col
         ws.cell(1, first, label)
         for header in headers:
@@ -134,7 +199,7 @@ def build() -> bytes:
     css = '5: Close Space Sublimation'
     for i, (sample, variation) in enumerate(zip(SAMPLE_LABELS, VARIATIONS)):
         r = 3 + i
-        for (section, header), value in CONSTANTS.items():
+        for (section, header), value in constants.items():
             ws[f'{where[section, header]}{r}'] = value
         ws[f'{where[info, "Sample"]}{r}'] = sample
         ws[f'{where[info, "Variation"]}{r}'] = variation

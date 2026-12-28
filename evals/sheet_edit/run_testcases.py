@@ -16,6 +16,12 @@ sand too (editable, so this checkout's code runs). Not `uv run` in the
 distribution, which may sync it. The provider's key comes from the shell
 (GEMINI_API_KEY, read by the engine, never by this script). Every answer is kept as cache/<model>/<case id>.<pass>.json,
 so a rerun only asks the questions whose prompt changed. Never run in CI.
+
+`--notes` runs notes.json instead: lab notes as the transcriber wrote
+them (narration, questions to sand, dictation, corrections), each with
+the step on the screen and a kind, on the lab layout of the synthetic
+sheet. The report then also counts by kind, and how often sand asked
+back (unresolved items), which a chat would show as questions.
 """
 
 from __future__ import annotations
@@ -34,6 +40,7 @@ REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / 'tests' / 'sheet_edit'))  # the synthetic sheet
 
 from synthetic_sheet import build as synthetic  # noqa: E402
+from synthetic_sheet import build_lab  # noqa: E402
 
 from sand.sheet_edit.apply import (  # noqa: E402
     Interpretation,
@@ -46,6 +53,7 @@ from sand.sheet_edit.ground import Grounded, Refused, same_value  # noqa: E402
 from sand.sheet_edit.resolve import (  # noqa: E402
     PROMPT_VERSION,
     agree,
+    known_step,  # noqa: E402
     prompts,
     read_answer,
 )
@@ -72,7 +80,7 @@ class Expected:
     target: str
     name: str  # "Rotation speed (2: Spin Coating)"
     rows: tuple[int, ...]
-    new: str
+    new: str | tuple[str, ...]  # several: any of these spellings is right
     check: bool | None = None
 
 
@@ -84,6 +92,8 @@ class Case:
     flagged: tuple[str, ...]  # column ids that must not be written
     unresolved: tuple[str, ...]  # one of these kinds must be said
     why: str = ''
+    step: str = ''  # the step on the screen, as the sheet labels it
+    kind: str = ''  # notes: dictation, question, narration, ...
 
 
 def load_cases(path: Path, catalog: Catalog) -> list[Case]:
@@ -102,6 +112,8 @@ def load_cases(path: Path, catalog: Catalog) -> list[Case]:
                 ),
                 unresolved=tuple(expect.get('unresolved', [])),
                 why=raw.get('why', ''),
+                step=_step_label(raw.get('step_label', ''), catalog),
+                kind=raw.get('kind', ''),
             )
         )
     ids = [c.id for c in cases]
@@ -109,6 +121,14 @@ def load_cases(path: Path, catalog: Catalog) -> list[Case]:
         repeated = sorted({i for i in ids if ids.count(i) > 1})
         raise ValueError(f'case ids repeat: {repeated}')
     return cases
+
+
+def _step_label(label: str, catalog: Catalog) -> str:
+    """A case's step label must be one of the sheet's, as the job's
+    `known_step` takes it: a typo would silently drop the step."""
+    if label and not known_step(label, catalog):
+        raise ValueError(f"step label {label!r} is none of the sheet's steps")
+    return label
 
 
 def column_id(step: int | str, column: str, catalog: Catalog) -> str:
@@ -146,11 +166,12 @@ def rows_of(rows: str | list[str], catalog: Catalog) -> tuple[int, ...]:
 
 def _expected(raw: dict, catalog: Catalog) -> Expected:
     target = column_id(raw['step'], raw['column'], catalog)
+    new = raw['new']
     return Expected(
         target,
         _name(target, catalog),
         rows_of(raw['rows'], catalog),
-        raw['new'],
+        tuple(new) if isinstance(new, list) else new,
         raw.get('check'),
     )
 
@@ -189,6 +210,7 @@ class Verdict:
     check_missed: int = 0
     check_extra: int = 0
     held: int = 0
+    asked_back: int = 0  # unresolved items: what a chat would ask the user
     refused_ok: bool = True  # the unresolved kinds asked for were said
     failed: str = ''
     notes: list[str] = field(default_factory=list)
@@ -212,6 +234,7 @@ def judge(case: Case, result: Interpretation) -> Verdict:
         if isinstance(u, Unreadable)
     ]
     v = Verdict(case, preview='\n'.join([result.preview, *why]))
+    v.asked_back = len(result.proposal.unresolved)
     ready = list(result.ready.values())
     refused = {r.edit.target for r in result.results if isinstance(r, Refused)}
     kinds = {u.reason for u in result.proposal.unresolved}
@@ -331,14 +354,19 @@ def _unresolved_about(target: str, result: Interpretation) -> bool:
 def _same(got: Grounded, want: Expected) -> bool:
     if tuple(sorted(got.rows)) != want.rows:
         return False
-    if want.new == '':
+    wanted = want.new if isinstance(want.new, tuple) else (want.new,)
+    return any(_same_value(got, new) for new in wanted)
+
+
+def _same_value(got: Grounded, new: str) -> bool:
+    if new == '':
         return got.value is None
     if got.value is None:
         return False
     if isinstance(got.value, str):
         # text the way the job accepts it: case and spacing aside
-        return _norm(got.value) == _norm(want.new)
-    return same_value(want.new, got.value)
+        return _norm(got.value) == _norm(new)
+    return same_value(new, got.value)
 
 
 def _norm(text: str) -> str:
@@ -379,7 +407,32 @@ def summarize(verdicts: list[Verdict]) -> dict[str, object]:
         'check_extra': sum(v.check_extra for v in verdicts),
         # wrong edits shown without a warning: the one number to keep at 0
         'wrong_unchecked': wrong - sum(v.wrong_checked for v in verdicts),
+        'asked_back': sum(v.asked_back for v in verdicts),
     }
+
+
+def by_kind(verdicts: list[Verdict]) -> list[str]:
+    """One line per kind of case (notes): how the cases of that kind went.
+    Empty when no case has a kind."""
+    kinds = sorted({v.case.kind for v in verdicts if v.case.kind})
+    if not kinds:
+        return []
+    head = f'{"kind":<14} {"cases":>5} {"pass":>4} {"asked":>5} {"right":>5} '
+    head += f'{"flagged":>7} {"missed":>6} {"wrong":>5} {"asked back":>10}'
+    lines = [head]
+    for kind in kinds:
+        vs = [v for v in verdicts if v.case.kind == kind]
+        s = summarize(vs)
+        asked = sum(len(v.case.edits) for v in vs)
+        right = sum(v.proposed for v in vs)
+        flagged = sum(v.flagged for v in vs)
+        missed = sum(v.missed for v in vs)
+        wrong = s['invented'] + s['collateral'] + s['written']
+        lines.append(
+            f'{kind:<14} {len(vs):>5} {s["passed"]:>4} {asked:>5} {right:>5} '
+            f'{flagged:>7} {missed:>6} {wrong:>5} {s["asked_back"]:>10}'
+        )
+    return lines
 
 
 def _percent(part: int, whole: int) -> float | None:
@@ -417,6 +470,10 @@ def report(verdicts: list[Verdict]) -> str:
         f'{s["wrong_checked"]} wrong · check missing {s["check_missed"]}, '
         f'not wanted {s["check_extra"]} · wrong without a check {s["wrong_unchecked"]}'
     )
+    lines.append(f'asked back {s["asked_back"]} times')
+    kinds = by_kind(verdicts)
+    if kinds:
+        lines += ['', *kinds]
     return '\n'.join(lines)
 
 
@@ -517,13 +574,14 @@ def keep(slot: Path, model: str, said: str, **kept: object) -> None:
     slot.write_text(json.dumps({**head, **kept}, indent=2, ensure_ascii=False) + '\n')
 
 
-def asking(call: Ask, case_id: str) -> Resolve:
+def asking(call: Ask, case_id: str, step: str = '') -> Resolve:
     """The worker's resolve for one case: the two prompts, each answer
-    read, a model that gave up an unreadable opinion, the opinions agreed."""
+    read, a model that gave up an unreadable opinion, the opinions agreed.
+    `step`: the step on the screen, as the job tells the model."""
 
     def ask(text: str, catalog: Catalog):
         opinions = []
-        for p in prompts(text, catalog):
+        for p in prompts(text, catalog, step):
             name = f'{case_id}.{PASSES[p.second_opinion]}'
             try:
                 answer = call(name, p.system, p.text, p.schema)
@@ -548,7 +606,7 @@ def run(
     for number, case in enumerate(chosen, 1):
         # progress on stderr: a case is two model calls, a few seconds
         print(f'{number}/{len(chosen)} {case.id}', file=sys.stderr, flush=True)
-        ask = asking(call, case.id)
+        ask = asking(call, case.id, case.step)
         try:
             verdicts.append(judge(case, interpret_instruction(case.text, sheet, ask)))
         except JobWouldFail as why:
@@ -577,13 +635,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--model', help="default: the job's, from nomad.yaml")
     parser.add_argument('--only', help='run this one case')
+    parser.add_argument(
+        '--notes', action='store_true', help='notes.json on the lab layout'
+    )
     args = parser.parse_args(argv)
 
-    sheet = synthetic()
+    sheet = build_lab() if args.notes else synthetic()
     # the sheet the cases are asked about, to open next to the answers
     (HERE / 'cache').mkdir(exist_ok=True)
-    (HERE / 'cache' / 'synthetic_sheet.xlsx').write_bytes(sheet)
-    cases = load_cases(HERE / 'testcases.json', build(sheet))
+    name = 'lab_sheet.xlsx' if args.notes else 'synthetic_sheet.xlsx'
+    (HERE / 'cache' / name).write_bytes(sheet)
+    file = 'notes.json' if args.notes else 'testcases.json'
+    cases = load_cases(HERE / file, build(sheet))
     if args.only and all(c.id != args.only for c in cases):
         parser.error(f'no case {args.only!r}; ids: {", ".join(c.id for c in cases)}')
     model = args.model or configured_model()
