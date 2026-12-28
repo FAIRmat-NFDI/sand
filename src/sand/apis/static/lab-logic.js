@@ -92,12 +92,12 @@ export function pageOf(step, pages) {
   return Number.isInteger(step) && step > 0 ? pages.find((p) => p.position === step) : undefined;
 }
 
-// The page a step action ({action: "step", step} | "next" | "previous") asks
-// for, from the arrow buttons or the assistant: its index, or -1 when the sheet has
-// none (a step that is not there, next at the last, previous at the
-// first, an action that is not about steps). The Experiment Info
-// (position 0) is no step: "previous" stops at step 1, its name and
-// the strip lead to it.
+// The page a step action asks for ({action: "step", step}, "next" or
+// "previous", from the arrow buttons or the assistant): its index, or
+// -1 when the sheet has none (a step that is not there, next at the
+// last, previous at the first, an action not about steps). The
+// Experiment Info (position 0) is no step: "previous" stops at step 1,
+// its name and the strip lead to it.
 export function pageAsked(request, pages, index) {
   if (request.action === "step") return pages.indexOf(pageOf(request.step, pages));
   if (request.action === "next") return index + 1 < pages.length ? index + 1 : -1;
