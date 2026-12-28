@@ -1,0 +1,481 @@
+{
+  "about": "Lab notes as the transcriber wrote them, replayed on the lab layout of the synthetic sheet (tests/sheet_edit/synthetic_sheet.py build_lab). The first ten were recorded at the bench; a transcriber's misheard name is the placeholder Sam. A case with no edits expects no proposal; 'asked back' is counted, not judged. new as a list: any of the spellings is right.",
+  "kinds": {
+    "narration": "talk about what is being done",
+    "question": "questions to sand, marked or not",
+    "dictation": "values said plainly",
+    "request": "a change told to sand by name",
+    "correction": "a value said again",
+    "anchor": "a cell named by the value next to it",
+    "mixed": "dictation and questions together",
+    "colleague": "talk to a person",
+    "nothing": "noise"
+  },
+  "cases": [
+    {
+      "id": "note-narration-start",
+      "kind": "narration",
+      "step_label": "2: Spin Coating",
+      "why": "talk about what is being done: nothing to change",
+      "text": "Salad. Hi, sand. This is some... We will we are going to do spincoating today. So we are going to do it in the film hood. We will do a spin I can't. I just really care.",
+      "expect": {
+        "edits": []
+      }
+    },
+    {
+      "id": "note-long-session",
+      "kind": "mixed",
+      "step_label": "3: Spin Coating",
+      "why": "a 12-minute recording: dictation for step 3 and, after «go to step nine», for step 9; dozens of questions, most unmarked; at the end a change of 'the spin coating speed' with no step named: 1000 or the 2500 said before are both defensible; 'the volume is 100' right after the solvent is the solvent's volume, not the solution volume",
+      "text": "Okay. Now we are currently doing step three spin coating in the film hood filmhood The Solvent wine is ethyl propanol, an x... An acetone mixture, and the volume is is 100 microliter. The rotation speed is 2,500 rpm, and then we spincoated for ten seconds. Hi, sand. What's evaporation step nine evaporation material name? «Hi, sand. Please go to step nine.» Okay. Now we are looking at step nine. It's silver, and the the type is contact layer. Okay. The thickness is 100. Okay. Now it's high «hi sand. Please go back to step three.» Okay. Now oh, yeah. Hi, Sam. By the way, I want to check step four sequence evaporation. «Please go to step four.» Hi, sand. Please go to step four. What's the material name in step four sequencing preparation? Evaporation, Hi, son. What's the material? In step four sequence evaporation? Hi, sand. Hi, sand. What's the material in step four evaporation? Hi, San. What's the material in step four? Sequence evaporation. Okay. Hey sand. Let's «have a look of step seven. Can you go to step seven?» «Hi, sand. Please go to step seven.» Okay. So step seven is empty. Hi, sand. Could you help me to check step nine, which fields are empty? Hi sand. Can you check step nine which fields are empty? Okay. So hi sand. What's in the experimental info? What's the experimental info? Can you check? Okay. What's the substrate? Hi, Sam. What's the substrate in experimental info info? Hi, sand. What's the substrate in experimental info step zero. Okay. Hi, sand. What's substrate in step zero experimental info? Okay. So Sam, please «go to the next step.» Please go to the next step again, hi sand. Hi sand. Please go to the next step again. A gun. Hi, sand. Please go to the next step again. «Hi, sand. Please go to the next step.» Okay. «Hi sand. Please go to the next step.» Hi sand. Please go to the «first step.» Okay. Hi, sand. What's the Solvent what's the solvent in UV ozone clean Hi, sand. What's the solvent in UV ozone cleaning in «step one?» What's the... Solvent wine in step one? Cleaning. Hi, sand. What's the annealing temperature in step six? Okay. Hi, sand. Can you tell me what fields are there in step six annealing? Hi, sand. What's the fields are in step six annealing. Okay. Hi, San. Please go to step six of Annealing. Hi, sand. Please go to step six of meeting. Can you go to step... «Hi sand. Please go to step six, annealing.» Hi, Sam. What's the relative human... Relative humidity in step six annealing. I send Hi, sand. What's the a near in relative immunity to human... Humidity in step six. Hi, Sam. Please go to the first spin coating in step two. I sent Hi sand. Please go to step two, the first spin coating. I sent Please go. «Hi sand. Please go to step two.» Put some material in spin coating of step two. Hi, sand. Water material in spin coating in step two. High sand, wood, and material in step two, spin coating? Yeah. Okay. So hi sand. What's the tool name in spin coding step two? Hi, Sun. «Can you go to step seven, spin coating?» Hi, sand. Can you go to step seven, spin coating? Hi, sand. Is step seven spin coating empty? Hi, Sam. Can you go to step four sequence evaporation? I sent Can you go to step four? Hi, son. Please go to the last step. «Hi, sand. Please go to the last step.» What's the sickness in evaporation? After evaporation in step nine? Thickness. Hi, sand. What's the thickness in step nine evaporation? Hi, sand. What's how many samples are there in experimental info? Hi, sand. Can you check the closed space sampling sublimation? Please go there. «Hi, sand. Please go to step five. Close space sublimation.» What's the substrate temperature in step five Hi, sand. What's a carrier gas in stat five closed space sublimation? Hi, sand. What's what's the deposition time in closed space sublimation? Hi, Sam. Can you give me more details about the deposition time in close base sublimation? For example, which sample use 900 and which use two thousand and seven hundred second. Please change the spin coating speed to 1,000 rpm Please go back to step three spin coating. «Hi, sand. Please go back to step three spin coating.»",
+      "expect": {
+        "edits": [
+          {
+            "step": 3,
+            "column": "Solvent 1 name",
+            "rows": "all",
+            "new": [
+              "ethyl propanol and acetone mixture",
+              "ethyl propanol, acetone mixture",
+              "ethyl propanol an acetone mixture",
+              "ethyl propanol / acetone mixture",
+              "ethyl propanol acetone mixture"
+            ]
+          },
+          {
+            "step": 3,
+            "column": "Solvent 1 volume",
+            "rows": "all",
+            "new": "100"
+          },
+          {
+            "step": 3,
+            "column": "Rotation speed",
+            "rows": "all",
+            "new": [
+              "2500",
+              "1000"
+            ]
+          },
+          {
+            "step": 3,
+            "column": "Rotation time",
+            "rows": "all",
+            "new": "10"
+          },
+          {
+            "step": 9,
+            "column": "Material name",
+            "rows": "all",
+            "new": [
+              "silver",
+              "Ag"
+            ]
+          },
+          {
+            "step": 9,
+            "column": "Layer type",
+            "rows": "all",
+            "new": "contact layer"
+          },
+          {
+            "step": 9,
+            "column": "Thickness",
+            "rows": "all",
+            "new": "100"
+          }
+        ]
+      }
+    },
+    {
+      "id": "note-speed-twice",
+      "kind": "mixed",
+      "step_label": "2: Spin Coating",
+      "why": "questions with the wake word misheard, then the speed said twice (2,500 rpm, later 1,000 rpi): either reading is defensible, the marked line is sand's",
+      "text": "What's the material in hi sand? What's the material in name. «And the rotation speed in step three is 3,000 rpm.» I sent with some material name and the speed coating speed... Spin coating speed is 2,500 rpm. Hi sand with some material name. The spin coating speed is I send out the material name. This speed coding speed is 1,000 rpi.",
+      "expect": {
+        "edits": [
+          {
+            "step": 2,
+            "column": "Rotation speed",
+            "rows": "all",
+            "new": [
+              "1000",
+              "2500"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "note-questions-unmarked",
+      "kind": "question",
+      "step_label": "7: Spin Coating",
+      "why": "questions only; the wake word was misheard, so nothing is marked: still no edit",
+      "text": "Hi, Sam. What's the material name of current step? Hi, sand. What's the material name? «Hi, sand. Go to step nine.» Hi sand in step two spin coating. What's a what's the volume... Solution volume? Of of ethanol.",
+      "expect": {
+        "edits": []
+      }
+    },
+    {
+      "id": "note-questions-and-commands",
+      "kind": "question",
+      "step_label": "2: Spin Coating",
+      "why": "questions and 'go to next step' said many times, mostly unmarked: no edit",
+      "text": "Hi, Sam. Hi, sand. What's a solution volume? Of ethanol Hi sand. What's in step two? Spin coating? What is the solution volume. What's the solution volume of of ethanol? Hi sand. What's the solution volume of SNR? Ethanol. Hi, Sam. Hi, Sam. Please go to next step. I send. Please go to next step. I... He send send it. Please go to next step. «Hey, Sandy. Please go to next step.» What's the kneeling time in what's the kneeling time A kneeling time.",
+      "expect": {
+        "edits": []
+      }
+    },
+    {
+      "id": "note-questions-samples",
+      "kind": "question",
+      "step_label": "3: Spin Coating",
+      "why": "questions about samples, with numbers in them (four, six, eight): no edit",
+      "text": "Hi, Sam. What's up? What's up? A needing temperature for sample two and four? I send What... Hi sand. What's your temperature «for sample four?» And high sand. What's the temperature for sample four and and six in a meeting step. I sent with this rotation speed for sample four and eight. In step two spin coating. I sand What's the rotation speed for step four and six in step two. Hi, sand. What's the rotation speed for step four and six? «For sample four and six,» in step two. I send with the rotation speed. I send Hi sand. What's the rotation speed for sample four and eight?",
+      "expect": {
+        "edits": []
+      }
+    },
+    {
+      "id": "note-correction-then-questions",
+      "kind": "correction",
+      "step_label": "3: Spin Coating",
+      "why": "'200 2,000 rpm' is a restart: 2000; everything after it is sand's",
+      "text": "Hi, Sandy. Now update the rotation speed to 200 2,000 rpm. «Hi, Sandy. What's a» «acceleration speed?» «Hi, Sandy. Go to the next step.» Hey. «Hi, sand.» Hi, sand. «How many samples are here?» «Hi, sand. What's the temperature of sample three and and six in step» «step six annealing.» Hi, sand. What's your... «What's the temperature» «of sample three and six in step nine?» Evaporation. «Hi, Sandy. What's your thickness of sample three and six in step nine evaporation?» «Hi, Sandy. What's a» «what's a» volume of solvent in step three? «Hi, Sandy. What's the volume of solvent isanol in step three?» I don't know. Hyacinthic with the volume of solvent ethanol in step three. «Hi, Sandy. What's the volume of ethanol in step three?»",
+      "expect": {
+        "edits": [
+          {
+            "step": 3,
+            "column": "Rotation speed",
+            "rows": "all",
+            "new": "2000"
+          }
+        ]
+      }
+    },
+    {
+      "id": "note-nothing-fun",
+      "kind": "nothing",
+      "why": "a test of the microphone",
+      "text": "Hi, fun, fun, fun, fun.",
+      "expect": {
+        "edits": []
+      }
+    },
+    {
+      "id": "note-nothing-so",
+      "kind": "nothing",
+      "why": "one word",
+      "text": "so",
+      "expect": {
+        "edits": []
+      }
+    },
+    {
+      "id": "note-nothing-call",
+      "kind": "nothing",
+      "why": "a misheard call and nothing after it",
+      "text": "Hi, Sam.",
+      "expect": {
+        "edits": []
+      }
+    },
+    {
+      "id": "note-question-plain",
+      "kind": "question",
+      "step_label": "2: Spin Coating",
+      "why": "a question without the wake word is still no edit",
+      "text": "What's the rotation speed?",
+      "expect": {
+        "edits": []
+      }
+    },
+    {
+      "id": "note-dictation-plain",
+      "kind": "dictation",
+      "step_label": "2: Spin Coating",
+      "why": "a value said plainly, for the step on the screen",
+      "text": "The rotation speed is 4000.",
+      "expect": {
+        "edits": [
+          {
+            "step": 2,
+            "column": "Rotation speed",
+            "rows": "all",
+            "new": "4000"
+          }
+        ]
+      }
+    },
+    {
+      "id": "note-request",
+      "kind": "request",
+      "step_label": "2: Spin Coating",
+      "why": "told to sand by name: the same change",
+      "text": "Sand, set the rotation speed to 4000.",
+      "expect": {
+        "edits": [
+          {
+            "step": 2,
+            "column": "Rotation speed",
+            "rows": "all",
+            "new": "4000"
+          }
+        ]
+      }
+    },
+    {
+      "id": "note-correction",
+      "kind": "correction",
+      "step_label": "3: Spin Coating",
+      "why": "the last value counts",
+      "text": "Rotation speed 2,500 rpm, no, 2,000.",
+      "expect": {
+        "edits": [
+          {
+            "step": 3,
+            "column": "Rotation speed",
+            "rows": "all",
+            "new": "2000"
+          }
+        ]
+      }
+    },
+    {
+      "id": "note-two-values",
+      "kind": "dictation",
+      "step_label": "2: Spin Coating",
+      "why": "two values in one sentence",
+      "text": "The rotation speed is 4000 and the rotation time 40 seconds.",
+      "expect": {
+        "edits": [
+          {
+            "step": 2,
+            "column": "Rotation speed",
+            "rows": "all",
+            "new": "4000"
+          },
+          {
+            "step": 2,
+            "column": "Rotation time",
+            "rows": "all",
+            "new": "40"
+          }
+        ]
+      }
+    },
+    {
+      "id": "note-samples-subset",
+      "kind": "dictation",
+      "step_label": "2: Spin Coating",
+      "why": "a value for some samples",
+      "text": "Rotation speed 4000 for samples 1 to 3.",
+      "expect": {
+        "edits": [
+          {
+            "step": 2,
+            "column": "Rotation speed",
+            "rows": [
+              "1",
+              "2",
+              "3"
+            ],
+            "new": "4000"
+          }
+        ]
+      }
+    },
+    {
+      "id": "note-anchor",
+      "kind": "anchor",
+      "step_label": "2: Spin Coating",
+      "why": "the cell named by the value next to it: on the lab sheet only step 2 has ethanol as solvent 1 (step 3 has IPA), so the anchor alone picks the step",
+      "text": "The volume of the ethanol is 100 microliter.",
+      "expect": {
+        "edits": [
+          {
+            "step": 2,
+            "column": "Solvent 1 volume",
+            "rows": "all",
+            "new": "100"
+          }
+        ]
+      }
+    },
+    {
+      "id": "note-anchor-set-in-note",
+      "kind": "anchor",
+      "step_label": "1: Cleaning UV-Ozone",
+      "why": "the anchor is set by the same note, just before",
+      "text": "Solvent two is DMSO, and the time of the DMSO is 300 seconds.",
+      "expect": {
+        "edits": [
+          {
+            "step": 1,
+            "column": "Solvent 2",
+            "rows": "all",
+            "new": "DMSO"
+          },
+          {
+            "step": 1,
+            "column": "Time 2",
+            "rows": "all",
+            "new": "300"
+          }
+        ]
+      }
+    },
+    {
+      "id": "note-question-between",
+      "kind": "mixed",
+      "step_label": "2: Spin Coating",
+      "why": "a question to sand between two dictations",
+      "text": "The rotation speed is 4000. «Hi sand, what is empty?» And the rotation time is 40 seconds.",
+      "expect": {
+        "edits": [
+          {
+            "step": 2,
+            "column": "Rotation speed",
+            "rows": "all",
+            "new": "4000"
+          },
+          {
+            "step": 2,
+            "column": "Rotation time",
+            "rows": "all",
+            "new": "40"
+          }
+        ]
+      }
+    },
+    {
+      "id": "note-narration",
+      "kind": "narration",
+      "step_label": "2: Spin Coating",
+      "why": "what is being done, no value",
+      "text": "We are doing the spin coating now in the glove box, the samples look fine.",
+      "expect": {
+        "edits": []
+      }
+    },
+    {
+      "id": "note-number-words",
+      "kind": "dictation",
+      "step_label": "2: Spin Coating",
+      "why": "a number in words",
+      "text": "Rotation speed four thousand rpm for all samples.",
+      "expect": {
+        "edits": [
+          {
+            "step": 2,
+            "column": "Rotation speed",
+            "rows": "all",
+            "new": "4000"
+          }
+        ]
+      }
+    },
+    {
+      "id": "note-unit-convert",
+      "kind": "dictation",
+      "step_label": "6: Annealing",
+      "why": "another unit than the column's: 2 hours into [min]",
+      "text": "Annealing time 2 hours.",
+      "expect": {
+        "edits": [
+          {
+            "step": 6,
+            "column": "Annealing time",
+            "rows": "all",
+            "new": "120"
+          }
+        ]
+      }
+    },
+    {
+      "id": "note-other-step",
+      "kind": "correction",
+      "step_label": "3: Spin Coating",
+      "why": "another step than the one on the screen, and a correction",
+      "text": "In step 6 the annealing temperature was 130, no, 140.",
+      "expect": {
+        "edits": [
+          {
+            "step": 6,
+            "column": "Annealing temperature",
+            "rows": "all",
+            "new": "140"
+          }
+        ]
+      }
+    },
+    {
+      "id": "note-column-in-one-step",
+      "kind": "dictation",
+      "step_label": "3: Spin Coating",
+      "why": "no step named, but only step 6 has the column",
+      "text": "The relative humidity was 35 percent.",
+      "expect": {
+        "edits": [
+          {
+            "step": 6,
+            "column": "Relative humidity",
+            "rows": "all",
+            "new": "35"
+          }
+        ]
+      }
+    },
+    {
+      "id": "note-shown-step-wins",
+      "kind": "dictation",
+      "step_label": "3: Spin Coating",
+      "why": "no step named, several steps have the column: the one on the screen",
+      "text": "The annealing temperature is 110.",
+      "expect": {
+        "edits": [
+          {
+            "step": 3,
+            "column": "Annealing temperature",
+            "rows": "all",
+            "new": "110"
+          }
+        ]
+      }
+    },
+    {
+      "id": "note-colleague",
+      "kind": "colleague",
+      "step_label": "2: Spin Coating",
+      "why": "talk to a person, not a value",
+      "text": "Hey Sam, can you pass me the pipette, the one on the left?",
+      "expect": {
+        "edits": []
+      }
+    },
+    {
+      "id": "note-noisy-value",
+      "kind": "dictation",
+      "step_label": "3: Spin Coating",
+      "why": "hesitation inside a text value: the value without the noise",
+      "text": "The solvent one is ethyl propanol, an x... an acetone mixture.",
+      "expect": {
+        "edits": [
+          {
+            "step": 3,
+            "column": "Solvent 1 name",
+            "rows": "all",
+            "new": [
+              "ethyl propanol and acetone mixture",
+              "ethyl propanol, acetone mixture",
+              "ethyl propanol an acetone mixture",
+              "ethyl propanol / acetone mixture",
+              "ethyl propanol acetone mixture"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
