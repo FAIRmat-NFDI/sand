@@ -5,11 +5,10 @@
 // is hidden (styles.css, body.lab-mode). The user picks the step before
 // the hands go in.
 
-import { pageAsked } from "./assistant/decide-logic.js";
 import { selectedExperiment } from "./experiments.js";
 import { addInputsListener } from "./inputs.js";
 import { chatItems, markRequest, pieceParts, wordsAfterPieces } from "./lab-chat-logic.js";
-import { gotText, labNotes, labPages, notesOfStep, pageIndex, rowLayout, sheetTerms, stepStrip } from "./lab-logic.js";
+import { gotText, labNotes, labPages, notesOfStep, pageAsked, pageIndex, rowLayout, sheetTerms, stepStrip } from "./lab-logic.js";
 import { clearLiveTranscript, onLiveFinal, onLiveText, setLiveTerms } from "./live-transcript.js";
 
 const enterBtn = document.getElementById("lab-btn");

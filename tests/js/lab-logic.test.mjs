@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { gotText, isStepRef, labNotes, labPages, notesOfStep, pageIndex, pageOf, recordingStepText, rowLayout, sheetTerms, stepOf, stepStrip } from "../../src/sand/apis/static/lab-logic.js";
+import { gotText, isStepRef, labNotes, labPages, notesOfStep, pageAsked, pageIndex, pageOf, recordingStepText, rowLayout, sheetTerms, stepOf, stepStrip } from "../../src/sand/apis/static/lab-logic.js";
 
 const ALL = [3, 4, 5];
 
@@ -63,6 +63,22 @@ test('a request names a step by its number and the Experiment Info as "info": th
   assert.deepEqual(pages.map(stepOf), ["info", 1, 2]);
   assert.deepEqual(["info", 0, 3, "x", null].map(isStepRef), [true, true, true, false, false]);
 });
+
+test("the page a step action asks for", () => {
+  const go = (step) => ({ action: "step", step });
+  const pages = [{ position: 0 }, { position: 1 }, { position: 2 }];
+  assert.equal(pageAsked(go(2), pages, 0), 2);
+  assert.equal(pageAsked(go(9), pages, 0), -1);
+  assert.equal(pageAsked(go(0), pages, 1), -1); // no step 0
+  assert.equal(pageAsked(go("info"), pages, 1), 0);
+  assert.equal(pageAsked({ action: "next" }, pages, 2), -1);
+  assert.equal(pageAsked({ action: "previous" }, pages, 2), 1);
+  // the Experiment Info is no step: "previous" at step 1 goes nowhere
+  assert.equal(pageAsked({ action: "previous" }, pages, 1), -1);
+  assert.equal(pageAsked({ action: "previous" }, pages, 0), -1);
+  assert.equal(pageAsked({ action: "next" }, pages, 0), 1);
+});
+
 
 test("the Experiment Info page: fields and what varies, in sheet order", () => {
   const info = labPages(VIEW)[0];

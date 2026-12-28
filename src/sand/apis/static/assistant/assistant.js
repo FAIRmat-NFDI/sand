@@ -5,12 +5,12 @@
 // is decide-logic.js; this file does what it decides.
 
 import { chatReply, shownPages, showStep } from "../lab.js";
-import { stepOf } from "../lab-logic.js";
+import { pageAsked, stepOf } from "../lab-logic.js";
 import { onLiveFinal, onLiveText } from "../live-transcript.js";
 import { beep } from "../voice/feedback.js";
 import { finished, heard, requested, startLog } from "./assistant-log.js";
 import { FAILED, sorryLine, UNFINISHED, answer, checkRequest, feedbackLine, stopLine } from "./assistant-logic.js";
-import { callWaits, decidePiece, decideReading, decideSpeaking, decideTime, dueAt, newState, pageAsked } from "./decide-logic.js";
+import { callWaits, decidePiece, decideReading, decideSpeaking, decideTime, dueAt, newState } from "./decide-logic.js";
 import { readWords } from "./reader.js";
 
 let available = false;

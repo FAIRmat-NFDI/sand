@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { CALL_MS, FOLLOW_UP_MS, HOLD_MS, MAX_HOLD_MS, SETTLE_MS, decidePiece, decideReading, decideSpeaking, decideTime, dueAt, newState, pageAsked } from "../../src/sand/apis/static/assistant/decide-logic.js";
+import { CALL_MS, FOLLOW_UP_MS, HOLD_MS, MAX_HOLD_MS, SETTLE_MS, decidePiece, decideReading, decideSpeaking, decideTime, dueAt, newState } from "../../src/sand/apis/static/assistant/decide-logic.js";
 
 const go = (step) => ({ kind: "action", action: "step", step });
 const column = (step, name) => ({ kind: "query", query: "column", step, column: name });
@@ -302,20 +302,6 @@ test("the stop command is left to the recorder", () => {
   const t = talk();
   t.piece("Hey Sand, stop recording.", 1000);
   assert.deepEqual(t.log.reads, []);
-});
-
-test("the page a step action asks for", () => {
-  const pages = [{ position: 0 }, { position: 1 }, { position: 2 }];
-  assert.equal(pageAsked(go(2), pages, 0), 2);
-  assert.equal(pageAsked(go(9), pages, 0), -1);
-  assert.equal(pageAsked(go(0), pages, 1), -1); // no step 0
-  assert.equal(pageAsked(go("info"), pages, 1), 0);
-  assert.equal(pageAsked({ action: "next" }, pages, 2), -1);
-  assert.equal(pageAsked({ action: "previous" }, pages, 2), 1);
-  // the Experiment Info is no step: "previous" at step 1 goes nowhere
-  assert.equal(pageAsked({ action: "previous" }, pages, 1), -1);
-  assert.equal(pageAsked({ action: "previous" }, pages, 0), -1);
-  assert.equal(pageAsked({ action: "next" }, pages, 0), 1);
 });
 
 test("the wake word alone waits for its request only so long", () => {

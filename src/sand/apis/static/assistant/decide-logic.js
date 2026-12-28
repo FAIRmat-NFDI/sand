@@ -12,7 +12,6 @@
 // question (it may go on: "what is the material name" | "in step 9"),
 // HOLD_MS after words that stop in the middle of a request.
 
-import { pageOf } from "../lab-logic.js";
 import { stopSaidIn } from "../voice/commands.js";
 import { called } from "./wake-logic.js";
 
@@ -251,16 +250,4 @@ export function decidePiece(state, piece, now, host) {
   // whether it was for sand at all
   if (call.words) open(state, call.words, call, now, host);
   else if (now < state.followUpUntil && piece.trim()) open(state, piece.trim(), { sure: false, named: false }, now, host);
-}
-
-// The page a step action asks for: its index, or -1 when the sheet has
-// none (a step that is not there, next at the last, previous at the
-// first, an action that is not about steps). The Experiment Info
-// (position 0) is no step: "previous" stops at step 1, its name and
-// the strip lead to it.
-export function pageAsked(request, pages, index) {
-  if (request.action === "step") return pages.indexOf(pageOf(request.step, pages));
-  if (request.action === "next") return index + 1 < pages.length ? index + 1 : -1;
-  if (request.action === "previous") return index > 0 && pages[index - 1].position !== 0 ? index - 1 : -1;
-  return -1;
 }
