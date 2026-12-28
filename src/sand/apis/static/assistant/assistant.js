@@ -5,11 +5,12 @@
 // is decide-logic.js; this file does what it decides.
 
 import { chatReply, shownPages, showStep } from "../lab.js";
+import { pageAsked, stepOf } from "../lab-logic.js";
 import { onLiveFinal, onLiveText } from "../live-transcript.js";
 import { beep } from "../voice/feedback.js";
 import { finished, heard, requested, startLog } from "./assistant-log.js";
-import { FAILED, sorryLine, UNFINISHED, answer, checkRequest, feedbackLine } from "./assistant-logic.js";
-import { callWaits, decidePiece, decideReading, decideSpeaking, decideTime, dueAt, newState, pageAsked } from "./decide-logic.js";
+import { FAILED, sorryLine, UNFINISHED, answer, checkRequest, feedbackLine, stopLine } from "./assistant-logic.js";
+import { callWaits, decidePiece, decideReading, decideSpeaking, decideTime, dueAt, newState } from "./decide-logic.js";
 import { readWords } from "./reader.js";
 
 let available = false;
@@ -63,14 +64,10 @@ function act(raw) {
   const request = checkRequest(raw, pages, index);
   if (request.kind === "action") {
     const asked = pageAsked(request, pages, index);
-    if (asked < 0) {
-      if (request.action === "next") return { request, reply: "This is the last step.", ok: false };
-      if (request.action === "previous") return { request, reply: "This is the first step.", ok: false };
-      return { request, reply: answer({ query: "step", step: request.step }, pages), ok: false };
-    }
+    if (asked < 0) return { request, reply: stopLine(request, pages, index), ok: false };
     const position = pages[asked].position;
     showStep(position);
-    return { request, reply: feedbackLine({ ...request, step: position }), ok: true };
+    return { request, reply: feedbackLine({ ...request, step: stepOf(pages[asked]) }), ok: true };
   }
   if (request.kind === "query") return { request, reply: answer(request, pages), ok: true };
   if (request.kind === "unfinished") return { request, reply: UNFINISHED, ok: false };

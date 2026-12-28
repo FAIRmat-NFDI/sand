@@ -49,11 +49,33 @@ def test_the_prompt_holds_the_sheet_without_values_and_the_step_shown():
         in text
     )
     assert 'The step on the screen now: step 2' in text
+    assert (
+        'Experiment Info page ("step": "info" in a request) (42 samples): Batch' in text
+    )
+    assert 'or "info" for the Experiment Info page' in text
     assert 'Sand was called by name' in text
     assert text.endswith('Said: go to step two')
     unsure = prompt('hi son next', STEPS, 0, called=False)
-    assert 'Experiment Info (step 0)' in unsure
+    assert 'The step on the screen now: the Experiment Info page' in unsure
     assert 'not clearly called' in unsure
+
+
+def test_the_experiment_info_is_named_in_a_request_and_step_0_is_kept():
+    info = {'kind': 'action', 'action': 'step', 'step': ' Info '}
+    zero = {'kind': 'action', 'action': 'step', 'step': 0}
+    column = {'kind': 'query', 'query': 'column', 'step': 'info', 'column': 'Batch'}
+    got = checked(
+        {'for_sand': True, 'complete': True, 'requests': [info, zero, column]}
+    )
+    assert got['requests'] == [
+        {'kind': 'action', 'action': 'step', 'step': 'info'},
+        {'kind': 'action', 'action': 'step', 'step': 0},
+        {'kind': 'query', 'query': 'column', 'step': 'info', 'column': 'Batch'},
+    ]
+    odd = {'kind': 'action', 'action': 'step', 'step': 'header'}
+    assert checked({'for_sand': True, 'requests': [odd]})['requests'] == [
+        {'kind': 'unknown'}
+    ]
 
 
 def test_the_models_answer_is_checked_into_the_list_of_requests():
@@ -110,9 +132,14 @@ def test_the_models_answer_is_checked_into_the_list_of_requests():
         'first': 3,
     }
     assert samples({'all': True, 'numbers': []}) == {'all': True}
-    where = {'step': 0, 'column': ' Variation ', 'value': 20}
+    where = {'step': 'info', 'column': ' Variation ', 'value': 20}
     assert samples({'where': where}) == {
-        'where': {'column': 'Variation', 'value': '20', 'step': 0}
+        'where': {'column': 'Variation', 'value': '20', 'step': 'info'}
+    }
+    # 0 is no step: dropped from a group, kept in a request so the page can say so
+    assert samples({'where': {**where, 'step': 0}})['where'] == {
+        'column': 'Variation',
+        'value': '20',
     }
     assert samples({'where': {'column': 'Variation'}}) == 'unknown'
     # the value next to the cell that says which cell is meant

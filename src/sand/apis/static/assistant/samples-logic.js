@@ -6,6 +6,7 @@
 // samples and values as they were said; here they are found in the
 // sheet. Pure functions: tested with node.
 
+import { INFO_STEP, pageOf } from "../lab-logic.js";
 import { isNumericType, sampleRuns } from "../overview-logic.js";
 import { headersOf, matchColumn, numberOf, plain, unnumbered } from "./columns-logic.js";
 
@@ -109,7 +110,7 @@ function sameLabel(label, named) {
 // the column a group of samples is named by: of the step given, else of
 // the Experiment Info, else of the first step that has it
 function groupCell(where, pages) {
-  const order = [pages.find((p) => p.position === where.step), pages[0], ...pages].filter(Boolean);
+  const order = [pageOf(where.step, pages), pageOf(INFO_STEP, pages), ...pages].filter(Boolean);
   for (const page of order) {
     const column = matchColumn(where.column, Object.keys(page.cells ?? {}));
     if (column) return page.cells[column];

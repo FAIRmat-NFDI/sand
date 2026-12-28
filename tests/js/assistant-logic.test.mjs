@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { OUT_OF_SCOPE, UNCLEAR, answer, checkRequest, feedbackLine, sheetOutline, sorryLine } from "../../src/sand/apis/static/assistant/assistant-logic.js";
+import { OUT_OF_SCOPE, UNCLEAR, answer, checkRequest, feedbackLine, sheetOutline, sorryLine, stopLine } from "../../src/sand/apis/static/assistant/assistant-logic.js";
 import { matchColumn } from "../../src/sand/apis/static/assistant/columns-logic.js";
 
 const PAGES = [
@@ -54,7 +54,20 @@ test("a reader's request is checked against the sheet", () => {
   assert.deepEqual(check({ kind: "query", query: "column", column: "Time" }, 1), column(1, "Time [minute]"));
   assert.deepEqual(check({ kind: "query", query: "empty" }), { kind: "query", query: "empty", step: 2 });
   assert.deepEqual(check({ kind: "query", query: "where", step: 7 }), { kind: "query", query: "where", step: 2 });
-  assert.deepEqual(check({ kind: "query", query: "samples" }), { kind: "query", query: "samples", step: 0 });
+  assert.deepEqual(check({ kind: "query", query: "samples" }), { kind: "query", query: "samples", step: "info" });
+  // the Experiment Info is named, never numbered: step 0 is no step
+  assert.deepEqual(check({ kind: "query", query: "empty", step: "info" }), { kind: "query", query: "empty", step: "info" });
+  assert.deepEqual(check({ kind: "query", query: "column", step: "info", column: "Batch" }), { kind: "query", query: "column", step: "info", column: "Batch" });
+  assert.deepEqual(check({ kind: "query", query: "column", step: 0, column: "Batch" }), { kind: "query", query: "step", step: 0 });
+  assert.equal(answer({ query: "step", step: 0 }, PAGES), "No step 0. The last is 2.");
+  assert.equal(answer({ query: "step", step: 3 }, [PAGES[0]]), "No step 3. The sheet has no steps.");
+  assert.equal(answer({ query: "step", step: "info" }, []), "There is no Experiment Info page.");
+  // on the Experiment Info page a question without a step is about it
+  assert.deepEqual(check({ kind: "query", query: "empty" }, 0), { kind: "query", query: "empty", step: "info" });
+  assert.equal(answer(check({ kind: "query", query: "column", column: "Batch" }, 0), PAGES), "Experiment Info, batch: 275nmPbI2.");
+  // the page's name, if the reader gives one, must fit it
+  assert.deepEqual(check({ kind: "action", action: "step", step: "info", name: "Experiment Info" }), { kind: "action", action: "step", step: "info" });
+  assert.deepEqual(check({ kind: "action", action: "step", step: "info", name: "Annealing" }), { kind: "unknown" });
   // a column the step does not have is said so, in a short line
   const missing = check(column(1, "rotation speed"));
   assert.deepEqual(missing, { kind: "query", query: "nocolumn", step: 1, said: "rotation speed" });
@@ -116,6 +129,16 @@ test("answers come from the pages", () => {
 
 test("the out-of-scope line and the feedback lines", () => {
   assert.equal(feedbackLine({ action: "step", step: 3 }), "→ step 3");
+  assert.equal(feedbackLine({ action: "step", step: "info" }), "→ Experiment Info");
+});
+
+test("the line when a step action has nowhere to go", () => {
+  const pages = [{ position: 0, title: "Experiment Info" }, { position: 1, title: "1. Spin Coating" }, { position: 2, title: "2. Annealing" }];
+  assert.equal(stopLine({ action: "next" }, pages, 2), "This is the last step.");
+  assert.equal(stopLine({ action: "previous" }, pages, 1), "This is the first step.");
+  assert.equal(stopLine({ action: "previous" }, pages, 0), "This is the Experiment Info, before the first step.");
+  assert.equal(stopLine({ action: "step", step: 7 }, pages, 1), "No step 7. The last is 2.");
+  assert.equal(stopLine({ action: "step", step: 0 }, pages, 1), "No step 0. The last is 2.");
   assert.equal(feedbackLine({ action: "next" }), "→ next step");
 });
 
@@ -166,7 +189,7 @@ test("samples are asked by range, from an end, all, or as a group", () => {
   // each sample: the samples by their value
   assert.equal(temperature({ all: true }), T + "samples 1–3: 100 °C; samples 4–5: 120 °C; sample 6: not filled.");
   // a group named by a value of another column, as it is said
-  const group = (value, more = {}) => temperature({ where: { step: 0, column: "variation", value }, ...more });
+  const group = (value, more = {}) => temperature({ where: { step: "info", column: "variation", value }, ...more });
   assert.equal(group("20 minutes"), T + "samples 4–5: 120 °C; sample 6: not filled.");
   assert.equal(group("15MIN"), T + "samples 1–3: 100 °C.");
   assert.equal(group("40min"), "Step 1, Annealing: no sample with variation 40min.");

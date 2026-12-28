@@ -1,6 +1,7 @@
-// The lab view's content from the sheet view: one page per step, the
-// Experiment Info first as step 0. A page names every column of its
-// step as the sheet does, the empty ones too: the user says these names.
+// The lab view's content from the sheet view: one page per step, and
+// the Experiment Info page before them (position 0: the sheet's header,
+// not a step). A page names every column of its step as the sheet does,
+// the empty ones too: the user says these names.
 // Pure functions: tested with node.
 
 import { missingText } from "./edit-logic.js";
@@ -79,6 +80,29 @@ function stepPage(step) {
 
 export function labPages(view) {
   return [infoPage(view), ...(view.steps || []).map(stepPage)];
+}
+
+// How a request names a page: a step by its number, the Experiment
+// Info as "info". It is no step, so there is no step 0.
+export const INFO_STEP = "info";
+export const isStepRef = (step) => step === INFO_STEP || Number.isInteger(step);
+export const stepOf = (page) => (page.position === 0 ? INFO_STEP : page.position);
+export function pageOf(step, pages) {
+  if (step === INFO_STEP) return pages.find((p) => p.position === 0);
+  return Number.isInteger(step) && step > 0 ? pages.find((p) => p.position === step) : undefined;
+}
+
+// The page a step action asks for ({action: "step", step}, "next" or
+// "previous", from the arrow buttons or the assistant): its index, or
+// -1 when the sheet has none (a step that is not there, next at the
+// last, previous at the first, an action not about steps). The
+// Experiment Info (position 0) is no step: "previous" stops at step 1,
+// its name and the strip lead to it.
+export function pageAsked(request, pages, index) {
+  if (request.action === "step") return pages.indexOf(pageOf(request.step, pages));
+  if (request.action === "next") return index + 1 < pages.length ? index + 1 : -1;
+  if (request.action === "previous") return index > 0 && pages[index - 1].position !== 0 ? index - 1 : -1;
+  return -1;
 }
 
 const MAX_TERMS = 60; // the relay keeps fewer still (services/deepgram.py)
@@ -167,12 +191,14 @@ export function gotText(items, known) {
   return items.filter((item) => item.text && !known.has(item.entry_id));
 }
 
-// The strip above the step: every step by number and short name, the
-// shown one marked. The user reads the number to say ("step 3").
+// The strip above the step: the Experiment Info, then every step by
+// number and short name, the shown one marked. The user reads the
+// number to say ("step 3"); the Experiment Info is no step and has none.
 export function stepStrip(pages, index) {
   return pages.map((page, i) => ({
     position: page.position,
-    name: page.position === 0 ? "Exp Info" : page.title.replace(/^\d+[.:]\s*/, ""),
+    number: page.position === 0 ? "" : String(page.position),
+    name: page.position === 0 ? "Info" : page.title.replace(/^\d+[.:]\s*/, ""),
     current: i === index,
   }));
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { gotText, labNotes, labPages, notesOfStep, pageIndex, recordingStepText, rowLayout, sheetTerms, stepStrip } from "../../src/sand/apis/static/lab-logic.js";
+import { gotText, isStepRef, labNotes, labPages, notesOfStep, pageAsked, pageIndex, pageOf, recordingStepText, rowLayout, sheetTerms, stepOf, stepStrip } from "../../src/sand/apis/static/lab-logic.js";
 
 const ALL = [3, 4, 5];
 
@@ -49,11 +49,36 @@ const VIEW = {
   ],
 };
 
-test("the Experiment Info is step 0, before the steps", () => {
+test("the Experiment Info is the page before the steps, at position 0", () => {
   const pages = labPages(VIEW);
   assert.deepEqual(pages.map((p) => p.position), [0, 1, 2]);
   assert.deepEqual(pages.map((p) => p.title), ["Experiment Info", "1. Spin Coating", "2. Annealing"]);
 });
+
+test('a request names a step by its number and the Experiment Info as "info": there is no step 0', () => {
+  const pages = labPages(VIEW);
+  assert.equal(pageOf("info", pages), pages[0]);
+  assert.equal(pageOf(2, pages), pages[2]);
+  assert.deepEqual([0, -1, 9, "2", null].map((step) => pageOf(step, pages)), [undefined, undefined, undefined, undefined, undefined]);
+  assert.deepEqual(pages.map(stepOf), ["info", 1, 2]);
+  assert.deepEqual(["info", 0, 3, "x", null].map(isStepRef), [true, true, true, false, false]);
+});
+
+test("the page a step action asks for", () => {
+  const go = (step) => ({ action: "step", step });
+  const pages = [{ position: 0 }, { position: 1 }, { position: 2 }];
+  assert.equal(pageAsked(go(2), pages, 0), 2);
+  assert.equal(pageAsked(go(9), pages, 0), -1);
+  assert.equal(pageAsked(go(0), pages, 1), -1); // no step 0
+  assert.equal(pageAsked(go("info"), pages, 1), 0);
+  assert.equal(pageAsked({ action: "next" }, pages, 2), -1);
+  assert.equal(pageAsked({ action: "previous" }, pages, 2), 1);
+  // the Experiment Info is no step: "previous" at step 1 goes nowhere
+  assert.equal(pageAsked({ action: "previous" }, pages, 1), -1);
+  assert.equal(pageAsked({ action: "previous" }, pages, 0), -1);
+  assert.equal(pageAsked({ action: "next" }, pages, 0), 1);
+});
+
 
 test("the Experiment Info page: fields and what varies, in sheet order", () => {
   const info = labPages(VIEW)[0];
@@ -165,13 +190,13 @@ test("while recording: the label, or that there is none", () => {
   assert.equal(recordingStepText(""), "No step label: say the step in your words.");
 });
 
-test("the strip names every step by number and short name, the shown one marked", () => {
+test("the strip names every step by number and short name, the shown one marked; the Experiment Info has no number", () => {
   const pages = labPages(VIEW);
   const strip = stepStrip(pages, 1);
-  assert.deepEqual(strip.map((s) => [s.position, s.name]), [
-    [0, "Exp Info"],
-    [1, "Spin Coating"],
-    [2, "Annealing"],
+  assert.deepEqual(strip.map((s) => [s.position, s.number, s.name]), [
+    [0, "", "Info"],
+    [1, "1", "Spin Coating"],
+    [2, "2", "Annealing"],
   ]);
   assert.deepEqual(strip.map((s) => s.current), [false, true, false]);
 });

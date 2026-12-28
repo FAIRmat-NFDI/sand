@@ -8,7 +8,7 @@
 import { selectedExperiment } from "./experiments.js";
 import { addInputsListener } from "./inputs.js";
 import { chatItems, markRequest, pieceParts, wordsAfterPieces } from "./lab-chat-logic.js";
-import { gotText, labNotes, labPages, notesOfStep, pageIndex, rowLayout, sheetTerms, stepStrip } from "./lab-logic.js";
+import { gotText, labNotes, labPages, notesOfStep, pageAsked, pageIndex, rowLayout, sheetTerms, stepStrip } from "./lab-logic.js";
 import { clearLiveTranscript, onLiveFinal, onLiveText, setLiveTerms } from "./live-transcript.js";
 
 const enterBtn = document.getElementById("lab-btn");
@@ -214,8 +214,10 @@ function render() {
   unfilledEl.hidden = page.unfilled.length === 0;
   unfilledEl.style.setProperty("--chip-font", (page.unfilled.length > MANY_UNFILLED ? 0.95 : 1.2) + "vw");
   chipsEl.replaceChildren(...page.unfilled.map((name) => el("span", "lab-chip", name)));
-  prevBtn.disabled = index === 0;
-  nextBtn.disabled = index === pages.length - 1;
+  // the arrows move among the steps, as "previous step" does: the
+  // Experiment Info is reached by its strip button
+  prevBtn.disabled = pageAsked({ action: "previous" }, pages, index) < 0;
+  nextBtn.disabled = pageAsked({ action: "next" }, pages, index) < 0;
   renderStrip();
   follow = true;
   renderChat();
@@ -236,10 +238,11 @@ function renderStrip() {
   stripEl.replaceChildren(...stepStrip(pages, index).map((step, i) => {
     const btn = el("button", "lab-strip-step");
     btn.type = "button";
-    btn.title = step.position === 0 ? "Experiment Info" : "Step " + step.position + ": " + step.name;
+    btn.title = step.number ? "Step " + step.number + ": " + step.name : "Experiment Info";
     btn.setAttribute("aria-label", btn.title); // read as "Step 1: Spin Coating", not "1Spin Coating"
     if (step.current) btn.setAttribute("aria-current", "step");
-    btn.append(el("span", "lab-strip-num", String(step.position)), el("span", "lab-strip-name", step.name));
+    if (step.number) btn.append(el("span", "lab-strip-num", step.number));
+    btn.append(el("span", "lab-strip-name", step.name));
     btn.addEventListener("click", () => show(i));
     return btn;
   }));

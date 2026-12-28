@@ -4,6 +4,7 @@
 // comes from the lab view's pages (lab-logic.js labPages). Pure
 // functions: tested with node.
 
+import { INFO_STEP, isStepRef, pageOf, stepOf } from "../lab-logic.js";
 import { headersOf, matchColumn, plain } from "./columns-logic.js";
 import { anchored, rowAnswer } from "./samples-logic.js";
 
@@ -33,16 +34,16 @@ export function sheetOutline(pages) {
 // has no one column: {asked, via: {value, pairs: [{holder, column}]}},
 // answered row by row (samples-logic.js).
 export function checkRequest(request, pages, index) {
-  const current = pages[index]?.position ?? 0;
+  const current = pages[index] ? stepOf(pages[index]) : INFO_STEP;
   if (misnamed(request, pages)) return { kind: "unknown" };
   if (request.kind === "action") return request.action === "step" ? { kind: "action", action: "step", step: request.step } : request;
   if (request.kind !== "query") return request.why ? { kind: request.kind, why: request.why } : { kind: request.kind };
-  if (request.query === "samples") return { kind: "query", query: "samples", step: 0 };
+  if (request.query === "samples") return { kind: "query", query: "samples", step: INFO_STEP };
   if (request.query === "where") return { kind: "query", query: "where", step: current };
-  const step = Number.isInteger(request.step) ? request.step : current;
+  const step = isStepRef(request.step) ? request.step : current;
   const samples = chosen(request.samples);
   if (request.query !== "column" && request.query !== "which") return { kind: "query", query: request.query, step, ...samples };
-  const page = pages.find((p) => p.position === step);
+  const page = pageOf(step, pages);
   if (!page) return { kind: "query", query: "step", step };
   const asked = request.column ?? "";
   const nocolumn = (said) => ({ kind: "query", query: "nocolumn", step, said });
@@ -69,12 +70,20 @@ const typeOf = (title) => plain(title.replace(/^\d+[.:]\s*/, ""));
 
 // the reader's step number and the type it read for it disagree
 function misnamed(request, pages) {
-  if (!request.name || !Number.isInteger(request.step)) return false;
-  const page = pages.find((p) => p.position === request.step);
+  if (!request.name || !isStepRef(request.step)) return false;
+  const page = pageOf(request.step, pages);
   if (!page) return false;
   const have = typeOf(page.title);
   const said = typeOf(request.name);
   return Boolean(said) && !have.includes(said) && !said.includes(have);
+}
+
+// the line when a step action has nowhere to go (decide-logic.js
+// pageAsked gave -1): the ends of the steps, or the Experiment Info
+export function stopLine(request, pages, index) {
+  if (request.action === "next") return "This is the last step.";
+  if (request.action === "previous") return pages[index]?.position === 0 ? "This is the Experiment Info, before the first step." : "This is the first step.";
+  return answer({ query: "step", step: request.step }, pages);
 }
 
 // the line for a request that is none sand knows
@@ -93,10 +102,17 @@ function wholeColumn(column, page, name) {
   return name + ", " + plain(row.name) + ": " + (row.partly ? row.value.replace(SOME_EMPTY, ", empty for some samples") : row.value) + ".";
 }
 
+// no page for the step asked: which steps there are, or none
+function noSuchStep(step, pages) {
+  if (step === INFO_STEP) return "There is no Experiment Info page.";
+  const last = pages.filter((p) => p.position > 0).pop();
+  return "No step " + step + (last ? ". The last is " + last.position + "." : ". The sheet has no steps.");
+}
+
 // The answer to a checked query, from the pages.
 export function answer(request, pages) {
-  const page = pages.find((p) => p.position === request.step);
-  if (!page) return "No step " + request.step + ". The last is " + (pages[pages.length - 1]?.position ?? 0) + ".";
+  const page = pageOf(request.step, pages);
+  if (!page) return noSuchStep(request.step, pages);
   const name = stepName(page);
   const byRow = rowAnswer(request, page, pages, name, (column) => wholeColumn(column, page, name));
   if (byRow) return byRow;
@@ -138,7 +154,7 @@ export function feedbackLine(request) {
     case "previous":
       return "→ previous step";
     case "step":
-      return "→ step " + request.step;
+      return request.step === INFO_STEP ? "→ Experiment Info" : "→ step " + request.step;
     default:
       return "";
   }

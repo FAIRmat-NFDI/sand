@@ -15,7 +15,7 @@ from http import HTTPStatus
 
 import httpx
 
-PROMPT_VERSION = 'v9'
+PROMPT_VERSION = 'v10'
 TIMEOUT_S = 8.0  # for all tries together: the user waits for the answer
 TRY_TIMEOUT_S = 4.0
 TRIES = 3
@@ -25,18 +25,19 @@ ACTIONS = ('step', 'next', 'previous')
 QUERIES = ('column', 'empty', 'step', 'samples', 'where', 'which')
 # why a request is none of the list: sand's line says which
 WHYS = ('edit', 'outside', 'unclear')
+INFO_STEP = 'info'  # the Experiment Info page in a request; it is no step
 
 # TODO: the misheard examples are one session's, with one transcriber. Not
 # sure this is flexible; a better transcript may make them needless.
 PROMPT = """You read what a lab worker said to "sand", a voice assistant that shows one step of an experiment sheet at a time. The words come from a speech transcriber and can be wrong ("step six of meeting" for "annealing", "spin coding" for "spin coating", "solvent wine" for "solvent one", "hi son" for "hi sand").
 
-The sheet's steps and their columns:
+The sheet's Experiment Info page and its steps, with their columns:
 {sheet}
 
 The step on the screen now: {shown}
 
 Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "requests": [...]}}. Each request is one of:
-  {{"kind": "action", "action": "step", "step": N, "name": "<type of step N>"}}   show step N (Experiment Info is step 0; "the first step" is step 1)
+  {{"kind": "action", "action": "step", "step": N, "name": "<type of step N>"}}   show step N ("the first step" is step 1)
   {{"kind": "action", "action": "next"}}                   the step after the one on the screen
   {{"kind": "action", "action": "previous"}}
   {{"kind": "query", "query": "column", "step": N, "name": "<type of step N>", "column": "<a column of that step, exactly as listed>"}}
@@ -50,8 +51,9 @@ Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "r
   {{"kind": "unknown", "why": "unclear"}}                  said to sand, but the words make no request
 
 Rules:
-- "name": with every "step": N, the type of that step as the sheet lists it ("Spin Coating"), so the number can be checked against it.
-- "samples": in a "column", "empty" or "step" request that is about certain samples, which ones. One or more of: {{"numbers": [4, 5]}} ("sample 4 and sample 5's temperature"; a sample named otherwise as it is said: ["A1"]), {{"ranges": [[4, 8]]}} ("samples 4 to 8"), {{"first": 3}}, {{"last": 2}}, {{"all": true}} ("for each sample", "sample by sample", "which sample has which"), {{"where": {{"step": N, "column": "<a column of step N>", "value": "<value>"}}}} for a group named by a value ("the 20 minute ones", "the samples with PbI2"; a group of the Experiment Info is step 0). Leave "samples" out when no samples are named: the answer is then for the column as a whole.
+- "step": the number of a step, or "info" for the Experiment Info page, the sheet's header. It is no step: "step zero" is "step": 0, and sand answers that there is no step 0.
+- "name": with every numbered "step": N, the type of that step as the sheet lists it ("Spin Coating"), so the number can be checked against it; none with "info".
+- "samples": in a "column", "empty" or "step" request that is about certain samples, which ones. One or more of: {{"numbers": [4, 5]}} ("sample 4 and sample 5's temperature"; a sample named otherwise as it is said: ["A1"]), {{"ranges": [[4, 8]]}} ("samples 4 to 8"), {{"first": 3}}, {{"last": 2}}, {{"all": true}} ("for each sample", "sample by sample", "which sample has which"), {{"where": {{"step": N, "column": "<a column of step N>", "value": "<value>"}}}} for a group named by a value ("the 20 minute ones", "the samples with PbI2"; a group of the Experiment Info is "step": "info"). Leave "samples" out when no samples are named: the answer is then for the column as a whole.
 - "anchor": in a "column" request, when the user says which cell they mean by a value next to it and not by the column's number ("the volume of the acetone", "the thickness of the C60", "how long was the isopropanol cleaning"): {{"column": "<a column of that step that would hold that value, e.g. Solvent 1 name>", "value": "<the value as said>"}}. "column" is then any one of the numbered columns asked for ("Solvent 1 volume"): sand finds the number from the sheet. Leave it out when the column is named plainly.
 - A step may be named by its number or by its type. When both are said and disagree, trust the number.
 - A question that names no step is about the step on the screen.
@@ -98,7 +100,11 @@ def sheet_text(steps: list[dict]) -> str:
     for step in steps:
         sub = f' ({", ".join(step["sub"])})' if step.get('sub') else ''
         columns = '; '.join(step.get('columns', []))
-        lines.append(f'step {step["position"]}: {step["title"]}{sub}: {columns}')
+        if step['position'] == 0:
+            head = 'Experiment Info page ("step": "info" in a request)'
+        else:
+            head = f'step {step["position"]}: {step["title"]}'
+        lines.append(f'{head}{sub}: {columns}')
     return '\n'.join(lines)
 
 
@@ -108,7 +114,7 @@ def prompt(
     return PROMPT.format(
         before=BEFORE.format(before=before) if before else '',
         sheet=sheet_text(steps),
-        shown='Experiment Info (step 0)' if shown == 0 else f'step {shown}',
+        shown='the Experiment Info page' if shown == 0 else f'step {shown}',
         called=CALLED if called else NOT_CALLED,
         said=said,
     )
@@ -119,13 +125,11 @@ def _request(raw: object) -> dict | None:
     never trusted to be it."""
     if not isinstance(raw, dict):
         return None
-    step = raw.get('step')
-    # 5.0 and "5" are a 5 too
-    if isinstance(step, float) and step.is_integer():
-        step = int(step)
-    elif isinstance(step, str) and step.isdecimal():
-        step = int(step)
-    has_step = isinstance(step, int) and not isinstance(step, bool) and step >= 0
+    step = _step(raw)
+    # 0 is kept: the page answers that there is no step 0
+    has_step = step == INFO_STEP or (
+        isinstance(step, int) and not isinstance(step, bool) and step >= 0
+    )
     kind = raw.get('kind')
     if kind == 'action' and raw.get('action') in ACTIONS:
         if raw['action'] == 'step':
@@ -135,6 +139,20 @@ def _request(raw: object) -> dict | None:
     if kind == 'query' and raw.get('query') in QUERIES:
         return _query(raw, {'step': step, **_name(raw)} if has_step else {})
     return _unknown(raw) if kind == 'unknown' else None
+
+
+def _step(raw: dict) -> object:
+    """The step as the model wrote it: a number (5.0 and "5" too), or
+    'info' for the Experiment Info page, however it is spelt."""
+    step = raw.get('step')
+    if isinstance(step, float) and step.is_integer():
+        return int(step)
+    if isinstance(step, str):
+        if step.isdecimal():
+            return int(step)
+        if step.strip().lower() == INFO_STEP:
+            return INFO_STEP
+    return step
 
 
 def _query(raw: dict, step: dict) -> dict | None:
@@ -188,9 +206,9 @@ def _where(raw: object) -> dict | None:
     column, value = _text(raw.get('column')), _text(raw.get('value'))
     if not column or not value:
         return None
-    step = raw.get('step')
+    step = _step(raw)
     where = {'column': column, 'value': value}
-    return {**where, 'step': step} if _positive(step) or step == 0 else where
+    return {**where, 'step': step} if _positive(step) or step == INFO_STEP else where
 
 
 def _anchor(raw: dict) -> dict:
