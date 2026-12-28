@@ -233,13 +233,32 @@ def test_an_anchor_on_a_column_without_numbers_is_kept_for_the_checks(lab):
         anchor={'column': 'Material name', 'value': 'Cu'},
     )
     assert edit.anchor == Anchor(column=material, equals='Cu')
-    # an anchor column the step does not have: dropped
-    assert (
-        one(
-            lab, step=9, column='Thickness', anchor={'column': 'Nope', 'value': 'Cu'}
-        ).anchor
-        is None
+    # an anchor column the step does not have is found by its value
+    by_value = one(lab, step=9, column='Thickness', anchor={'value': 'Cu'})
+    assert by_value.anchor == Anchor(column=material, equals='Cu')
+    nope = {'column': 'Nope', 'value': 'Cu'}
+    assert one(lab, step=9, column='Thickness', anchor=nope).anchor == by_value.anchor
+    # ... never dropped: no column holds it, or two do
+    assert isinstance(
+        one(lab, step=9, column='Thickness', anchor={'value': 'Zz'}), NotFound
     )
+    layer = column_id(lab, '9: Evaporation', 'Layer type')
+    two = proposed(
+        {
+            'proposals': [
+                {'step': 9, 'column': 'Layer type', 'value': 'Cu', 'from': 'a'},
+                proposal(step=9, column='Thickness', anchor={'value': 'Cu'}),
+            ],
+            'unsure': [],
+        },
+        lab,
+    )
+    (item,) = two.unresolved
+    assert isinstance(item, Ambiguous)
+    assert set(item.candidates) == {material, layer}
+    # one numbered column holds the value: the numbered flow, by value
+    time_2 = column_id(lab, '1: Cleaning UV-Ozone', 'Time 2 [s]')
+    assert one(lab, step=1, column='Time 1', anchor={'value': 'IPA'}).target == time_2
 
 
 def test_the_unsure_become_unresolved_items(catalog):

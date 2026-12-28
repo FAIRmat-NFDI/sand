@@ -15,6 +15,7 @@ from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from sand.actions.common import error_message
+from sand.actions.edit.activities import cache_version
 from sand.actions.edit.models import (
     ApplyInput,
     EditInput,
@@ -25,7 +26,6 @@ from sand.actions.edit.models import (
 )
 from sand.actions.edit.workflows import EditSheetWorkflow
 from sand.rules.job_status import Status
-from sand.services.assistant_reader import PROMPT_VERSION
 
 pytestmark = pytest.mark.asyncio
 
@@ -238,7 +238,7 @@ async def test_status_shows_progress_then_the_result():
     done = statuses[-1]
     assert done['collection_entry_id'] == 'c1'
     assert done['model'] == MODEL
-    assert done['prompt_version'] == PROMPT_VERSION
+    assert done['prompt_version'] == cache_version()
     assert done['temperature'] == 0
     assert (done['final'], done['changed'], done['changes']) == ('abc', True, 3)
     assert done['changelog'] == 'log'

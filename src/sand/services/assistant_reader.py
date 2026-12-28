@@ -16,7 +16,7 @@ from http import HTTPStatus
 
 import httpx
 
-PROMPT_VERSION = 'v11'
+PROMPT_VERSION = 'v12'
 TIMEOUT_S = 8.0  # for all tries together: the user waits for the answer
 TRY_TIMEOUT_S = 4.0
 TRIES = 3
@@ -66,14 +66,16 @@ Rules:
 - {called}
 
 "proposals": the values said for the sheet, each one:
-  {{"step": N, "column": "<a column of step N, exactly as listed>", "value": "<the value>", "unit": "<the unit said with a number, or null>", "samples": {{...}}, "anchor": {{...}}, "old": "<the value the column shows above, or null>", "from": "<the words it comes from>"}}
+  {{"step": N, "column": "<a column of step N, exactly as listed>", "value": "<the value>", "unit": "<the unit said with a number, or null>", "samples": {{...}}, "anchor": {{...}}, "old": "<the value the column shows above, or null>", "old_said": "<the current value as they said it, or null>", "from": "<the words it comes from>"}}
 "unsure": a value said for the sheet that fits more than one cell, or no cell: {{"from": "<the words>", "why": "<what is not clear: which step, which column>"}}
 Rules for proposals:
 - A value said plainly ("the rotation speed is 4000", "we spin coated for ten seconds") is a proposal, and so is a value sand is told to write ("sand, set the rotation speed to 4000"). Talk about what is being done ("we are doing the spin coating now"), a question ("what is the rotation speed?") and words marked «...» (said to sand, answered then) are no proposal.
 - "value": a number in digits, without its unit ("2,500 rpm" is "2500" with "unit": "rpm"; "four thousand" is "4000"); text as said, but the sheet's spelling where it is clearly the same word ("ethanol" is "Ethanol" when the sheet writes it so). Hesitation and restarts are not part of a value ("ethyl propanol, an x... an acetone mixture" is "ethyl propanol and acetone mixture").
 - A value said again for the same cell corrects the one before ("200 2,000 rpm" is 2000; "2500, no, 2000" is 2000): one proposal, the last value.
+- Clearing a cell ("clear the layer type", "remove the thickness", "no solvent 2") is "value": null. "(empty)" is never a value.
+- "old_said": the value they say the cell holds now ("from 2000 to 4000", "the 3000 should be 4000": "2000", "3000"), copied as said; null when they say none. "old" is the sheet's value, "old_said" theirs.
 - No step named: the step on the screen, unless the column is in one step only. The column in several steps and nothing says which: "unsure", not a guess.
-- "samples": as in a request; left out when none are named: all samples. "anchor": as in a request ("the volume of the DMSO": "column": "Solvent 1 volume", "anchor": {{"column": "Solvent 1 name", "value": "DMSO"}}; sand finds the number). The anchor may be a value these same words set just before.
+- "samples": as in a request, with "subbatch": "<as said>" when they name one ("batch B", "second subbatch"); left out when none are named: all samples. "anchor": as in a request ("the volume of the DMSO": "column": "Solvent 1 volume", "anchor": {{"column": "Solvent 1 name", "value": "DMSO"}}; sand finds the number). The anchor may be a value these same words set just before.
 - "old": the value the sheet shows above for that column, copied; null when it shows none or the samples differ.
 - "from": the words the proposal comes from, copied letter for letter: the value with the name it was said with.
 {before}
@@ -232,7 +234,11 @@ def _name(raw: dict) -> dict:
 
 MAX_LISTED = 50  # sample numbers or ranges in one request
 MAX_LABEL = 20
-MAX_PROPOSALS = 100  # proposals or unsure items read from one note
+MAX_PROPOSALS = 100
+CLEARED = {
+    '(empty)',
+    'null',
+}  # a value the model writes for a cleared cell  # proposals or unsure items read from one note
 
 
 def _positive(value: object) -> bool:
@@ -286,6 +292,8 @@ def _samples(raw: dict) -> dict | None:
     named = raw.get('samples')
     if not named:
         return {}
+    if isinstance(named, str) and named.strip().casefold() == 'all':
+        named = {'all': True}
     if isinstance(named, list):
         named = {'numbers': named}
     if not isinstance(named, dict):
@@ -308,6 +316,8 @@ def _samples(raw: dict) -> dict | None:
             chosen[end] = named[end]
     if named.get('all') is True:
         chosen['all'] = True
+    if _text(named.get('subbatch')):
+        chosen['subbatch'] = _text(named['subbatch'])
     where = _where(named.get('where'))
     if where:
         chosen['where'] = where
@@ -358,13 +368,25 @@ def checked(answer: object, said: str = '') -> dict:
         'said': _placed(part, said) if raw and part else '',
         'requests': [_request(r) or {'kind': 'unknown'} for r in raw],
         'proposals': _listed(answer.get('proposals'), _proposal),
-        'unsure': _listed(answer.get('unsure'), _unsure),
+        'unsure': _listed(answer.get('unsure'), _unsure) + _dropped(answer),
     }
 
 
 def _listed(raw: object, one) -> list[dict]:
     items = raw if isinstance(raw, list) else []
     return [p for p in map(one, items[:MAX_PROPOSALS]) if p is not None]
+
+
+def _dropped(answer: dict) -> list[dict]:
+    """Proposals in no shape code can check, but with words: shown as
+    unsure, so a value the model heard is never lost in silence."""
+    items = answer.get('proposals')
+    items = items if isinstance(items, list) else []
+    return [
+        {'from': _text(raw['from']), 'why': 'not understood'}
+        for raw in items[:MAX_PROPOSALS]
+        if isinstance(raw, dict) and _text(raw.get('from')) and _proposal(raw) is None
+    ]
 
 
 def _proposal(raw: object) -> dict | None:
@@ -380,6 +402,8 @@ def _proposal(raw: object) -> dict | None:
     value = raw.get('value')
     if isinstance(value, bool):
         value = 'TRUE' if value else 'FALSE'
+    if isinstance(value, str) and value.strip().casefold() in CLEARED:
+        value = None
     if (
         not column
         or not said
@@ -395,6 +419,7 @@ def _proposal(raw: object) -> dict | None:
         'value': _text(value) if value is not None else '',
         'unit': _text(raw.get('unit')) or None,
         'old': _text(raw.get('old')) or None,
+        'said_old': _text(raw.get('old_said')) or None,
         'from': said,
         **_anchor(raw),
         **samples,

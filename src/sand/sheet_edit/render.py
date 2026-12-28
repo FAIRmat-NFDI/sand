@@ -18,7 +18,7 @@ EMPTY = '(empty)'
 
 def table(catalog: Catalog, reverse: bool = False) -> str:
     """`reverse`: the steps last to first, columns within a step as in the
-    sheet; the second LLM pass reads this one (resolve.py)."""
+    sheet, for the evals' reports."""
     names = {c.id: c.column.header for c in catalog.columns}
     lines = [
         '| ID | Step | Parameter | Current value |',

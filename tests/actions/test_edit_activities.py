@@ -393,7 +393,7 @@ async def test_a_note_without_a_step_label_is_read_with_none_shown(upload):
     assert upload.model.calls[0]['shown'] is None
 
 
-async def test_apply_caches_the_agreed_proposal_and_reports_the_edit(upload):
+async def test_apply_caches_the_answer_and_reports_the_edit(upload):
     report = await activities.read_and_apply_input(
         apply(upload, 1, [answer(SPEED_EDIT), answer(SPEED_EDIT)])
     )
@@ -472,7 +472,7 @@ async def test_the_report_counts_refused_and_unchanged_edits(upload):
     )
     assert (report['ready'], report['not_applied'], report['unchanged']) == ([], 1, 0)
     same = {**SPEED_EDIT, 'new': '3000'}  # the cells hold 3000 already
-    # another job: the first answer is cached for this one
+    # another job, whose cache lacks job-1's answer: the model is asked
     report = await activities.read_and_apply_input(
         apply(upload, 1, [answer(same)], job_id='job-2')
     )

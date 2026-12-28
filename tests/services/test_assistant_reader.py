@@ -95,7 +95,7 @@ def test_the_proposals_and_the_unsure_are_checked_into_their_shape():
         {'step': 2, 'value': '1', 'from': 'x'},  # no column
         {'step': 2, 'column': 'x', 'value': '1'},  # no words
         {'step': 2, 'column': 'x', 'value': [1], 'from': 'x'},  # no value
-        {'step': 2, 'column': 'x', 'value': '1', 'from': 'x', 'samples': 'all'},
+        {'step': 2, 'column': 'x', 'value': '1', 'from': 'x', 'samples': 'some'},
         'speed 4000',
     ]
     got = checked(
@@ -113,6 +113,7 @@ def test_the_proposals_and_the_unsure_are_checked_into_their_shape():
             'value': '4000',
             'unit': 'rpm',
             'old': '3000',
+            'said_old': None,
             'from': 'the rotation speed is 4000',
         },
         {
@@ -121,6 +122,7 @@ def test_the_proposals_and_the_unsure_are_checked_into_their_shape():
             'value': '',
             'unit': None,
             'old': None,
+            'said_old': None,
             'from': 'no batch',
         },
         {
@@ -129,15 +131,44 @@ def test_the_proposals_and_the_unsure_are_checked_into_their_shape():
             'value': '4000',
             'unit': 'rpm',
             'old': '3000',
+            'said_old': None,
             'from': 'the volume of the DMSO is 100 for samples 1 to 3',
             'anchor': {'value': 'DMSO', 'column': 'Solvent 1 name'},
             'samples': {'ranges': [[1, 3]]},
         },
     ]
-    assert got['unsure'] == [{'from': 'the time is 10', 'why': 'which step'}]
+    # the odd ones with words are shown as unsure, never lost in silence
+    assert got['unsure'] == [
+        {'from': 'the time is 10', 'why': 'which step'},
+        *[{'from': 'x', 'why': 'not understood'}] * 4,
+    ]
     # a note's proposals stay when nothing was for sand
     assert checked({'proposals': [speed]})['proposals'] != []
     assert checked({'proposals': 'none'})['proposals'] == []
+
+
+def test_a_cleared_cell_the_old_value_said_and_a_subbatch_are_kept():
+    def one(**raw):
+        base = {'step': 2, 'column': 'Layer type', 'from': 'x', 'value': None}
+        (got,) = checked({'proposals': [{**base, **raw}]})['proposals']
+        return got
+
+    assert one()['value'] == ''
+    assert one(value='(empty)')['value'] == ''
+    assert one(value='Null')['value'] == ''
+    assert one(value='4000', old_said=2000)['said_old'] == '2000'
+    assert one(samples='all')['samples'] == {'all': True}
+    assert one(samples={'numbers': [1], 'subbatch': 'B'})['samples'] == {
+        'numbers': [1],
+        'subbatch': 'B',
+    }
+    assert one(samples={'subbatch': 'B'})['samples'] == {'subbatch': 'B'}
+
+
+def test_the_prompt_says_how_to_clear_and_what_old_said_is():
+    text = prompt('x', STEPS, 2, called=None)
+    assert 'Clearing a cell' in text and '"value": null' in text
+    assert '"old_said"' in text and '"subbatch"' in text
 
 
 def test_the_experiment_info_is_named_in_a_request_and_step_0_is_kept():
@@ -205,7 +236,8 @@ def test_the_models_answer_is_checked_into_the_list_of_requests():
 
     assert samples([4, '5', 4, 0, 5]) == {'numbers': [4, 5]}
     # named and not understood: no request, not the column as a whole
-    assert samples('all') == 'unknown'
+    assert samples('all') == {'all': True}  # the one word understood
+    assert samples('some') == 'unknown'
     assert samples({'numbers': [0, None]}) == 'unknown'
     assert samples({'numbers': ['A1', ' 7 ']}) == {'numbers': ['A1', 7]}
     assert samples([]) is None
@@ -297,7 +329,7 @@ def test_the_request_answered_before_goes_with_words_said_without_a_call():
 
 
 @pytest.mark.asyncio
-async def test_a_note_gets_its_own_timeout():
+async def test_a_whole_note_is_read_without_a_call():
     seen = []
     content = json.dumps({'proposals': [], 'unsure': []})
     got = await read(
@@ -307,7 +339,6 @@ async def test_a_note_gets_its_own_timeout():
         None,
         called=None,
         transport=model(content, seen=seen),
-        timeout=60,
     )
     assert got['proposals'] == [] and got['requests'] == []
     assert 'saved as a note' in json.loads(seen[0].content)['messages'][0]['content']

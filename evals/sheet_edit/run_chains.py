@@ -166,7 +166,7 @@ class Compared:
 @dataclass
 class Played:
     chain: Chain
-    readings: int = 0  # asked by the jobs; one reading is two passes
+    readings: int = 0  # asked by the jobs
     compared: list[Compared] = field(default_factory=list)
     careful: int = 0  # read again, an earlier answer made the same edits
     skipped: list[str] = field(default_factory=list)  # clicks the page refuses

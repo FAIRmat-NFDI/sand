@@ -39,6 +39,7 @@ from temporalio.exceptions import ApplicationError
 with workflow.unsafe.imports_passed_through():
     from sand.actions.common import error_message
     from sand.actions.edit.activities import (
+        cache_version,
         collect_edit_inputs,
         prepare_input,
         read_and_apply_input,
@@ -63,7 +64,8 @@ with workflow.unsafe.imports_passed_through():
         interpreting,
         writing_sheet,
     )
-    from sand.services.assistant_reader import PROMPT_VERSION
+
+    CACHE_VERSION = cache_version()
 
 # the reader asks at temperature 0: the same note reads the same
 TEMPERATURE = 0
@@ -88,7 +90,7 @@ class EditSheetWorkflow:
                 'collection_entry_id': data.collection_entry_id,
                 'started_at': workflow.info().start_time.isoformat(),
                 'updated_at': workflow.now().isoformat(),
-                'prompt_version': PROMPT_VERSION,
+                'prompt_version': CACHE_VERSION,
                 'temperature': TEMPERATURE,
                 'inputs': list(reports),
             }

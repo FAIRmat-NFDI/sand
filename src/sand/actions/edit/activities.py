@@ -209,7 +209,6 @@ async def _write_input(
     """The job's own cache file (with a new answer) and its status with
     this report: one request, one NOMAD run (#202). With the model's read
     as an event; a cached one was logged when it was asked."""
-    from sand.services.assistant_reader import PROMPT_VERSION
     from sand.sheet_edit.events import read_event
 
     own = None
@@ -229,7 +228,7 @@ async def _write_input(
                 job_id=data.job_id,
                 user_id=data.user_id,
                 model=data.llm_model_name,
-                prompt_version=PROMPT_VERSION,
+                prompt_version=cache_version(),
                 at=now,
             )
         )
@@ -294,7 +293,6 @@ async def _store(
         # Sample column is in it, a step's catalog is of the sheet before
         'written': written_now(log, build(final)),
     }
-    from sand.services.assistant_reader import PROMPT_VERSION
     from sand.sheet_edit.events import run_event
 
     now = datetime.now(timezone.utc)
@@ -305,7 +303,7 @@ async def _store(
         job_id=data.job_id,
         user_id=data.user_id,
         model=data.llm_model_name,
-        prompt_version=PROMPT_VERSION,
+        prompt_version=cache_version(),
         at=now,
     )
     collections = common.collections_service()

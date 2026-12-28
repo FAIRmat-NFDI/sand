@@ -129,16 +129,26 @@ def _edit(raw: dict, catalog: Catalog, before: list[Edit]) -> Edit | Unresolved:
         if not isinstance(found, tuple):
             return found.model_copy(update={'said': said})
         target, anchor = found
-    old = raw.get('old')
     return Edit(
         target=target.id,
         rows=rows,
         anchor=anchor,
-        old=None if old is None or old.strip().casefold() in _ISO else old,
+        old=_old(raw.get('old')),
+        said_old=raw.get('said_old'),
         new=raw['value'],
         unit=raw.get('unit'),
         said=said,
     )
+
+
+def _old(old: str | None) -> str | None:
+    """The sheet's value as the reader copied it; none when the outline
+    showed none, or showed several (the model copies that line too)."""
+    if old is None or old.strip().casefold() in _ISO:
+        return None
+    if ' (samples ' in old or old.startswith('varies:'):
+        return None
+    return old
 
 
 def _section(step: object, catalog: Catalog) -> _Step | None:
@@ -170,12 +180,13 @@ def _rows(samples: dict | None, catalog: Catalog, step: _Step) -> RowSpec:
     spelled out as labels."""
     if not samples or samples.get('all'):
         return 'all'
-    keys = set(samples) - {'all'}
+    subbatch = samples.get('subbatch')
+    keys = set(samples) - {'all', 'subbatch'}
     if keys == {'where'}:
         return _where(samples['where'], catalog, step)
     if keys == {'ranges'} and len(samples['ranges']) == 1:
         first, last = samples['ranges'][0]
-        return Range(first=str(first), last=str(last), subbatch=None)
+        return Range(first=str(first), last=str(last), subbatch=subbatch)
     labels = [s.label for s in catalog.samples if s.label]
     chosen: list[str] = [str(n) for n in samples.get('numbers', [])]
     for first, last in samples.get('ranges', []):
@@ -192,7 +203,7 @@ def _rows(samples: dict | None, catalog: Catalog, step: _Step) -> RowSpec:
         raise Refusal('samples named by a value and by number at once')
     if not chosen:
         raise Refusal('no samples')
-    return Samples(samples=list(dict.fromkeys(chosen)), subbatch=None)
+    return Samples(samples=list(dict.fromkeys(chosen)), subbatch=subbatch)
 
 
 def _where(where: dict, catalog: Catalog, step: _Step) -> Where:
@@ -221,16 +232,35 @@ def _anchored(  # noqa: PLR0913, PLR0917
     whose anchor sibling (Solvent n name) holds the value, in the sheet
     or in an earlier proposal of the same note. One such number gives
     the target; several are ambiguous; none is not found. Without
-    numbered columns the anchor is kept as said for the checks."""
+    numbered columns the anchor is kept as said for the checks. An
+    anchor column the step does not have is found by its value: the
+    one column of the step that holds it (never dropped unchecked)."""
     value = anchor['value']
-    named = _column(anchor.get('column', ''), step) if anchor.get('column') else None
-    if named is None or target.family is None or named.family is None:
-        kept = Anchor(column=named.id, equals=value) if named else None
-        return target, kept
     try:
         written, _ = resolve_rows(rows, catalog)
     except Refusal:
         written = tuple(s.row for s in catalog.samples)
+    named = _column(anchor.get('column', ''), step) if anchor.get('column') else None
+    set_in_note = False
+    if named is None:
+        in_sheet = [c for c in step.columns if _holds(c, value, written)]
+        in_note = [
+            c
+            for c in step.columns
+            if any(e.target == c.id and same_value(value, e.new) for e in before)
+        ]
+        holders = list(dict.fromkeys(in_sheet + in_note))
+        if not holders:
+            return NotFound(reason='not_found', said='')
+        if len(holders) > 1:
+            return Ambiguous(
+                reason='ambiguous', candidates=[c.id for c in holders], said=''
+            )
+        named = holders[0]
+        set_in_note = named not in in_sheet
+    if target.family is None or named.family is None:
+        kept = None if set_in_note else Anchor(column=named.id, equals=value)
+        return target, kept
     found: list[tuple[ColumnInfo, Anchor | None]] = []
     for candidate in _siblings(target, step):
         holder = _numbered_like(named, candidate.family.index, step)

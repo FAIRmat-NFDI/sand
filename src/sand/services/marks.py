@@ -1,7 +1,7 @@
 """What was said to sand, marked in a transcript: «hey sand, stop
 recording», «hi sand, go to step 5». Marked, not cut: nothing is lost,
-the user sees what sand took as a request, and the interpreter is told
-to skip it (sheet_edit/resolve.py). Guillemets: a transcriber never
+the user sees what sand took as a request, and the reader is told to
+skip it. Guillemets: a transcriber never
 writes them, and chemistry uses every bracket."""
 
 import re
