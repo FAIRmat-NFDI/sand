@@ -60,6 +60,24 @@ def test_the_prompt_holds_the_sheet_without_values_and_the_step_shown():
     assert 'not clearly called' in unsure
 
 
+def test_the_experiment_info_is_named_in_a_request_and_step_0_is_kept():
+    info = {'kind': 'action', 'action': 'step', 'step': ' Info '}
+    zero = {'kind': 'action', 'action': 'step', 'step': 0}
+    column = {'kind': 'query', 'query': 'column', 'step': 'info', 'column': 'Batch'}
+    got = checked(
+        {'for_sand': True, 'complete': True, 'requests': [info, zero, column]}
+    )
+    assert got['requests'] == [
+        {'kind': 'action', 'action': 'step', 'step': 'info'},
+        {'kind': 'action', 'action': 'step', 'step': 0},
+        {'kind': 'query', 'query': 'column', 'step': 'info', 'column': 'Batch'},
+    ]
+    odd = {'kind': 'action', 'action': 'step', 'step': 'header'}
+    assert checked({'for_sand': True, 'requests': [odd]})['requests'] == [
+        {'kind': 'unknown'}
+    ]
+
+
 def test_the_models_answer_is_checked_into_the_list_of_requests():
     column = {
         'kind': 'query',

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { gotText, labNotes, labPages, notesOfStep, pageIndex, recordingStepText, rowLayout, sheetTerms, stepStrip } from "../../src/sand/apis/static/lab-logic.js";
+import { gotText, isStepRef, labNotes, labPages, notesOfStep, pageIndex, pageOf, recordingStepText, rowLayout, sheetTerms, stepOf, stepStrip } from "../../src/sand/apis/static/lab-logic.js";
 
 const ALL = [3, 4, 5];
 
@@ -53,6 +53,15 @@ test("the Experiment Info is the page before the steps, at position 0", () => {
   const pages = labPages(VIEW);
   assert.deepEqual(pages.map((p) => p.position), [0, 1, 2]);
   assert.deepEqual(pages.map((p) => p.title), ["Experiment Info", "1. Spin Coating", "2. Annealing"]);
+});
+
+test('a request names a step by its number and the Experiment Info as "info": there is no step 0', () => {
+  const pages = labPages(VIEW);
+  assert.equal(pageOf("info", pages), pages[0]);
+  assert.equal(pageOf(2, pages), pages[2]);
+  assert.deepEqual([0, -1, 9, "2", null].map((step) => pageOf(step, pages)), [undefined, undefined, undefined, undefined, undefined]);
+  assert.deepEqual(pages.map(stepOf), ["info", 1, 2]);
+  assert.deepEqual(["info", 0, 3, "x", null].map(isStepRef), [true, true, true, false, false]);
 });
 
 test("the Experiment Info page: fields and what varies, in sheet order", () => {

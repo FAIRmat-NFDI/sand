@@ -60,6 +60,14 @@ test("a reader's request is checked against the sheet", () => {
   assert.deepEqual(check({ kind: "query", query: "column", step: "info", column: "Batch" }), { kind: "query", query: "column", step: "info", column: "Batch" });
   assert.deepEqual(check({ kind: "query", query: "column", step: 0, column: "Batch" }), { kind: "query", query: "step", step: 0 });
   assert.equal(answer({ query: "step", step: 0 }, PAGES), "No step 0. The last is 2.");
+  assert.equal(answer({ query: "step", step: 3 }, [PAGES[0]]), "No step 3. The sheet has no steps.");
+  assert.equal(answer({ query: "step", step: "info" }, []), "There is no Experiment Info page.");
+  // on the Experiment Info page a question without a step is about it
+  assert.deepEqual(check({ kind: "query", query: "empty" }, 0), { kind: "query", query: "empty", step: "info" });
+  assert.equal(answer(check({ kind: "query", query: "column", column: "Batch" }, 0), PAGES), "Experiment Info, batch: 275nmPbI2.");
+  // the page's name, if the reader gives one, must fit it
+  assert.deepEqual(check({ kind: "action", action: "step", step: "info", name: "Experiment Info" }), { kind: "action", action: "step", step: "info" });
+  assert.deepEqual(check({ kind: "action", action: "step", step: "info", name: "Annealing" }), { kind: "unknown" });
   // a column the step does not have is said so, in a short line
   const missing = check(column(1, "rotation speed"));
   assert.deepEqual(missing, { kind: "query", query: "nocolumn", step: 1, said: "rotation speed" });

@@ -102,10 +102,17 @@ function wholeColumn(column, page, name) {
   return name + ", " + plain(row.name) + ": " + (row.partly ? row.value.replace(SOME_EMPTY, ", empty for some samples") : row.value) + ".";
 }
 
+// no page for the step asked: which steps there are, or none
+function noSuchStep(step, pages) {
+  if (step === INFO_STEP) return "There is no Experiment Info page.";
+  const last = pages.filter((p) => p.position > 0).pop();
+  return "No step " + step + (last ? ". The last is " + last.position + "." : ". The sheet has no steps.");
+}
+
 // The answer to a checked query, from the pages.
 export function answer(request, pages) {
   const page = pageOf(request.step, pages);
-  if (!page) return "No step " + request.step + ". The last is " + (pages[pages.length - 1]?.position ?? 0) + ".";
+  if (!page) return noSuchStep(request.step, pages);
   const name = stepName(page);
   const byRow = rowAnswer(request, page, pages, name, (column) => wholeColumn(column, page, name));
   if (byRow) return byRow;
