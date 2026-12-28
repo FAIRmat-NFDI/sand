@@ -12,6 +12,7 @@
 // question (it may go on: "what is the material name" | "in step 9"),
 // HOLD_MS after words that stop in the middle of a request.
 
+import { pageOf } from "../lab-logic.js";
 import { stopSaidIn } from "../voice/commands.js";
 import { called } from "./wake-logic.js";
 
@@ -258,7 +259,7 @@ export function decidePiece(state, piece, now, host) {
 // (position 0) is no step: "previous" stops at step 1, its name and
 // the strip lead to it.
 export function pageAsked(request, pages, index) {
-  if (request.action === "step") return pages.findIndex((p) => p.position === request.step);
+  if (request.action === "step") return pages.indexOf(pageOf(request.step, pages));
   if (request.action === "next") return index + 1 < pages.length ? index + 1 : -1;
   if (request.action === "previous") return index > 0 && pages[index - 1].position !== 0 ? index - 1 : -1;
   return -1;

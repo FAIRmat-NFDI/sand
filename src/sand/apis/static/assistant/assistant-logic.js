@@ -4,6 +4,7 @@
 // comes from the lab view's pages (lab-logic.js labPages). Pure
 // functions: tested with node.
 
+import { INFO_STEP, isStepRef, pageOf, stepOf } from "../lab-logic.js";
 import { headersOf, matchColumn, plain } from "./columns-logic.js";
 import { anchored, rowAnswer } from "./samples-logic.js";
 
@@ -33,16 +34,16 @@ export function sheetOutline(pages) {
 // has no one column: {asked, via: {value, pairs: [{holder, column}]}},
 // answered row by row (samples-logic.js).
 export function checkRequest(request, pages, index) {
-  const current = pages[index]?.position ?? 0;
+  const current = pages[index] ? stepOf(pages[index]) : INFO_STEP;
   if (misnamed(request, pages)) return { kind: "unknown" };
   if (request.kind === "action") return request.action === "step" ? { kind: "action", action: "step", step: request.step } : request;
   if (request.kind !== "query") return request.why ? { kind: request.kind, why: request.why } : { kind: request.kind };
-  if (request.query === "samples") return { kind: "query", query: "samples", step: 0 };
+  if (request.query === "samples") return { kind: "query", query: "samples", step: INFO_STEP };
   if (request.query === "where") return { kind: "query", query: "where", step: current };
-  const step = Number.isInteger(request.step) ? request.step : current;
+  const step = isStepRef(request.step) ? request.step : current;
   const samples = chosen(request.samples);
   if (request.query !== "column" && request.query !== "which") return { kind: "query", query: request.query, step, ...samples };
-  const page = pages.find((p) => p.position === step);
+  const page = pageOf(step, pages);
   if (!page) return { kind: "query", query: "step", step };
   const asked = request.column ?? "";
   const nocolumn = (said) => ({ kind: "query", query: "nocolumn", step, said });
@@ -69,8 +70,8 @@ const typeOf = (title) => plain(title.replace(/^\d+[.:]\s*/, ""));
 
 // the reader's step number and the type it read for it disagree
 function misnamed(request, pages) {
-  if (!request.name || !Number.isInteger(request.step)) return false;
-  const page = pages.find((p) => p.position === request.step);
+  if (!request.name || !isStepRef(request.step)) return false;
+  const page = pageOf(request.step, pages);
   if (!page) return false;
   const have = typeOf(page.title);
   const said = typeOf(request.name);
@@ -103,7 +104,7 @@ function wholeColumn(column, page, name) {
 
 // The answer to a checked query, from the pages.
 export function answer(request, pages) {
-  const page = pages.find((p) => p.position === request.step);
+  const page = pageOf(request.step, pages);
   if (!page) return "No step " + request.step + ". The last is " + (pages[pages.length - 1]?.position ?? 0) + ".";
   const name = stepName(page);
   const byRow = rowAnswer(request, page, pages, name, (column) => wholeColumn(column, page, name));
@@ -146,7 +147,7 @@ export function feedbackLine(request) {
     case "previous":
       return "→ previous step";
     case "step":
-      return request.step === 0 ? "→ Experiment Info" : "→ step " + request.step;
+      return request.step === INFO_STEP ? "→ Experiment Info" : "→ step " + request.step;
     default:
       return "";
   }

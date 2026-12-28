@@ -72,7 +72,7 @@
       }
     },
     {
-      "id": "step-zero-is-the-info-page",
+      "id": "step-zero-is-no-step",
       "said": "Go to step zero.",
       "called": true,
       "expect": {
@@ -115,7 +115,7 @@
       "expect": {
         "kind": "action",
         "action": "step",
-        "step": 0
+        "step": "info"
       }
     },
     {
@@ -601,7 +601,7 @@
         "column": "Rotation speed",
         "samples": {
           "where": {
-            "step": 0,
+            "step": "info",
             "column": "Variation",
             "value": "20"
           }

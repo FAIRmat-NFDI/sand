@@ -36,7 +36,7 @@ The sheet's Experiment Info page and its steps, with their columns:
 The step on the screen now: {shown}
 
 Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "requests": [...]}}. Each request is one of:
-  {{"kind": "action", "action": "step", "step": N, "name": "<type of step N>"}}   show step N ("the first step" is step 1; N = 0 is the Experiment Info page)
+  {{"kind": "action", "action": "step", "step": N, "name": "<type of step N>"}}   show step N ("the first step" is step 1)
   {{"kind": "action", "action": "next"}}                   the step after the one on the screen
   {{"kind": "action", "action": "previous"}}
   {{"kind": "query", "query": "column", "step": N, "name": "<type of step N>", "column": "<a column of that step, exactly as listed>"}}
@@ -50,8 +50,9 @@ Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "r
   {{"kind": "unknown", "why": "unclear"}}                  said to sand, but the words make no request
 
 Rules:
+- "step": the number of a step, or "info" for the Experiment Info page, the sheet's header. It is no step: "step zero" is "step": 0, and sand answers that there is no step 0.
 - "name": with every "step": N, the type of that step as the sheet lists it ("Spin Coating"), so the number can be checked against it.
-- "samples": in a "column", "empty" or "step" request that is about certain samples, which ones. One or more of: {{"numbers": [4, 5]}} ("sample 4 and sample 5's temperature"; a sample named otherwise as it is said: ["A1"]), {{"ranges": [[4, 8]]}} ("samples 4 to 8"), {{"first": 3}}, {{"last": 2}}, {{"all": true}} ("for each sample", "sample by sample", "which sample has which"), {{"where": {{"step": N, "column": "<a column of step N>", "value": "<value>"}}}} for a group named by a value ("the 20 minute ones", "the samples with PbI2"; a group of the Experiment Info is step 0). Leave "samples" out when no samples are named: the answer is then for the column as a whole.
+- "samples": in a "column", "empty" or "step" request that is about certain samples, which ones. One or more of: {{"numbers": [4, 5]}} ("sample 4 and sample 5's temperature"; a sample named otherwise as it is said: ["A1"]), {{"ranges": [[4, 8]]}} ("samples 4 to 8"), {{"first": 3}}, {{"last": 2}}, {{"all": true}} ("for each sample", "sample by sample", "which sample has which"), {{"where": {{"step": N, "column": "<a column of step N>", "value": "<value>"}}}} for a group named by a value ("the 20 minute ones", "the samples with PbI2"; a group of the Experiment Info is "step": "info"). Leave "samples" out when no samples are named: the answer is then for the column as a whole.
 - "anchor": in a "column" request, when the user says which cell they mean by a value next to it and not by the column's number ("the volume of the acetone", "the thickness of the C60", "how long was the isopropanol cleaning"): {{"column": "<a column of that step that would hold that value, e.g. Solvent 1 name>", "value": "<the value as said>"}}. "column" is then any one of the numbered columns asked for ("Solvent 1 volume"): sand finds the number from the sheet. Leave it out when the column is named plainly.
 - A step may be named by its number or by its type. When both are said and disagree, trust the number.
 - A question that names no step is about the step on the screen.
@@ -99,8 +100,7 @@ def sheet_text(steps: list[dict]) -> str:
         sub = f' ({", ".join(step["sub"])})' if step.get('sub') else ''
         columns = '; '.join(step.get('columns', []))
         if step['position'] == 0:
-            # the sheet's header: named as such, and by 0 in a request
-            head = 'Experiment Info page, step 0 in a request'
+            head = 'Experiment Info page ("step": "info" in a request)'
         else:
             head = f'step {step["position"]}: {step["title"]}'
         lines.append(f'{head}{sub}: {columns}')
@@ -130,7 +130,10 @@ def _request(raw: object) -> dict | None:
         step = int(step)
     elif isinstance(step, str) and step.isdecimal():
         step = int(step)
-    has_step = isinstance(step, int) and not isinstance(step, bool) and step >= 0
+    # 0 is kept: the page answers that there is no step 0
+    has_step = step == 'info' or (
+        isinstance(step, int) and not isinstance(step, bool) and step >= 0
+    )
     kind = raw.get('kind')
     if kind == 'action' and raw.get('action') in ACTIONS:
         if raw['action'] == 'step':
@@ -195,7 +198,7 @@ def _where(raw: object) -> dict | None:
         return None
     step = raw.get('step')
     where = {'column': column, 'value': value}
-    return {**where, 'step': step} if _positive(step) or step == 0 else where
+    return {**where, 'step': step} if _positive(step) or step == 'info' else where
 
 
 def _anchor(raw: dict) -> dict:

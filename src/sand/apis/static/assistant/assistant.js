@@ -5,6 +5,7 @@
 // is decide-logic.js; this file does what it decides.
 
 import { chatReply, shownPages, showStep } from "../lab.js";
+import { stepOf } from "../lab-logic.js";
 import { onLiveFinal, onLiveText } from "../live-transcript.js";
 import { beep } from "../voice/feedback.js";
 import { finished, heard, requested, startLog } from "./assistant-log.js";
@@ -66,7 +67,7 @@ function act(raw) {
     if (asked < 0) return { request, reply: stopLine(request, pages, index), ok: false };
     const position = pages[asked].position;
     showStep(position);
-    return { request, reply: feedbackLine({ ...request, step: position }), ok: true };
+    return { request, reply: feedbackLine({ ...request, step: stepOf(pages[asked]) }), ok: true };
   }
   if (request.kind === "query") return { request, reply: answer(request, pages), ok: true };
   if (request.kind === "unfinished") return { request, reply: UNFINISHED, ok: false };

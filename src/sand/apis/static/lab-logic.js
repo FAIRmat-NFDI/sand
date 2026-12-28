@@ -82,6 +82,16 @@ export function labPages(view) {
   return [infoPage(view), ...(view.steps || []).map(stepPage)];
 }
 
+// How a request names a page: a step by its number, the Experiment
+// Info as "info". It is no step, so there is no step 0.
+export const INFO_STEP = "info";
+export const isStepRef = (step) => step === INFO_STEP || Number.isInteger(step);
+export const stepOf = (page) => (page.position === 0 ? INFO_STEP : page.position);
+export function pageOf(step, pages) {
+  if (step === INFO_STEP) return pages.find((p) => p.position === 0);
+  return Number.isInteger(step) && step > 0 ? pages.find((p) => p.position === step) : undefined;
+}
+
 const MAX_TERMS = 60; // the relay keeps fewer still (services/deepgram.py)
 const MAX_TERM_LENGTH = 50;
 
