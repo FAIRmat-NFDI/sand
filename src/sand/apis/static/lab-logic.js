@@ -1,6 +1,7 @@
-// The lab view's content from the sheet view: one page per step, the
-// Experiment Info first as step 0. A page names every column of its
-// step as the sheet does, the empty ones too: the user says these names.
+// The lab view's content from the sheet view: one page per step, and
+// the Experiment Info page before them (position 0: the sheet's header,
+// not a step). A page names every column of its step as the sheet does,
+// the empty ones too: the user says these names.
 // Pure functions: tested with node.
 
 import { missingText } from "./edit-logic.js";
@@ -167,12 +168,14 @@ export function gotText(items, known) {
   return items.filter((item) => item.text && !known.has(item.entry_id));
 }
 
-// The strip above the step: every step by number and short name, the
-// shown one marked. The user reads the number to say ("step 3").
+// The strip above the step: the Experiment Info, then every step by
+// number and short name, the shown one marked. The user reads the
+// number to say ("step 3"); the Experiment Info is no step and has none.
 export function stepStrip(pages, index) {
   return pages.map((page, i) => ({
     position: page.position,
-    name: page.position === 0 ? "Exp Info" : page.title.replace(/^\d+[.:]\s*/, ""),
+    number: page.position === 0 ? "" : String(page.position),
+    name: page.position === 0 ? "Info" : page.title.replace(/^\d+[.:]\s*/, ""),
     current: i === index,
   }));
 }

@@ -49,7 +49,7 @@ const VIEW = {
   ],
 };
 
-test("the Experiment Info is step 0, before the steps", () => {
+test("the Experiment Info is the page before the steps, at position 0", () => {
   const pages = labPages(VIEW);
   assert.deepEqual(pages.map((p) => p.position), [0, 1, 2]);
   assert.deepEqual(pages.map((p) => p.title), ["Experiment Info", "1. Spin Coating", "2. Annealing"]);
@@ -165,13 +165,13 @@ test("while recording: the label, or that there is none", () => {
   assert.equal(recordingStepText(""), "No step label: say the step in your words.");
 });
 
-test("the strip names every step by number and short name, the shown one marked", () => {
+test("the strip names every step by number and short name, the shown one marked; the Experiment Info has no number", () => {
   const pages = labPages(VIEW);
   const strip = stepStrip(pages, 1);
-  assert.deepEqual(strip.map((s) => [s.position, s.name]), [
-    [0, "Exp Info"],
-    [1, "Spin Coating"],
-    [2, "Annealing"],
+  assert.deepEqual(strip.map((s) => [s.position, s.number, s.name]), [
+    [0, "", "Info"],
+    [1, "1", "Spin Coating"],
+    [2, "2", "Annealing"],
   ]);
   assert.deepEqual(strip.map((s) => s.current), [false, true, false]);
 });

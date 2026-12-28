@@ -116,6 +116,7 @@ test("answers come from the pages", () => {
 
 test("the out-of-scope line and the feedback lines", () => {
   assert.equal(feedbackLine({ action: "step", step: 3 }), "→ step 3");
+  assert.equal(feedbackLine({ action: "step", step: 0 }), "→ Experiment Info");
   assert.equal(feedbackLine({ action: "next" }), "→ next step");
 });
 

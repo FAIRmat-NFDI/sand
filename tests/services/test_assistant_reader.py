@@ -49,10 +49,14 @@ def test_the_prompt_holds_the_sheet_without_values_and_the_step_shown():
         in text
     )
     assert 'The step on the screen now: step 2' in text
+    assert (
+        'the Experiment Info page (not a step; step 0 in a request) (42 samples): Batch'
+        in text
+    )
     assert 'Sand was called by name' in text
     assert text.endswith('Said: go to step two')
     unsure = prompt('hi son next', STEPS, 0, called=False)
-    assert 'Experiment Info (step 0)' in unsure
+    assert 'The step on the screen now: the Experiment Info page' in unsure
     assert 'not clearly called' in unsure
 
 

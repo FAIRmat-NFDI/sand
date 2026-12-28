@@ -72,6 +72,16 @@
       }
     },
     {
+      "id": "experiment-info-by-name",
+      "said": "Go to the experiment info.",
+      "called": true,
+      "expect": {
+        "kind": "action",
+        "action": "step",
+        "step": 0
+      }
+    },
+    {
       "id": "next",
       "said": "next step.",
       "called": true,

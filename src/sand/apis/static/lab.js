@@ -236,10 +236,11 @@ function renderStrip() {
   stripEl.replaceChildren(...stepStrip(pages, index).map((step, i) => {
     const btn = el("button", "lab-strip-step");
     btn.type = "button";
-    btn.title = step.position === 0 ? "Experiment Info" : "Step " + step.position + ": " + step.name;
+    btn.title = step.number ? "Step " + step.number + ": " + step.name : "Experiment Info";
     btn.setAttribute("aria-label", btn.title); // read as "Step 1: Spin Coating", not "1Spin Coating"
     if (step.current) btn.setAttribute("aria-current", "step");
-    btn.append(el("span", "lab-strip-num", String(step.position)), el("span", "lab-strip-name", step.name));
+    if (step.number) btn.append(el("span", "lab-strip-num", step.number));
+    btn.append(el("span", "lab-strip-name", step.name));
     btn.addEventListener("click", () => show(i));
     return btn;
   }));

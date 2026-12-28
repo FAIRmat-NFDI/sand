@@ -138,7 +138,7 @@ export function feedbackLine(request) {
     case "previous":
       return "→ previous step";
     case "step":
-      return "→ step " + request.step;
+      return request.step === 0 ? "→ Experiment Info" : "→ step " + request.step;
     default:
       return "";
   }

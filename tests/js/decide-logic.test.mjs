@@ -309,7 +309,11 @@ test("the page a step action asks for", () => {
   assert.equal(pageAsked(go(2), pages, 0), 2);
   assert.equal(pageAsked(go(9), pages, 0), -1);
   assert.equal(pageAsked({ action: "next" }, pages, 2), -1);
-  assert.equal(pageAsked({ action: "previous" }, pages, 1), 0);
+  assert.equal(pageAsked({ action: "previous" }, pages, 2), 1);
+  // the Experiment Info is no step: "previous" at step 1 goes nowhere
+  assert.equal(pageAsked({ action: "previous" }, pages, 1), -1);
+  assert.equal(pageAsked({ action: "previous" }, pages, 0), -1);
+  assert.equal(pageAsked({ action: "next" }, pages, 0), 1);
 });
 
 test("the wake word alone waits for its request only so long", () => {

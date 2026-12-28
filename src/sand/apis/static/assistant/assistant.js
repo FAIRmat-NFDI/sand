@@ -65,7 +65,7 @@ function act(raw) {
     const asked = pageAsked(request, pages, index);
     if (asked < 0) {
       if (request.action === "next") return { request, reply: "This is the last step.", ok: false };
-      if (request.action === "previous") return { request, reply: "This is the first step.", ok: false };
+      if (request.action === "previous") return { request, reply: pages[index]?.position === 0 ? "This is the Experiment Info, before the first step." : "This is the first step.", ok: false };
       return { request, reply: answer({ query: "step", step: request.step }, pages), ok: false };
     }
     const position = pages[asked].position;

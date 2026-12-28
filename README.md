@@ -260,8 +260,8 @@ without it sand does not answer.
 | Say, for example | What happens |
 |---|---|
 | "hi sand, go to step 5" / "please go back to step three" / "go to the evaporation" | that step is shown |
-| "hi sand, next step" / "previous step" / "go back" | the next or previous step is shown; at the last step, "next" answers "This is the last step." and nothing moves, as "previous" does at step 0 ("This is the first step.") |
-| "hi sand, go to experiment info" | the Experiment Info page is shown |
+| "hi sand, next step" / "previous step" / "go back" | the next or previous step is shown; at the last step, "next" answers "This is the last step." and nothing moves, as "previous" does at step 1 ("This is the first step.") |
+| "hi sand, go to experiment info" | the Experiment Info page is shown. It is the sheet's header, not a step: "previous" at step 1 does not lead there; its name and the strip do |
 | "hi sand, what is the rotation speed in step 2" | "Step 2, Spin Coating, rotation speed: 3000 rpm." |
 | "hi sand, rotation speed" (no step named) | the same, for the step on the screen |
 | "hi sand, which fields are empty in step 4" | the columns not filled yet, and those filled for some samples only |

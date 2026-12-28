@@ -253,11 +253,13 @@ export function decidePiece(state, piece, now, host) {
 }
 
 // The page a step action asks for: its index, or -1 when the sheet has
-// none (a step that is not there, next at the last, an action that is
-// not about steps).
+// none (a step that is not there, next at the last, previous at the
+// first, an action that is not about steps). The Experiment Info
+// (position 0) is no step: "previous" stops at step 1, its name and
+// the strip lead to it.
 export function pageAsked(request, pages, index) {
   if (request.action === "step") return pages.findIndex((p) => p.position === request.step);
   if (request.action === "next") return index + 1 < pages.length ? index + 1 : -1;
-  if (request.action === "previous") return index > 0 ? index - 1 : -1;
+  if (request.action === "previous") return index > 0 && pages[index - 1].position !== 0 ? index - 1 : -1;
   return -1;
 }

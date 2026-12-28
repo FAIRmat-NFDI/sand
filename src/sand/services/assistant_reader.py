@@ -15,7 +15,7 @@ from http import HTTPStatus
 
 import httpx
 
-PROMPT_VERSION = 'v9'
+PROMPT_VERSION = 'v10'
 TIMEOUT_S = 8.0  # for all tries together: the user waits for the answer
 TRY_TIMEOUT_S = 4.0
 TRIES = 3
@@ -36,7 +36,7 @@ The sheet's steps and their columns:
 The step on the screen now: {shown}
 
 Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "requests": [...]}}. Each request is one of:
-  {{"kind": "action", "action": "step", "step": N, "name": "<type of step N>"}}   show step N (Experiment Info is step 0; "the first step" is step 1)
+  {{"kind": "action", "action": "step", "step": N, "name": "<type of step N>"}}   show step N ("the first step" is step 1; N = 0 is the Experiment Info page, asked for by name)
   {{"kind": "action", "action": "next"}}                   the step after the one on the screen
   {{"kind": "action", "action": "previous"}}
   {{"kind": "query", "query": "column", "step": N, "name": "<type of step N>", "column": "<a column of that step, exactly as listed>"}}
@@ -98,7 +98,12 @@ def sheet_text(steps: list[dict]) -> str:
     for step in steps:
         sub = f' ({", ".join(step["sub"])})' if step.get('sub') else ''
         columns = '; '.join(step.get('columns', []))
-        lines.append(f'step {step["position"]}: {step["title"]}{sub}: {columns}')
+        if step['position'] == 0:
+            # the sheet's header: named as such, and by 0 in a request
+            head = 'the Experiment Info page (not a step; step 0 in a request)'
+        else:
+            head = f'step {step["position"]}: {step["title"]}'
+        lines.append(f'{head}{sub}: {columns}')
     return '\n'.join(lines)
 
 
@@ -108,7 +113,7 @@ def prompt(
     return PROMPT.format(
         before=BEFORE.format(before=before) if before else '',
         sheet=sheet_text(steps),
-        shown='Experiment Info (step 0)' if shown == 0 else f'step {shown}',
+        shown='the Experiment Info page' if shown == 0 else f'step {shown}',
         called=CALLED if called else NOT_CALLED,
         said=said,
     )
