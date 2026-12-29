@@ -116,7 +116,11 @@ function renderChat() {
   const label = pages[index]?.label || "";
   const notes = labNotes(notesOfStep(inputs, label));
   const draft = selectedExperiment()?.entry_id;
-  chatEl.replaceChildren(...chatItems(notes, recordings, draft, label, interim, job).map(bubble));
+  // a recording whose transcription failed holds every run back (the
+  // full view says so under the updates): no dots, the reason instead
+  const blocked = inputs.some((item) => !item.text && !item.transcribing);
+  const stuck = job.error || (blocked ? "a recording has no text; write it or delete it in the full view" : "");
+  chatEl.replaceChildren(...chatItems(notes, recordings, draft, label, interim, { ...job, error: stuck }).map(bubble));
   if (follow) chatEl.scrollTop = chatEl.scrollHeight;
   chatHeight = chatEl.scrollHeight;
 }

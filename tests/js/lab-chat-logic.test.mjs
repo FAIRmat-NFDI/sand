@@ -77,16 +77,27 @@ test("a report of other words is not this note's; a failed run is said once unde
   assert.deepEqual(items.map((i) => [i.kind, i.text ?? i.lines.length]), [["note", "spin coating at 3000"], ["proposals", 0], ["note", "then annealing"], ["failed", "Not read: the model gave no answer"], ["pending", ""]]);
 });
 
-test("the chat keeps the words as heard: a note edited in the full view says so under its proposals", () => {
-  const heard = { conn: 1, draft: "d1", label: "2: Spin Coating", running: false, whole: true, startedAt: "2026-12-25T11:34:00Z", entryId: "b", entries: [piece("then"), piece("annealing")] };
-  const same = chatItems(NOTES, [heard], "d1", "2: Spin Coating", "", { reports: { b: REPORT }, running: false, error: "" });
+test("the chat keeps the words as heard: a note corrected in the full view says so under its proposals", () => {
+  // the stored text is the heard words with sand's requests marked «…»: not a correction
+  const heard = { conn: 1, draft: "d1", label: "2: Spin Coating", running: false, whole: true, startedAt: "2026-12-25T11:34:00Z", entryId: "b", entries: [piece("Hi sand, go to step 6. then annealing")] };
+  const marked = NOTES.map((n) => (n.id === "b" ? { ...n, text: "«Hi sand, go to step 6.» then annealing" } : n));
+  const same = chatItems(marked, [heard], "d1", "2: Spin Coating", "", { reports: { b: { ...REPORT, text: "«Hi sand, go to step 6.» then annealing" } }, running: false, error: "" });
   assert.equal(same.find((i) => i.kind === "proposals").edited, false);
-  // the stored text was edited ("then annealing" → "then annealing at 100") and read again
-  const notes = NOTES.map((n) => (n.id === "b" ? { ...n, text: "then annealing at 100" } : n));
+  // corrected by hand ("then annealing at 100", the server says so) and read again
+  const notes = NOTES.map((n) => (n.id === "b" ? { ...n, text: "then annealing at 100", corrected: true } : n));
   const report = { ...REPORT, text: "then annealing at 100" };
   const edited = chatItems(notes, [heard], "d1", "2: Spin Coating", "", { reports: { b: report }, running: false, error: "" });
-  assert.deepEqual(edited.map((i) => i.kind), ["note", "piece", "piece", "proposals", "pending"]);
-  assert.equal(edited[3].edited, true);
+  assert.deepEqual(edited.map((i) => i.kind), ["note", "piece", "proposals", "pending"]);
+  assert.equal(edited[2].edited, true);
+});
+
+test("when a run cannot go (a recording without text) the notes say why instead of waiting", () => {
+  const saved = { conn: 1, draft: "d1", label: "2: Spin Coating", running: false, whole: true, startedAt: "2026-12-25T11:34:00Z", entryId: "b", entries: [piece("then annealing")] };
+  const stuck = { reports: {}, running: false, error: "a recording has no text" };
+  const items = chatItems(NOTES, [saved], "d1", "2: Spin Coating", "", stuck);
+  assert.deepEqual(items.map((i) => [i.kind, i.text]), [["note", "spin coating at 3000"], ["failed", "Not read: a recording has no text"], ["piece", "then annealing"], ["failed", "Not read: a recording has no text"], ["pending", ""]]);
+  const unlisted = { ...saved, entryId: "new" };
+  assert.equal(chatItems(NOTES, [unlisted], "d1", "2: Spin Coating", "", stuck).some((i) => i.kind === "thinking"), false);
 });
 
 test("a recording saved but not yet in the notes list gets the dots: a run will read it", () => {

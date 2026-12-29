@@ -608,8 +608,8 @@ async function startJob(experiment, decided = new Set()) {
       // the job running now, if any, is not this page's
       forget();
       // 409: a job runs already (another tab), its progress is shown;
-      // 422: an input is not ready (a recording being transcribed), the
-      // next inputs list starts the job
+      // 422: an input is not ready (a recording being transcribed): the
+      // inputs list with its text starts the job
       if (res.status !== 409 && res.status !== 422) {
         const detail = await errorDetail(res);
         if (shown(experiment)) {

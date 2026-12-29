@@ -3,6 +3,7 @@
 // piece by piece, the piece being spoken), sand's replies on the left.
 // Pure functions: tested with node.
 
+import { problemLines } from "./edit-logic.js";
 import { GAP, GREETINGS, NAMES } from "./voice/commands.js";
 
 // a wake word that ends a stretch of text: "… Hi, Sand." before the request
@@ -26,49 +27,28 @@ const noteBubble = (note) => ({ kind: note.pending ? "pending" : "note", text: n
 
 const spaced = (text) => text.replace(/\s+/g, " ").trim();
 
-// What the edit job made of a note (its report, edit-logic.js
-// reportsByEntry): each edit it is ready to make, with its checks, then
-// what it could not place. Shown in the chat right after the note, so
-// the user hears sand's reading at the bench; deciding stays in the
-// full view (#337). `edited`: the report is of the stored note, and the
-// chat shows the words as heard, which the full view has changed since.
-export function proposalsBubble(report, heard) {
+// What the edit job made of a note (its report): each edit it is ready
+// to make, with its checks, then what it could not place. Deciding
+// stays in the full view (#337). `edited`: the chat shows the words as
+// heard, the report is of the note as changed by hand in the full view.
+function proposalsBubble(report, edited) {
   const lines = [];
   for (const edit of report.ready || []) {
     lines.push({ kind: "edit", text: edit.line });
     for (const check of edit.checks || []) lines.push({ kind: "check", text: "check: " + check });
   }
-  for (const line of problemLines(report)) lines.push({ kind: "problem", text: line });
-  const edited = heard !== null && spaced(heard) !== spaced(report.text || "");
+  for (const line of problemLines(report)) lines.push({ kind: "problem", text: line.trim() });
   return { kind: "proposals", lines, edited, time: "" };
-}
-
-// The preview lines that say no edit was made: an unclear part
-// ("ambiguous", "unsure", "not found") or a refused edit ("✗ not
-// applied"), each with its indented lines. The same as edit-logic.js
-// problemLines, flattened.
-const UNCLEAR = /^(ambiguous|unsure|not found): /;
-function problemLines(report) {
-  const problems = [];
-  let inProblem = false;
-  for (const line of (report.preview || "").split("\n")) {
-    if (!line.startsWith(" ")) inProblem = line.startsWith("? ") || line.startsWith("✗ ") || UNCLEAR.test(line);
-    if (inProblem && line) problems.push(line.trim());
-  }
-  return problems;
 }
 
 // After a note with text: what the job made of it (its report, when it
 // is of these words), the dots while a job runs or the note was saved in
-// this session and no run has read it yet, or the failure of the last
-// run in one line. Nothing for a note no run has seen when none runs.
+// this session and no run has read it yet, or why it is not read, in
+// one line. Nothing for a note no run has seen when none runs.
 function afterNote(note, recording, job) {
   if (note.pending) return [];
   const report = job.reports[note.id];
-  if (report && spaced(report.text || "") === spaced(note.text)) {
-    const heard = recording?.whole ? recording.entries.filter((e) => e.kind === "piece").map((e) => e.text).join(" ") : null;
-    return [proposalsBubble(report, heard)];
-  }
+  if (report && spaced(report.text || "") === spaced(note.text)) return [proposalsBubble(report, Boolean(note.corrected))];
   if (job.running || (recording && !job.error)) return [{ kind: "thinking", text: "", time: "" }];
   if (job.error) return [{ kind: "failed", text: "Not read: " + job.error, time: "" }];
   return [];
@@ -79,7 +59,9 @@ const NO_JOB = { reports: {}, running: false, error: "" };
 // notes: the shown step's stored notes, newest first (labNotes);
 // recordings: this session's, oldest first; draft: the entry id of the
 // shown draft; interim: the words being spoken, not final yet; job: the
-// edit job's reports by note id, whether one runs, the last one's error
+// edit job's reports by note id, whether one runs, and why no run reads
+// the notes ("" for no reason): the last one's error, or a note with
+// no text, which holds every run back
 export function chatItems(notes, recordings, draft, shownLabel, interim, job = NO_JOB) {
   // a step label is in every draft: only this draft's recordings
   recordings = recordings.filter((r) => r.draft === draft);
