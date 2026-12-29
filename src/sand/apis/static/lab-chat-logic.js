@@ -28,8 +28,10 @@ const noteBubble = (note) => ({ kind: note.pending ? "pending" : "note", text: n
 const spaced = (text) => text.replace(/\s+/g, " ").trim();
 
 // What the edit job made of a note (its report): each edit it is ready
-// to make, with its checks, then what it could not place. Deciding
-// stays in the full view (#337). `edited`: the chat shows the words as
+// to make, with its checks, then what it could not place, and why its
+// confirmed edits were not written, when the sheet refused them
+// (`refused`, as the full view says it). Deciding stays in the full
+// view (#337). `edited`: the chat shows the words as
 // heard, the report is of the note as changed by hand in the full view.
 function proposalsBubble(report, edited) {
   const lines = [];
@@ -38,6 +40,7 @@ function proposalsBubble(report, edited) {
     for (const check of edit.checks || []) lines.push({ kind: "check", text: "check: " + check });
   }
   for (const line of problemLines(report)) lines.push({ kind: "problem", text: line.trim() });
+  if (report.refused) lines.push({ kind: "problem", text: "Not written: " + report.refused });
   return { kind: "proposals", lines, edited, time: "" };
 }
 

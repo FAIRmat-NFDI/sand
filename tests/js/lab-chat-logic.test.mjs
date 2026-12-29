@@ -64,6 +64,9 @@ test("what the job made of a note follows it: each edit with its checks, then wh
     { kind: "problem", text: "which column" },
   ]);
   assert.equal(items[2].edited, false);
+  // its confirmed edits the sheet refused to write: said last, as the full view says it
+  const refused = { reports: { b: { ...REPORT, refused: "the sheet changed since the edit was read" } }, running: false, error: "" };
+  assert.deepEqual(chatItems(NOTES, [], "d1", "2: Spin Coating", "", refused)[2].lines.at(-1), { kind: "problem", text: "Not written: the sheet changed since the edit was read" });
   // a note without a report: nothing when no run goes, the dots while one runs
   assert.equal(chatItems(NOTES, [], "d1", "2: Spin Coating", "", { reports: {}, running: false, error: "" }).some((i) => i.kind === "thinking"), false);
   assert.deepEqual(chatItems(NOTES, [], "d1", "2: Spin Coating", "", { reports: {}, running: true, error: "" }).map((i) => i.kind), ["note", "thinking", "note", "thinking", "pending"]);
