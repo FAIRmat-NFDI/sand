@@ -9,13 +9,17 @@ import { GAP, GREETINGS, NAMES } from "./voice/commands.js";
 const WAKE_AT_END = new RegExp(`(?<![a-z])(${GREETINGS})${GAP}(${NAMES})[^a-z]*$`, "i");
 
 // A recording of this session: {draft, entryId, label, running, whole,
-// startedAt, entries: [{kind: "piece", text, marks: [{from, to}]} |
-// {kind: "reply", text, words}]}. `draft` is the entry id of the draft
-// it was made in. Its pieces stay separate bubbles: the one stored text
-// is the full view's. A recording is shown with the step it was made at,
-// or whatever step is shown while it runs.
+// startedAt, thinking, entries: [{kind: "piece", text, marks: [{from,
+// to}]} | {kind: "reply", text, words}]}. `draft` is the entry id of
+// the draft it was made in. Its pieces stay separate bubbles: the one
+// stored text is the full view's. A recording is shown with the step it
+// was made at, or whatever step is shown while it runs. `thinking`: how
+// many readings sand is waiting for; while it runs, the chat shows "…"
+// for them, so the wait for the model is not silence.
 function bubblesOf(recording, time) {
-  return recording.entries.map((entry, i) => ({ ...entry, time: i === 0 ? time : "" }));
+  const bubbles = recording.entries.map((entry, i) => ({ ...entry, time: i === 0 ? time : "" }));
+  if (recording.running && recording.thinking > 0) bubbles.push({ kind: "thinking", text: "", time: "" });
+  return bubbles;
 }
 
 const noteBubble = (note) => ({ kind: note.pending ? "pending" : "note", text: note.text, time: note.datetime });

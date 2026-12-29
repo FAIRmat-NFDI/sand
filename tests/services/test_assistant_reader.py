@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from sand.services.assistant_reader import (
+    TIMEOUT_S,
     Reader,
     ReaderError,
     checked,
@@ -413,6 +414,30 @@ async def test_an_answer_that_cannot_be_read_is_asked_again():
     with pytest.raises(ReaderError):
         await read(READER, 'next', STEPS, 0, called=True, transport=late)
     assert len(seen) == 6  # noqa: PLR2004
+
+
+@pytest.mark.asyncio
+async def test_each_try_gets_the_time_left_so_a_slow_model_is_waited_for_once():
+    """The first try may wait the whole timeout; a fast failure is asked
+    again with what is left. (The request's timeout is checked, no slow
+    model is simulated.)"""
+    seen = []
+    again = answers((500, ''), (200, GOOD), seen=seen)
+    await read(READER, 'next', STEPS, 0, called=True, transport=again)
+    waits = [r.extensions['timeout']['read'] for r in seen]
+    assert TIMEOUT_S - 0.1 < waits[0] <= TIMEOUT_S
+    assert 0 < waits[1] <= waits[0]
+    seen.clear()
+    await read(
+        READER,
+        'x',
+        STEPS,
+        None,
+        called=None,
+        transport=answers((200, GOOD), seen=seen),
+        timeout=90,
+    )
+    assert 89.9 < seen[0].extensions['timeout']['read'] <= 90  # noqa: PLR2004
 
 
 @pytest.mark.asyncio

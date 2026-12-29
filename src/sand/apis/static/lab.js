@@ -98,7 +98,8 @@ function bubble(item) {
       if (part.said) text.append("\u00ab", el("span", "lab-said", part.text), "\u00bb");
       else text.append(part.text);
     }
-  } else text.textContent = item.kind === "pending" ? "transcribing\u2026" : item.text;
+  } else if (item.kind === "thinking") text.append(el("span", "lab-dot"), el("span", "lab-dot"), el("span", "lab-dot"));
+  else text.textContent = item.kind === "pending" ? "transcribing\u2026" : item.text;
   li.append(text);
   if (item.time) li.append(el("span", "lab-bubble-time", noteTime(item.time)));
   return li;
@@ -120,7 +121,7 @@ function recordingOf(conn) {
 // record.js: a recording starts in this draft (its entry id), with the
 // label of its step ("" in the full view)
 export function labChatStarted(conn, draft, label) {
-  recordings.push({ conn, draft, label, startedAt: new Date().toISOString(), running: true, whole: false, entryId: null, entries: [] });
+  recordings.push({ conn, draft, label, startedAt: new Date().toISOString(), running: true, whole: false, entryId: null, thinking: 0, entries: [] });
   recordings = recordings.slice(-KEPT_RECORDINGS);
   interim = "";
   follow = true;
@@ -158,6 +159,15 @@ export function labChatDiscarded(conn) {
 export function labChatSaved(conn, entryId) {
   const recording = recordingOf(conn);
   if (recording) recording.entryId = entryId;
+  renderChat();
+}
+
+// assistant.js: sand asked its reader (on), or got the answer (off):
+// the chat shows "…" meanwhile
+export function chatThinking(conn, on) {
+  const recording = recordingOf(conn);
+  if (!recording) return;
+  recording.thinking = Math.max(0, recording.thinking + (on ? 1 : -1));
   renderChat();
 }
 

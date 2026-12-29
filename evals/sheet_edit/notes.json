@@ -91,20 +91,11 @@
       "id": "note-speed-twice",
       "kind": "mixed",
       "step_label": "2: Spin Coating",
-      "why": "questions with the wake word misheard, then the speed said twice (2,500 rpm, later 1,000 rpi): either reading is defensible, the marked line is sand's",
+      "why": "questions with the wake word misheard, then the speed said twice (2,500 rpm, later 1,000 rpi): the last value stands, and its misheard unit is refused, not guessed: the user sees it and corrects it",
       "text": "What's the material in hi sand? What's the material in name. «And the rotation speed in step three is 3,000 rpm.» I sent with some material name and the speed coating speed... Spin coating speed is 2,500 rpm. Hi sand with some material name. The spin coating speed is I send out the material name. This speed coding speed is 1,000 rpi.",
       "expect": {
-        "edits": [
-          {
-            "step": 2,
-            "column": "Rotation speed",
-            "rows": "all",
-            "new": [
-              "1000",
-              "2500"
-            ]
-          }
-        ]
+        "edits": [],
+        "flagged": [{"step": 2, "column": "Rotation speed"}]
       }
     },
     {

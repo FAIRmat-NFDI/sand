@@ -4,7 +4,7 @@
 
 import { sheetOutline } from "./assistant-logic.js";
 
-const TIMEOUT_MS = 9000; // a little over the server's own limit
+const TIMEOUT_MS = 7000; // a little over the server's own limit (TIMEOUT_S)
 
 // → {for_sand, complete, said, requests}, or {failed: true}: never throws
 // `sure`: sand's own name was heard before the words

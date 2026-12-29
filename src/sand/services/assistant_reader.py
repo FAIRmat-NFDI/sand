@@ -16,10 +16,9 @@ from http import HTTPStatus
 
 import httpx
 
-PROMPT_VERSION = 'v13'
-TIMEOUT_S = 8.0  # for all tries together: the user waits for the answer
-TRY_TIMEOUT_S = 4.0
-TRIES = 3
+PROMPT_VERSION = 'v15'
+TIMEOUT_S = 6.0  # the user waits for the answer; the chat shows the wait
+TRIES = 3  # a fast failure (a server error, no JSON) is asked again
 NOTE_TIMEOUT_S = 90.0  # a saved note, read by the edit job: nobody waits
 SERVER_ERROR = 500
 
@@ -97,7 +96,7 @@ Rules for proposals:
 - No step named: the step on the screen, when one is given above. None given: the one step that has the column; the column in several steps is "unsure", not a guess.
 - "samples": as in a request, with "subbatch": "<as said>" when they name one ("batch B", "second subbatch"); left out when none are named: all samples. "anchor": as in a request ("the volume of the DMSO": "column": "Solvent 1 volume", "anchor": {"column": "Solvent 1 name", "value": "DMSO"}; sand finds the number). The anchor may be a value these same words set just before.
 - "old": the value the sheet shows above for that column, copied; null when it shows none or the samples differ.
-- "from": the words the proposal comes from, copied letter for letter: the value with the name it was said with.
+- "from": the words the proposal comes from, copied letter for letter: one stretch of Said as it stands, the value with the name it was said with, never completed with words from elsewhere ("speed 3500 and annealing time 12 for samples 1 to 5": the first is from "speed 3500"; the samples are a field, not words to add).
 """
 
 BEFORE = (
@@ -521,8 +520,10 @@ async def read(  # noqa: PLR0913
     they came without a call. `transport`: tests. `timeout`: for all
     tries together; the edit job gives a note NOTE_TIMEOUT_S.
 
-    An answer that is no JSON, or a server that fails, is asked again, up
-    to TRIES times within the timeout: the user is waiting."""
+    Each try gets the time left of the timeout: a slow model is given
+    the whole wait once, not a short wait three times. An answer that is
+    no JSON, or a server that fails fast, is asked again, up to TRIES
+    times within the timeout."""
     url, body, headers = request(
         reader, said, steps, shown, called=called, before=before
     )
@@ -533,8 +534,7 @@ async def read(  # noqa: PLR0913
             left = timeout - (time.monotonic() - start)
             if left <= 0:
                 break
-            per_try = TRY_TIMEOUT_S if timeout == TIMEOUT_S else timeout
-            client.timeout = httpx.Timeout(min(per_try, left))
+            client.timeout = httpx.Timeout(left)
             try:
                 answer = await ask(client, url, body, headers)
             except ModelRefused:
