@@ -88,12 +88,10 @@ NOMAD with sand.
 |---|---|---|
 | **Tools** | [git](https://git-scm.com), [uv](https://docs.astral.sh/uv/), [Docker](https://docs.docker.com/get-docker/) | NOMAD's development distribution uses them |
 | **Plugins** | [`nomad-voice-eln`](https://github.com/FAIRmat-NFDI/nomad-voice-eln) | the entry types for sheets, recordings and notes; transcription. **Private repository**: ask for access |
-| | [`nomad-llm-extraction`](https://github.com/FAIRmat-NFDI/nomad-llm-extraction), branch `enforceable-schema` | asks the LLM. Use the branch until [PR #13](https://github.com/FAIRmat-NFDI/nomad-llm-extraction/pull/13) is merged: it sends the provider a schema it can enforce |
 | | [`nomad-gui`](https://pypi.org/project/nomad-gui/) (PyPI) | NOMAD's new GUI. sand has no login of its own: you log in there |
-| **Keys** | the LLM provider's key, e.g. `GEMINI_API_KEY` | reading the updates (the edit job) |
+| **Keys** | `SAND_ASSISTANT_LLM_KEY` | the model that reads your notes and what you say to sand (any server with the OpenAI chat API; Gemini's works): the edit job and the lab view's assistant |
 | | `GROQ_API_KEY` ([Groq](https://groq.com)) | transcribing recordings (Whisper) |
 | | optional: `DEEPGRAM_API_KEY` ([Deepgram](https://deepgram.com)) | the live transcript while recording. Without it there is none, but recordings are still transcribed (Groq) after they stop |
-| | optional: `SAND_ASSISTANT_LLM_KEY` | the lab view's assistant: the model that reads what you say to sand (any server with the OpenAI chat API; Gemini's works). Without it sand does not answer |
 | **sand** | branch `kit_lab` | the sheet editor described here |
 
 ### 1. A local NOMAD with the plugins
@@ -104,9 +102,8 @@ cd nomad-distro-dev
 
 git submodule add -b kit_lab https://github.com/FAIRmat-NFDI/sand.git packages/sand
 git submodule add https://github.com/FAIRmat-NFDI/nomad-voice-eln.git packages/nomad-voice-eln
-git submodule add -b enforceable-schema https://github.com/FAIRmat-NFDI/nomad-llm-extraction.git packages/nomad-llm-extraction
 
-uv add packages/sand packages/nomad-voice-eln packages/nomad-llm-extraction nomad-gui
+uv add packages/sand packages/nomad-voice-eln nomad-gui
 ```
 
 `uv add` installs them editable: a code change needs a restart, not a
@@ -133,12 +130,8 @@ plugins:
       - nomad_voice_eln.parsers:parser_entry_point
       - nomad_voice_eln.actions.transcribe:transcribe_action_entry_point
       - nomad_voice_eln.actions.record_note:record_note_action_entry_point
-      # the LLM call the edit job makes
-      - nomad_llm_extraction.actions:llm_extractor_action_entry_point
     options:
       sand.apis:sand_api:
-        # LiteLLM's name of the model; its provider's key goes to the worker
-        llm_model_name: 'gemini/gemini-2.5-flash'
         # this NOMAD's API, as the server reaches it
         nomad_base_url: 'http://localhost:8000/nomad-oasis/api/v1'
         # optional, the live transcript while recording (Deepgram).
@@ -148,25 +141,24 @@ plugins:
         deepgram_model: 'nova-3'
         # default of the page's "save live transcript" toggle
         store_live_transcript: false
-        # optional, the lab view's assistant ("hi sand, go to step 5"):
-        # the model that reads what was said, on any server with the
-        # OpenAI chat API. The key: SAND_ASSISTANT_LLM_KEY where
-        # `poe start` runs, or here as assistant_llm_api_key: '...'.
-        # No URL or model = sand does not answer.
+        # sand's model: it reads the notes (the edit job) and what is
+        # said to sand in the lab view ("hi sand, go to step 5"), on any
+        # server with the OpenAI chat API. The key: SAND_ASSISTANT_LLM_KEY
+        # where `poe start` and `poe cpuworker` run, or here as
+        # assistant_llm_api_key: '...'. No URL or model = no edit job and
+        # sand does not answer.
         assistant_llm_url: 'https://generativelanguage.googleapis.com/v1beta/openai'
         assistant_llm_model: 'gemini-2.5-flash'
 ```
 
-**Where each key goes.** Only the Deepgram key and the assistant's can
-be in `nomad.yaml`; the others are read from the environment only, so a
-key for them in `nomad.yaml` is ignored.
+**Where each key goes.** Only the Deepgram key and the model's can be
+in `nomad.yaml`; the Groq key is read from the environment only.
 
 | Key | Read by | Where |
 |---|---|---|
-| the LLM's, e.g. `GEMINI_API_KEY` | the CPU worker (LiteLLM) | environment of `poe cpuworker` only |
+| the model's | the app and the CPU worker (sand) | `assistant_llm_api_key` in `nomad.yaml`, else `SAND_ASSISTANT_LLM_KEY` in the environment of `poe start` and of `poe cpuworker` |
 | `GROQ_API_KEY` | the CPU worker (nomad-voice-eln) | environment of `poe cpuworker` only |
 | Deepgram | the app (sand) | `deepgram_api_key` in `nomad.yaml`, else `DEEPGRAM_API_KEY` in the environment of `poe start` |
-| the assistant's model | the app (sand) | `assistant_llm_api_key` in `nomad.yaml`, else `SAND_ASSISTANT_LLM_KEY` in the environment of `poe start`. With Gemini it is the same key as `GEMINI_API_KEY`, under this name |
 
 > [!WARNING]
 > Do not commit real keys. A `nomad.yaml` holding the Deepgram key stays
@@ -181,12 +173,12 @@ Each in its own terminal, from the root of `nomad-distro-dev`:
 docker compose up -d
 
 # 2. NOMAD itself: the API, the GUI and sand's page
+export SAND_ASSISTANT_LLM_KEY=...  # the model: the lab view's assistant asks it from here
 export DEEPGRAM_API_KEY=...     # optional: the live transcript runs here
-export SAND_ASSISTANT_LLM_KEY=...  # optional: the lab view's assistant asks its model from here
 uv run poe start
 
-# 3. the action worker: transcription, the edit job and its LLM calls
-export GEMINI_API_KEY=...       # the key of llm_model_name's provider
+# 3. the action worker: transcription and the edit job
+export SAND_ASSISTANT_LLM_KEY=...  # the model: the edit job asks it from here
 export GROQ_API_KEY=...         # transcription
 uv run poe cpuworker
 ```

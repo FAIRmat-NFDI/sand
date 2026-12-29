@@ -6,6 +6,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
+import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[2] / 'evals' / 'sheet_edit'))
@@ -21,7 +22,6 @@ from sand.sheet_edit.edits import (  # noqa: E402
     NotFound,
     ProposedEdits,
     Samples,
-    Unreadable,
 )
 
 CASES = rt.HERE / 'testcases.json'
@@ -131,7 +131,7 @@ def test_the_judge_wants_a_refusal_where_the_case_asks_one(cases, synthetic_xlsx
         case, interpret_instruction(case.text, synthetic_xlsx, lambda t, c: silent)
     )
     assert not verdict.ok
-    assert verdict.notes == ['expected not_found or disputed, got no unresolved item']
+    assert verdict.notes == ['expected not_found or unsure, got no unresolved item']
 
 
 def test_a_flagged_column_that_gets_written_fails_the_case(
@@ -247,21 +247,11 @@ def test_text_is_compared_the_way_the_job_accepts_it(cases, catalog, synthetic_x
     assert verdict.ok
 
 
-def test_the_model_giving_up_is_unreadable_and_a_bad_answer_fails_the_job(
-    cases, synthetic_xlsx
-):
+def test_a_reader_that_fails_fails_the_case(cases, synthetic_xlsx):
     case = next(c for c in cases if c.id == 'range')
 
-    def gives_up(name, system, text, schema):
-        raise rt.ModelGaveUp(rt.GAVE_UP)
-
-    (verdict,) = rt.run([case], synthetic_xlsx, gives_up)
-    assert verdict.flagged == 1 and not verdict.failed
-    assert 'could not propose an edit' in verdict.preview
-    assert rt.GAVE_UP in verdict.preview
-
-    def not_json(name, system, text, schema):
-        raise rt.JobWouldFail('the answer is not JSON')
+    def not_json(name, said, steps, shown):
+        raise rt.ReadFailed('the model did not answer in JSON')
 
     (verdict,) = rt.run([case], synthetic_xlsx, not_json)
     assert verdict.failed and not verdict.ok
@@ -270,16 +260,69 @@ def test_the_model_giving_up_is_unreadable_and_a_bad_answer_fails_the_job(
         rt.run([case], synthetic_xlsx, not_json, only='nope')
 
 
-def test_each_pass_is_asked_under_the_case_id(cases, synthetic_xlsx):
+def test_the_case_is_asked_under_its_id_with_the_outline_and_the_step(
+    cases, synthetic_xlsx
+):
     case = next(c for c in cases if c.id == 'range')
-    names = []
+    seen = []
 
-    def records(name, system, text, schema):
-        names.append(name)
-        raise rt.ModelGaveUp(rt.GAVE_UP)
+    def records(name, said, steps, shown):
+        seen.append((name, said, shown, steps[2]['columns'][8]))
+        return {'proposals': [], 'unsure': []}
 
     rt.run([case], synthetic_xlsx, records)
-    assert names == ['range.first', 'range.second']
+    (call,) = seen
+    assert call[:3] == ('range', case.text, None)
+    assert call[3] == 'Rotation speed [rpm] = 3000'
+
+
+def test_the_cached_reader_asks_once_per_prompt(tmp_path, lab_catalog):
+    """The job's request, kept by model and prompt; a changed prompt or
+    model asks again; a refusal stops the run; a failure is not kept."""
+    seen = []
+    replies = [
+        httpx.Response(200, json=_said({'proposals': [], 'unsure': []})),
+        httpx.Response(200, json=_said({'proposals': [], 'unsure': []})),
+        httpx.Response(401, json={}),
+        httpx.Response(500, json={}),
+        httpx.Response(500, json={}),
+        httpx.Response(500, json={}),
+    ]
+
+    def server(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return replies.pop(0)
+
+    reader = rt.Reader(url='http://model/v1', model='some/flash', api_key='KEY')
+    call = rt.cached_reader(reader, tmp_path, transport=httpx.MockTransport(server))
+    steps = rt.outline(lab_catalog)
+    got = call('one', 'speed 4000', steps, 3)
+    assert got['proposals'] == [] and got['requests'] == []
+    assert len(seen) == 1
+    assert seen[0]['model'] == 'some/flash'
+    assert seen[0]['temperature'] == 0
+    assert 'The step on the screen now: step 3' in seen[0]['messages'][0]['content']
+    # the same question: the kept answer, no call; another step: a call
+    call('one', 'speed 4000', steps, 3)
+    assert len(seen) == 1
+    call('two', 'speed 4000', steps, 2)
+    assert len(seen) == 2  # noqa: PLR2004
+    kept = json.loads((tmp_path / 'flash' / 'one.json').read_text())
+    assert (kept['model'], kept['said'], kept['prompt_version']) == (
+        'some/flash',
+        'speed 4000',
+        rt.PROMPT_VERSION,
+    )
+    with pytest.raises(rt.ModelRefused):
+        call('three', 'speed 4000', steps, 1)
+    with pytest.raises(rt.ReadFailed):
+        call('four', 'speed 4000', steps, 4)
+    assert not (tmp_path / 'flash' / 'four.json').exists()
+    assert len(seen) == 3 + rt.TRIES
+
+
+def _said(answer: dict) -> dict:
+    return {'choices': [{'message': {'content': json.dumps(answer)}}]}
 
 
 def test_a_flagged_column_dropped_in_silence_fails(cases, synthetic_xlsx):
@@ -300,18 +343,15 @@ def test_a_flagged_column_dropped_in_silence_fails(cases, synthetic_xlsx):
 
 
 def test_the_cache_is_reused_only_for_the_same_question(tmp_path):
-    slot = tmp_path / 'range.first.json'
-    rt.keep(slot, 'gemini/flash', 'step 2', answer={'edits': [], 'unresolved': []})
-    assert rt.reusable(slot, 'gemini/flash', 'step 2')['answer']['edits'] == []
-    assert rt.reusable(slot, 'openai/flash', 'step 2') is None
-    assert rt.reusable(slot, 'gemini/flash', 'step 3') is None
+    slot = tmp_path / 'range.json'
+    body = {'messages': [{'content': 'sheet\nstep 2\nSaid: speed 4000'}]}
+    other = {'messages': [{'content': 'sheet\nstep 3\nSaid: speed 4000'}]}
+    rt.keep(slot, 'gemini/flash', 'speed 4000', body, {'proposals': []})
+    assert rt.reusable(slot, 'gemini/flash', body) == {'proposals': []}
+    assert rt.reusable(slot, 'openai/flash', body) is None
     # the same words on two steps are two questions
-    asked = rt._asked(
-        'table\nWorking on step: 2: Spin Coating\nInstruction: speed 4000'
-    )
-    assert asked == 'Working on step: 2: Spin Coating\nInstruction: speed 4000'
-    assert rt._asked('table\nInstruction: speed 4000') == 'speed 4000'
-    assert rt.reusable(tmp_path / 'none.json', 'gemini/flash', 'step 2') is None
+    assert rt.reusable(slot, 'gemini/flash', other) is None
+    assert rt.reusable(tmp_path / 'none.json', 'gemini/flash', body) is None
 
 
 def test_an_edit_that_needs_a_check_fails_without_one(cases, catalog, synthetic_xlsx):
@@ -534,18 +574,6 @@ def test_the_report_counts_by_kind_and_what_was_asked_back(
         ),
     )
     assert asked.ok and asked.asked_back == 1
-    gave_up = rt.judge(
-        nothing,
-        interpret_instruction(
-            nothing.text,
-            lab_xlsx,
-            lambda t, c: ProposedEdits(
-                edits=[],
-                unresolved=[Unreadable(reason='unreadable', detail='x', said='so')],
-            ),
-        ),
-    )
-    assert gave_up.asked_back == 0
     report = rt.report([quiet, asked])
     assert 'asked back 1 times' in report
     assert 'nothing' in report.splitlines()[-1]
@@ -561,16 +589,26 @@ def test_cases_without_a_kind_make_no_kind_table(cases, catalog, synthetic_xlsx)
     assert rt.by_kind([verdict]) == []
 
 
-def test_the_step_on_the_screen_reaches_both_passes(lab_catalog):
+def test_the_step_on_the_screen_reaches_the_reader(lab_catalog):
     seen = []
 
-    def call(name, system, text, schema):
-        seen.append(text)
-        return json.dumps({'edits': [], 'unresolved': []})
+    def call(name, said, steps, shown):
+        seen.append(shown)
+        return {
+            'proposals': [
+                {
+                    'step': 3,
+                    'column': 'Rotation speed [rpm]',
+                    'value': '4000',
+                    'from': 'rotation speed 4000',
+                }
+            ],
+            'unsure': [],
+        }
 
-    rt.asking(call, 'x', '3: Spin Coating')('rotation speed 4000', lab_catalog)
-    assert len(seen) == len(rt.PASSES)
-    assert all('Working on step: 3: Spin Coating\n' in t for t in seen)
-    seen.clear()
-    rt.asking(call, 'x')('rotation speed 4000', lab_catalog)
-    assert not any('Working on step' in t for t in seen)
+    got = rt.reading(call, 'x', '3: Spin Coating')('rotation speed 4000', lab_catalog)
+    assert seen == [3]
+    (edit,) = got.edits
+    assert edit.target == rt.column_id(3, 'Rotation speed', lab_catalog)
+    rt.reading(call, 'x')('rotation speed 4000', lab_catalog)
+    assert seen == [3, None]

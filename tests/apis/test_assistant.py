@@ -35,6 +35,8 @@ async def test_the_words_are_read_and_the_requests_returned(monkeypatch):
         'complete': True,
         'said': 'go to step two',
         'requests': [GO],
+        'proposals': [],
+        'unsure': [],
         'seconds': 0.4,
     }
 

@@ -1,21 +1,21 @@
 """Measure the sheet editor against the real model.
 
-Every case of testcases.json, on the synthetic sheet, is run through `interpret_instruction`,
-the function the edit job runs, with the model answering the two passes
-the way the job's worker asks it (nomad-llm-extraction's engine, the
-same prompt, schema and temperature, the same retries). What comes out
-is compared with what the case expects: the edits (column, samples,
-value, and whether a word check must mark it) that must be ready, the columns that must be flagged (refused or
-left unresolved, never written), the unresolved kinds that must be said.
+Every case of testcases.json, on the synthetic sheet, is run through
+`interpret_instruction`, the function the edit job runs, with the reader
+(services/assistant_reader.py) asked exactly as the job asks it: the
+same prompt, the sheet with its values, the step on the screen, one
+call. What comes out is compared with what the case expects: the edits
+(column, samples, value, and whether a word check must mark it) that
+must be ready, the columns that must be flagged (refused or left
+unresolved, never written), the unresolved kinds that must be said.
 
-    ~/fairmat/nomad-distro-dev/.venv/bin/python \\
-        evals/sheet_edit/run_testcases.py [--only ID] [--model gemini/...]
+    SAND_ASSISTANT_LLM_KEY=... uv run python evals/sheet_edit/run_testcases.py \
+        [--only ID] [--url https://.../v1 --model gemini-2.5-flash] [--notes]
 
-Run with the distribution's Python: the engine is installed there, and
-sand too (editable, so this checkout's code runs). Not `uv run` in the
-distribution, which may sync it. The provider's key comes from the shell
-(GEMINI_API_KEY, read by the engine, never by this script). Every answer is kept as cache/<model>/<case id>.<pass>.json,
-so a rerun only asks the questions whose prompt changed. Never run in CI.
+Without --url and --model the reader is sand's, from the distribution's
+nomad.yaml (then run it with the distribution's Python). Every answer is
+kept as cache/<model>/<case id>.json, so a rerun only asks the questions
+whose prompt changed. Never run in CI.
 
 `--notes` runs notes.json instead: lab notes as the transcriber wrote
 them (narration, questions to sand, dictation, corrections), each with
@@ -27,7 +27,7 @@ back (unresolved items), which a chat would show as questions.
 from __future__ import annotations
 
 import argparse
-import copy
+import asyncio
 import json
 import os
 import sys
@@ -39,28 +39,36 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / 'tests' / 'sheet_edit'))  # the synthetic sheet
 
+import httpx  # noqa: E402
 from synthetic_sheet import build as synthetic  # noqa: E402
 from synthetic_sheet import build_lab  # noqa: E402
 
+from sand.services.assistant_reader import (  # noqa: E402
+    NOTE_TIMEOUT_S,
+    PROMPT_VERSION,
+    TRIES,
+    ModelRefused,
+    Reader,
+    ReaderError,
+    ask,
+    checked,
+    request,
+)
 from sand.sheet_edit.apply import (  # noqa: E402
     Interpretation,
     Resolve,
     interpret_instruction,
 )
 from sand.sheet_edit.catalog import Catalog, build  # noqa: E402
-from sand.sheet_edit.edits import Unreadable  # noqa: E402
 from sand.sheet_edit.ground import Grounded, Refused, same_value  # noqa: E402
-from sand.sheet_edit.resolve import (  # noqa: E402
-    PROMPT_VERSION,
-    agree,
+from sand.sheet_edit.propose import (  # noqa: E402
     known_step,
-    prompts,
-    read_answer,
+    outline,
+    proposed,
+    shown_position,
 )
+from sand.sheet_edit.workbook import sha256  # noqa: E402
 
-TEMPERATURE = 0  # the job's (actions/edit/workflows.py)
-MAX_RETRIES = 3  # the extraction workflow's max_retry_attempts
-GAVE_UP = 'Max retry attempts reached.'  # its message after the last retry
 INFO = 'Experiment Info'
 
 # the plan's gate before KIT uses it
@@ -235,16 +243,8 @@ class Verdict:
 
 
 def judge(case: Case, result: Interpretation) -> Verdict:
-    # the page hides why an answer was unreadable; the eval shows it
-    why = [
-        f'  ({u.detail})'
-        for u in result.proposal.unresolved
-        if isinstance(u, Unreadable)
-    ]
-    v = Verdict(case, preview='\n'.join([result.preview, *why]))
-    v.asked_back = sum(
-        not isinstance(u, Unreadable) for u in result.proposal.unresolved
-    )
+    v = Verdict(case, preview=result.preview)
+    v.asked_back = len(result.proposal.unresolved)
     ready = list(result.ready.values())
     refused = {r.edit.target for r in result.results if isinstance(r, Refused)}
     kinds = {u.reason for u in result.proposal.unresolved}
@@ -343,22 +343,13 @@ def _dropped_in_silence(
 
 
 def _unresolved_about(target: str, result: Interpretation) -> bool:
-    """An unresolved item that covers this column: an unreadable answer
-    covers everything; disputed readings and ambiguous candidates name
-    their columns. A not-found about other words covers nothing."""
-    for u in result.proposal.unresolved:
-        if u.reason == 'unreadable':
-            return True
-        if u.reason == 'disputed' and (
-            any(e.target == target for e in u.edits())
-            or any(
-                target in getattr(t, 'candidates', ()) for t in [*u.first, *u.second]
-            )
-        ):
-            return True
-        if u.reason == 'ambiguous' and target in u.candidates:
-            return True
-    return False
+    """An unresolved item that covers this column: ambiguous candidates
+    name their columns. A not-found or unsure about other words covers
+    nothing."""
+    return any(
+        u.reason == 'ambiguous' and target in u.candidates
+        for u in result.proposal.unresolved
+    )
 
 
 def _same(got: Grounded, want: Expected) -> bool:
@@ -490,145 +481,112 @@ def report(verdicts: list[Verdict]) -> str:
 # --- the model ------------------------------------------------------------------
 
 
-class ModelGaveUp(Exception):
-    """No answer fit the schema in MAX_RETRIES: the worker's
-    'Max retry attempts reached.', an unreadable opinion."""
+class ReadFailed(Exception):
+    """The reader could not answer (unreachable, slow, no JSON after its
+    tries): the job's activity would be retried, here the case fails."""
 
 
-class JobWouldFail(Exception):
-    """What fails the whole job on the worker: an empty answer, an answer
-    that is not JSON, the provider unreachable."""
+# (the slot's name, the words, the outline with values, the step shown) ->
+# the reader's checked answer
+Reading = Callable[[str, str, list[dict], int | None], dict]
 
 
-# (the slot's name, system prompt, user text, schema) -> the answer text
-Ask = Callable[[str, str, str, dict], str]
-PASSES = {False: 'first', True: 'second'}  # resolve.py's two opinions
-
-
-def cached_model(model: str, cache: Path) -> Ask:
-    """The job's way of asking: the extraction library's engine, the two
-    prompts joined as the worker joins them, temperature 0, the answer
-    parsed and checked against the schema, the worker's retries with its
-    wording. Each answer, or giving up, is kept as
-    cache/<model>/<case id>.<pass>.json, reused while its model,
-    instruction and PROMPT_VERSION (bumped on every prompt change) are
-    the same."""
-    from nomad_llm_extraction.pipeline.schema_filling.llm_engine import LiteLLMEngine
-    from nomad_llm_extraction.utils.utils import validate_with_schema
-
-    engine = LiteLLMEngine(model_name=model)
-    folder = cache / model.rpartition('/')[2]
+def cached_reader(
+    reader: Reader, cache: Path, transport: httpx.AsyncBaseTransport | None = None
+) -> Reading:
+    """The job's way of asking: the reader's own request (prompt, model,
+    temperature 0, JSON mode), the answer checked into its shape. The
+    model's JSON is kept as cache/<model>/<slot>.json and reused while
+    the model, the prompt and PROMPT_VERSION are the same. A server that
+    refuses (a wrong key) stops the run; one that fails is asked TRIES
+    times, then the case fails and nothing is kept. `transport`: tests."""
+    folder = cache / reader.model.rpartition('/')[2]
     folder.mkdir(parents=True, exist_ok=True)
 
-    def call(name: str, system: str, text: str, schema: dict) -> str:
-        prompt = f'{system}\n\n{text}'
-        said = _asked(text)
+    def call(name: str, said: str, steps: list[dict], shown: int | None) -> dict:
+        url, body, headers = request(reader, said, steps, shown, called=None)
         slot = folder / f'{name}.json'
-        kept = reusable(slot, model, said)
-        if kept is not None:
-            if kept.get('error'):
-                raise ModelGaveUp(kept['error'])
-            return json.dumps(kept['answer'])
-        retry = ''
-        raw = ''
-        for _ in range(MAX_RETRIES):
-            try:
-                # a copy: litellm rewrites the schema in place for Gemini
-                # (anyOf null -> nullable), which would fail every null
-                # in the answer below. The worker's activities each get
-                # their own copy through Temporal.
-                raw = engine.generate(
-                    prompt + retry, copy.deepcopy(schema), {'temperature': TEMPERATURE}
-                )
-            except Exception as why:
-                raise JobWouldFail(f'the model call failed: {why}') from why
-            if not raw:
-                raise JobWouldFail('the model answered nothing')
-            try:
-                data = json.loads(raw)
-            except json.JSONDecodeError as why:
-                raise JobWouldFail(f'the answer is not JSON: {why}') from why
-            valid, message = validate_with_schema(data, schema)
-            if valid:
-                keep(slot, model, said, answer=data)
-                return json.dumps(data)
-            retry += (
-                f'\n\nPrevious attempt output:\n{raw}\n\nNote: The previous '
-                f'attempt resulted in an error: ValidationError: {message}. '
-                'Please try again and ensure the output adheres to the schema.'
-            )
-        keep(slot, model, said, error=GAVE_UP, raw=raw)
-        raise ModelGaveUp(GAVE_UP)
+        kept = reusable(slot, reader.model, body)
+        if kept is None:
+            kept = asyncio.run(_asked(url, body, headers, transport))
+            keep(slot, reader.model, said, body, kept)
+        return checked(kept, said)
 
     return call
 
 
-def _asked(text: str) -> str:
-    """What the user text holds beside the table: the step on the screen,
-    when there is one, and the instruction. The cache key, as the job's
-    `words_key` has both."""
-    marker = 'Working on step: '
-    at = text.rfind(marker)
-    return text[at:] if at >= 0 else text.rpartition('Instruction: ')[2]
+async def _asked(
+    url: str, body: dict, headers: dict, transport: httpx.AsyncBaseTransport | None
+) -> dict:
+    failure: Exception = ReadFailed('the model was not asked')
+    async with httpx.AsyncClient(
+        transport=transport, timeout=httpx.Timeout(NOTE_TIMEOUT_S)
+    ) as client:
+        for _ in range(TRIES):
+            try:
+                return await ask(client, url, body, headers)
+            except ModelRefused:
+                raise
+            except ReaderError as exc:
+                failure = exc
+    raise ReadFailed(str(failure))
 
 
-def reusable(slot: Path, model: str, said: str) -> dict | None:
-    """The kept answer, if it was asked of this model, with this
-    instruction and these prompts."""
+def prompt_key(body: dict) -> str:
+    return sha256(body['messages'][0]['content'].encode())[:16]
+
+
+def reusable(slot: Path, model: str, body: dict) -> dict | None:
+    """The kept answer, if it was asked of this model with this prompt."""
     if not slot.exists():
         return None
     kept = json.loads(slot.read_text())
-    same = (kept.get('model'), kept.get('instruction'), kept.get('prompt_version'))
-    return kept if same == (model, said, PROMPT_VERSION) else None
+    same = (kept.get('model'), kept.get('prompt_version'), kept.get('prompt'))
+    return (
+        kept.get('answer')
+        if same == (model, PROMPT_VERSION, prompt_key(body))
+        else None
+    )
 
 
-def keep(slot: Path, model: str, said: str, **kept: object) -> None:
-    """One cached answer, readable: the instruction, the answer as JSON."""
-    head = {'model': model, 'prompt_version': PROMPT_VERSION, 'instruction': said}
-    if isinstance(kept.get('raw'), str):
-        try:  # a failed answer that is still JSON reads as JSON
-            kept['raw'] = json.loads(kept['raw'])
-        except json.JSONDecodeError:
-            pass
-    slot.write_text(json.dumps({**head, **kept}, indent=2, ensure_ascii=False) + '\n')
+def keep(slot: Path, model: str, said: str, body: dict, answer: dict) -> None:
+    """One cached answer, readable: the words, the model's JSON."""
+    kept = {
+        'model': model,
+        'prompt_version': PROMPT_VERSION,
+        'prompt': prompt_key(body),
+        'said': said,
+        'answer': answer,
+    }
+    slot.write_text(json.dumps(kept, indent=2, ensure_ascii=False) + '\n')
 
 
-def asking(call: Ask, case_id: str, step: str = '') -> Resolve:
-    """The worker's resolve for one case: the two prompts, each answer
-    read, a model that gave up an unreadable opinion, the opinions agreed.
-    `step`: the step on the screen, as the job tells the model."""
+def reading(call: Reading, case_id: str, step: str = '') -> Resolve:
+    """The worker's resolve for one case: the reader asked with the
+    sheet's outline and the step on the screen, its proposals tied to
+    the sheet (propose.py)."""
 
     def ask(text: str, catalog: Catalog):
-        opinions = []
-        for p in prompts(text, catalog, step):
-            name = f'{case_id}.{PASSES[p.second_opinion]}'
-            try:
-                answer = call(name, p.system, p.text, p.schema)
-            except ModelGaveUp as why:
-                opinions.append(
-                    Unreadable(reason='unreadable', detail=str(why), said=text)
-                )
-            else:
-                opinions.append(read_answer(answer, text, catalog))
-        return agree(opinions, catalog)
+        answer = call(case_id, text, outline(catalog), shown_position(step, catalog))
+        return proposed(answer, catalog)
 
     return ask
 
 
 def run(
-    cases: list[Case], sheet: bytes, call: Ask, only: str | None = None
+    cases: list[Case], sheet: bytes, call: Reading, only: str | None = None
 ) -> list[Verdict]:
     chosen = [c for c in cases if only is None or c.id == only]
     if not chosen:
         raise ValueError(f'no case {only!r}')
     verdicts = []
     for number, case in enumerate(chosen, 1):
-        # progress on stderr: a case is two model calls, a few seconds
+        # progress on stderr: a case is one model call, a few seconds
         print(f'{number}/{len(chosen)} {case.id}', file=sys.stderr, flush=True)
-        ask = asking(call, case.id, case.step)
+        ask = reading(call, case.id, case.step)
         try:
             verdicts.append(judge(case, interpret_instruction(case.text, sheet, ask)))
-        except JobWouldFail as why:
+        except ReadFailed as why:
             v = Verdict(case, missed=len(case.edits), failed=str(why))
             v.refused_ok = not case.unresolved
             v.notes.append(f'the job would fail: {why}')
@@ -636,23 +594,34 @@ def run(
     return verdicts
 
 
-def configured_model() -> str:
-    """The job's model, from the distribution's nomad.yaml: this runs on
-    the distribution's .venv, whose parent folder holds it."""
+def configured_reader(url: str | None, model: str | None) -> Reader:
+    """The reader to ask: the one given, else sand's from the
+    distribution's nomad.yaml (this then runs on the distribution's
+    .venv, whose parent folder holds it). The key comes from
+    SAND_ASSISTANT_LLM_KEY either way."""
+    key = os.environ.get('SAND_ASSISTANT_LLM_KEY', '')
+    if url and model:
+        return Reader(url=url, model=model, api_key=key)
     distro = Path(sys.prefix).parent / 'nomad.yaml'
     if 'NOMAD_CONFIG' not in os.environ and distro.exists():
         os.environ['NOMAD_CONFIG'] = str(distro)
     from nomad.config import config
 
-    from sand.actions.common import llm_model_name
+    from sand.actions.common import assistant_reader
 
     config.load_plugins()  # NOMAD loads them at startup, a script must ask
-    return llm_model_name()
+    reader = assistant_reader()
+    if url or model:
+        reader = Reader(url=url or reader.url, model=model or reader.model, api_key=key)
+    if not reader.available:
+        raise SystemExit('no reader: give --url and --model, or set them in nomad.yaml')
+    return reader
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('--model', help="default: the job's, from nomad.yaml")
+    parser.add_argument('--url', help="the model server's base; default: nomad.yaml")
+    parser.add_argument('--model', help="the model's name; default: nomad.yaml")
     parser.add_argument('--only', help='run this one case')
     parser.add_argument(
         '--notes', action='store_true', help='notes.json on the lab layout'
@@ -668,9 +637,9 @@ def main(argv: list[str] | None = None) -> int:
     cases = load_cases(HERE / file, build(sheet))
     if args.only and all(c.id != args.only for c in cases):
         parser.error(f'no case {args.only!r}; ids: {", ".join(c.id for c in cases)}')
-    model = args.model or configured_model()
-    print(f'model {model}', file=sys.stderr, flush=True)
-    verdicts = run(cases, sheet, cached_model(model, HERE / 'cache'), args.only)
+    reader = configured_reader(args.url, args.model)
+    print(f'model {reader.model} at {reader.url}', file=sys.stderr, flush=True)
+    verdicts = run(cases, sheet, cached_reader(reader, HERE / 'cache'), args.only)
     print(report(verdicts))
     return 0 if all(v.ok for v in verdicts) else 1
 

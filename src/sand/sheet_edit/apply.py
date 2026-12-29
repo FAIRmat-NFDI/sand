@@ -41,8 +41,8 @@ from sand.sheet_edit.coverage import coverage
 from sand.sheet_edit.edits import ProposedEdits
 from sand.sheet_edit.ground import Grounded, Refused, ground
 from sand.sheet_edit.preview import edit_summary, preview
+from sand.sheet_edit.propose import known_step
 from sand.sheet_edit.reads import Reads, holds, reads_of
-from sand.sheet_edit.resolve import known_step
 from sand.sheet_edit.workbook import CellChange, sha256
 from sand.sheet_edit.write import Write, WriteRefused, write_cells
 
@@ -247,7 +247,7 @@ def apply_all(  # noqa: PLR0913
     entry ids), so two inputs showing the same edit are decided apart.
     `steps_of` are the inputs' labels: one that is a step of the sheet is
     the step the note was made on. It is in the cache key only: `resolve`
-    is not given it, the job asks the model itself (resolve.prompts)."""
+    is not given it, the job asks the reader itself (propose.py)."""
     steps: list[Step] = []
     preview = written = original
     taken: set[str] = set()  # confirmed keys an earlier input holds

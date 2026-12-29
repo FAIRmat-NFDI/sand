@@ -49,10 +49,25 @@ from sand.sheet_edit.workbook import sha256
 from sand.sheet_store import NotStored, SheetStore
 
 
+def cache_version() -> str:
+    """What a cached answer depends on: the reader's prompt and the
+    mapping of its proposals to edits."""
+    from sand.services.assistant_reader import PROMPT_VERSION
+    from sand.sheet_edit.propose import PROPOSE_VERSION
+
+    return f'{PROMPT_VERSION}+{PROPOSE_VERSION}'
+
+
 @activity.defn
 async def collect_edit_inputs(data: EditInput) -> dict:
     """The collection's inputs in order, the confirmations so far and the
     model to ask. Input problems are the user's to fix: non-retryable."""
+    reader = common.assistant_reader()
+    if not reader.available:
+        raise ApplicationError(
+            'sand has no model: set assistant_llm_url and assistant_llm_model',
+            non_retryable=True,
+        )
     collections = common.collections_service()
     input_service = common.inputs_service()
     async with collections.build_client(common.user_token(data.user_id)) as client:
@@ -86,7 +101,7 @@ async def collect_edit_inputs(data: EditInput) -> dict:
         'labels': [i.label for i in inputs],
         'confirmations': confirmed,
         'rejections': rejected,
-        'llm_model_name': common.llm_model_name(),
+        'llm_model_name': reader.model,
     }
 
 
@@ -126,96 +141,86 @@ async def replay_cached_inputs(data: ReplayInput) -> dict:
 
 @activity.defn
 async def prepare_input(data: PrepareInput) -> dict:
-    """The two prompts for one input, against the sheet the earlier inputs
-    left; or nothing to ask, when an answer to these words holds on this
-    sheet (apply.py)."""
+    """Whether the model must read this input: no answer to these words
+    holds on the sheet the earlier inputs left (apply.py)."""
     from sand.sheet_edit.catalog import build
-    from sand.sheet_edit.resolve import prompts
 
     files = await _read_files(data)
     steps = _apply_inputs_from_cache(files, data.texts[: data.number - 1], data)
     catalog = build(_sheet_before(files, steps))
-    if not _to_read(files, data, steps, catalog):
-        return {'prompts': []}
-    return {
-        'prompts': [
-            {'system': p.system, 'text': p.text, 'schema': p.schema}
-            for p in prompts(_text(data), catalog, _step(data, catalog))
-        ],
-    }
+    return {'read': _to_read(files, data, steps, catalog)}
 
 
 @activity.defn
-async def agree_cache_and_apply_input(data: ApplyInput) -> dict:
-    """Agree the answers, cache the proposal, apply the input (its
-    confirmed edits are written) and report what the user sees."""
+async def read_and_apply_input(data: ApplyInput) -> dict:
+    """The reader's proposals for the input (unless a cached answer still
+    holds), cached; the input applied (its confirmed edits are written)
+    and what the user sees reported."""
+    from sand.services.assistant_reader import (
+        NOTE_TIMEOUT_S,
+        ModelRefused,
+        ReaderError,
+        read,
+    )
     from sand.sheet_edit.catalog import build
-    from sand.sheet_edit.edits import Unreadable
-    from sand.sheet_edit.resolve import agree, read_answer
+    from sand.sheet_edit.propose import outline, proposed, shown_position
 
     files = await _read_files(data)
     text = _text(data)
     before = _apply_inputs_from_cache(files, data.texts[: data.number - 1], data)
     state = _sheet_before(files, before)
     catalog = build(state)
-    if data.answers:
-        opinions = [
-            Unreadable(reason='unreadable', detail=a.error, said=text)
-            if a.error is not None
-            else read_answer(a.text, text, catalog)
-            for a in data.answers
-        ]
-        for opinion in opinions:
-            if isinstance(opinion, Unreadable):  # the page shows no reason
-                activity.logger.warning(
-                    'input %s unreadable: %s', data.number, opinion.detail
-                )
-        agreed = agree(opinions, catalog)
+    asked = _to_read(files, data, before, catalog)
+    if asked:
+        label = _step(data, catalog)
+        try:
+            answer = await read(
+                common.assistant_reader(),
+                text,
+                outline(catalog),
+                shown_position(label, catalog),
+                called=None,
+                timeout=NOTE_TIMEOUT_S,
+            )
+        except ModelRefused as exc:
+            raise ApplicationError(
+                f'input {data.number}: {exc}', non_retryable=True
+            ) from exc
+        except ReaderError as exc:  # unreachable, slow: the activity is retried
+            raise ApplicationError(f'input {data.number}: {exc}') from exc
+        proposal = proposed(answer, catalog)
         # what holds only on the sheet the model read is saved here: the
         # `old` check and where the named values sit
-        answer = saved_answer(
-            text, agreed, catalog, sha256(state), next_seq(files.cache.answers)
+        saved = saved_answer(
+            text, proposal, catalog, sha256(state), next_seq(files.cache.answers)
         )
-        files.cache.add(
-            cache_key(text, state, _step(data, catalog)), answer, data.job_id
-        )
-    elif _to_read(files, data, before, catalog):
-        # the cache file was lost between prepare and apply
-        raise ApplicationError(
-            f'input {data.number} has no answer and no cached proposal; run again',
-            non_retryable=True,
-        )
+        files.cache.add(cache_key(text, state, label), saved, data.job_id)
     step = _apply_inputs_from_cache(files, data.texts[: data.number], data)[-1]
     report = _report(
-        data.number,
-        data.entry_id,
-        step,
-        set(data.rejections),
-        from_cache=not data.answers,
+        data.number, data.entry_id, step, set(data.rejections), from_cache=not asked
     )
-    await _write_input(files, data, report, step)
+    await _write_input(files, data, report, step, asked=asked)
     return report
 
 
 async def _write_input(
-    files: '_Files', data: ApplyInput, report: Report, step: Step
+    files: '_Files', data: ApplyInput, report: Report, step: Step, *, asked: bool
 ) -> None:
     """The job's own cache file (with a new answer) and its status with
     this report: one request, one NOMAD run (#202). With the model's read
     as an event; a cached one was logged when it was asked."""
     from sand.sheet_edit.events import read_event
-    from sand.sheet_edit.resolve import CACHE_VERSION, PROMPT_VERSION
 
     own = None
-    if data.answers:
+    if asked:
         # one writer per file, so another job on the upload cannot lose them
         own = llm_cache_json(
-            files.cache.of_job(data.job_id), data.llm_model_name, CACHE_VERSION
+            files.cache.of_job(data.job_id), data.llm_model_name, cache_version()
         )
     now = datetime.now(timezone.utc)
     status = with_report(data.status, report, now)
     events = []
-    if data.answers:
+    if asked:
         events.append(
             read_event(
                 report,
@@ -223,7 +228,7 @@ async def _write_input(
                 job_id=data.job_id,
                 user_id=data.user_id,
                 model=data.llm_model_name,
-                prompt_version=PROMPT_VERSION,
+                prompt_version=cache_version(),
                 at=now,
             )
         )
@@ -289,7 +294,6 @@ async def _store(
         'written': written_now(log, build(final)),
     }
     from sand.sheet_edit.events import run_event
-    from sand.sheet_edit.resolve import PROMPT_VERSION
 
     now = datetime.now(timezone.utc)
     status = completed(job, done, now)
@@ -299,7 +303,7 @@ async def _store(
         job_id=data.job_id,
         user_id=data.user_id,
         model=data.llm_model_name,
-        prompt_version=PROMPT_VERSION,
+        prompt_version=cache_version(),
         at=now,
     )
     collections = common.collections_service()
@@ -424,7 +428,6 @@ async def _workflow_ended(workflow_id: str) -> bool:
 async def _read_files(data: JobInput) -> _Files:
     """The shared cache under the job's own: what this job got wins over
     what earlier jobs published."""
-    from sand.sheet_edit.resolve import CACHE_VERSION
 
     collections = common.collections_service()
     async with collections.build_client(common.user_token(data.user_id)) as client:
@@ -436,8 +439,9 @@ async def _read_files(data: JobInput) -> _Files:
         raise ApplicationError(
             'the sheet to edit is gone from the collection', non_retryable=True
         )
-    cache = load_llm_cache(shared, data.llm_model_name, CACHE_VERSION, data.job_id)
-    cache.update(load_llm_cache(own, data.llm_model_name, CACHE_VERSION, data.job_id))
+    version = cache_version()
+    cache = load_llm_cache(shared, data.llm_model_name, version, data.job_id)
+    cache.update(load_llm_cache(own, data.llm_model_name, version, data.job_id))
     return _Files(
         original,
         cache,
@@ -451,12 +455,11 @@ def _published(
     """The shared cache with the job's readable answers, for later jobs.
     Two jobs publishing at once can lose each other's entries, which
     costs a later job model calls, not a result."""
-    from sand.sheet_edit.resolve import CACHE_VERSION
-
-    merged = load_llm_cache(shared, data.llm_model_name, CACHE_VERSION, data.job_id)
-    merged.update(files.cache.of_job(data.job_id, readable_only=True))
+    version = cache_version()
+    merged = load_llm_cache(shared, data.llm_model_name, version, data.job_id)
+    merged.update(files.cache.of_job(data.job_id))
     merged = merged.trimmed({step.answer for step in steps})
-    return llm_cache_json(merged, data.llm_model_name, CACHE_VERSION)
+    return llm_cache_json(merged, data.llm_model_name, version)
 
 
 # --- the state chain ----------------------------------------------------------
@@ -474,7 +477,7 @@ def _text(data: PrepareInput) -> str:
 def _step(data: PrepareInput, catalog: Catalog) -> str:
     """The step the input was made on, '' when its label is none of the
     sheet's."""
-    from sand.sheet_edit.resolve import known_step
+    from sand.sheet_edit.propose import known_step
 
     return known_step(data.labels[data.number - 1], catalog)
 
@@ -565,7 +568,7 @@ def _report(
         # as this run knew them: one rejected or taken back since changes
         # the preview of every input after it
         'rejected': [key for key in step.interpretation.ready if key in rejected],
-        # what the job could not settle (disputed, ambiguous, not found)
+        # what the job could not settle (ambiguous, unsure, not found)
         'unresolved': len(step.interpretation.proposal.unresolved),
         # edits a check refused, and edits the sheet already holds
         'not_applied': sum(isinstance(r, Refused) for r in results),

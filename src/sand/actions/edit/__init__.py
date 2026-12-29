@@ -16,9 +16,9 @@ class EditActionEntryPoint(ActionEntryPoint):
         from nomad.actions import Action
 
         from sand.actions.edit.activities import (
-            agree_cache_and_apply_input,
             collect_edit_inputs,
             prepare_input,
+            read_and_apply_input,
             replay_cached_inputs,
             store_final_sheet_and_changelog,
             write_edit_status,
@@ -32,7 +32,7 @@ class EditActionEntryPoint(ActionEntryPoint):
                 collect_edit_inputs,
                 replay_cached_inputs,
                 prepare_input,
-                agree_cache_and_apply_input,
+                read_and_apply_input,
                 store_final_sheet_and_changelog,
                 write_edit_status,
             ],

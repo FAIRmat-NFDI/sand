@@ -51,7 +51,7 @@ class Report(TypedDict):
     held: list[str]  # confirmed, waiting for the inputs above (apply.py)
     rejected: list[str]
     # how many parts of the input
-    unresolved: int  # disputed, ambiguous or not found
+    unresolved: int  # ambiguous, unsure or not found
     not_applied: int  # refused by a check
     unchanged: int  # in the sheet already
     cells_written: int
