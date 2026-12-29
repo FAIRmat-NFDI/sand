@@ -175,9 +175,9 @@ def _column(name: str, step: _Step) -> ColumnInfo | None:
 
 
 def _rows(samples: dict | None, catalog: Catalog, step: _Step) -> RowSpec:
-    """The reader's samples as a row spec. One range stays a range, so
-    the rows check expands it from the real samples; a mix of forms is
-    spelled out as labels."""
+    """The reader's samples as a row spec. One range stays a range; a
+    mix of forms is spelled out as labels, each range expanded by the
+    rows check (sheet order), as a range alone would be."""
     if not samples:
         return 'all'
     subbatch = samples.get('subbatch')
@@ -202,11 +202,9 @@ def _rows(samples: dict | None, catalog: Catalog, step: _Step) -> RowSpec:
     if samples.get('all') or not keys:
         chosen += labels
     for first, last in samples.get('ranges', []):
-        chosen += [
-            label
-            for label in labels
-            if label.isdecimal() and int(first) <= int(label) <= int(last)
-        ]
+        spec = Range(first=str(first), last=str(last), subbatch=subbatch)
+        rows, _ = resolve_rows(spec, catalog)
+        chosen += [s.label for s in in_scope if s.row in rows]
     if samples.get('first'):
         chosen += labels[: samples['first']]
     if samples.get('last'):

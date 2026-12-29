@@ -7,6 +7,7 @@ from synthetic_sheet import build as synthetic
 from synthetic_sheet import build_lab, edited, letter
 
 from sand.sheet_edit.catalog import build
+from sand.sheet_edit.checks.rows import resolve_rows
 from sand.sheet_edit.edits import (
     Ambiguous,
     Anchor,
@@ -205,6 +206,38 @@ def test_the_samples_stay_within_the_subbatch_named(two_subbatches):
     )
     assert isinstance(
         one(catalog, step=2, column='Rotation speed', samples={'subbatch': '9'}),
+        NotFound,
+    )
+
+
+def test_a_range_in_a_mix_covers_the_same_rows_as_a_range_alone(synthetic_xlsx):
+    """Samples out of order in the sheet (1, 3, 2, ...): "1 to 3" is the
+    sheet's rows from 1 to 3, also next to other samples named."""
+    sample = letter('Experiment Info', 'Sample')
+
+    def swapped(ws):
+        ws[f'{sample}4'], ws[f'{sample}5'] = 3, 2
+
+    catalog = build(edited(synthetic_xlsx, swapped))
+    assert [s.label for s in catalog.samples][:4] == ['1', '3', '2', '4']
+
+    def rows(samples):
+        return one(catalog, step=2, column='Rotation speed', samples=samples).rows
+
+    alone, _ = resolve_rows(rows({'ranges': [[1, 3]]}), catalog)
+    mixed, _ = resolve_rows(rows({'ranges': [[1, 3]], 'numbers': [5]}), catalog)
+    assert set(mixed) == set(alone) | {catalog.samples[4].row}
+    assert rows({'ranges': [[1, 3]], 'numbers': [5]}) == Samples(
+        samples=['5', '1', '3'], subbatch=None
+    )
+    # a range the sheet cannot expand is refused, in a mix too
+    assert isinstance(
+        one(
+            catalog,
+            step=2,
+            column='Rotation speed',
+            samples={'ranges': [[1, 99]], 'numbers': [5]},
+        ),
         NotFound,
     )
 
