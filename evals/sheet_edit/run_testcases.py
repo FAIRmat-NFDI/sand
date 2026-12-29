@@ -60,7 +60,6 @@ from sand.sheet_edit.apply import (  # noqa: E402
     interpret_instruction,
 )
 from sand.sheet_edit.catalog import Catalog, build  # noqa: E402
-from sand.sheet_edit.edits import Unreadable  # noqa: E402
 from sand.sheet_edit.ground import Grounded, Refused, same_value  # noqa: E402
 from sand.sheet_edit.propose import (  # noqa: E402
     known_step,
@@ -244,16 +243,8 @@ class Verdict:
 
 
 def judge(case: Case, result: Interpretation) -> Verdict:
-    # the page hides why an answer was unreadable; the eval shows it
-    why = [
-        f'  ({u.detail})'
-        for u in result.proposal.unresolved
-        if isinstance(u, Unreadable)
-    ]
-    v = Verdict(case, preview='\n'.join([result.preview, *why]))
-    v.asked_back = sum(
-        not isinstance(u, Unreadable) for u in result.proposal.unresolved
-    )
+    v = Verdict(case, preview=result.preview)
+    v.asked_back = len(result.proposal.unresolved)
     ready = list(result.ready.values())
     refused = {r.edit.target for r in result.results if isinstance(r, Refused)}
     kinds = {u.reason for u in result.proposal.unresolved}
@@ -352,22 +343,13 @@ def _dropped_in_silence(
 
 
 def _unresolved_about(target: str, result: Interpretation) -> bool:
-    """An unresolved item that covers this column: an unreadable answer
-    covers everything; disputed readings and ambiguous candidates name
-    their columns. A not-found about other words covers nothing."""
-    for u in result.proposal.unresolved:
-        if u.reason == 'unreadable':
-            return True
-        if u.reason == 'disputed' and (
-            any(e.target == target for e in u.edits())
-            or any(
-                target in getattr(t, 'candidates', ()) for t in [*u.first, *u.second]
-            )
-        ):
-            return True
-        if u.reason == 'ambiguous' and target in u.candidates:
-            return True
-    return False
+    """An unresolved item that covers this column: ambiguous candidates
+    name their columns. A not-found or unsure about other words covers
+    nothing."""
+    return any(
+        u.reason == 'ambiguous' and target in u.candidates
+        for u in result.proposal.unresolved
+    )
 
 
 def _same(got: Grounded, want: Expected) -> bool:

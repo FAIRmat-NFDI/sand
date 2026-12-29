@@ -16,7 +16,7 @@ from http import HTTPStatus
 
 import httpx
 
-PROMPT_VERSION = 'v12'
+PROMPT_VERSION = 'v13'
 TIMEOUT_S = 8.0  # for all tries together: the user waits for the answer
 TRY_TIMEOUT_S = 4.0
 TRIES = 3
@@ -38,7 +38,7 @@ The sheet's Experiment Info page and its steps, with their columns (a column may
 
 The step on the screen now: {shown}
 
-Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "requests": [...], "proposals": [...], "unsure": [...]}}. Each request is one of:
+Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "requests": [...]{shape}}}. Each request is one of:
   {{"kind": "action", "action": "step", "step": N, "name": "<type of step N>"}}   show step N ("the first step" is step 1)
   {{"kind": "action", "action": "next"}}                   the step after the one on the screen
   {{"kind": "action", "action": "previous"}}
@@ -64,21 +64,7 @@ Rules:
 - Dictation of values ("the rotation speed is 4000 for all samples"), or talk to someone else ("hey Sam, pass me the pipette"), is not for sand: "for_sand": false and no requests. A value said plainly is dictation; only words that tell sand to write it ("sand, set ...") are the "edit" request.
 - "said": the part of Said that is the request, copied letter for letter, without the dictation or talk before or after it ("go to step five. The rotation speed is 4000." gives "go to step five."). Empty when there is no request.
 - {called}
-
-"proposals": the values said for the sheet, each one:
-  {{"step": N, "column": "<a column of step N, exactly as listed>", "value": "<the value>", "unit": "<the unit said with a number, or null>", "samples": {{...}}, "anchor": {{...}}, "old": "<the value the column shows above, or null>", "old_said": "<the current value as they said it, or null>", "from": "<the words it comes from>"}}
-"unsure": a value said for the sheet that fits more than one cell, or no cell: {{"from": "<the words>", "why": "<what is not clear: which step, which column>"}}
-Rules for proposals:
-- A value said plainly ("the rotation speed is 4000", "we spin coated for ten seconds") is a proposal, and so is a value sand is told to write ("sand, set the rotation speed to 4000"). Talk about what is being done ("we are doing the spin coating now"), a question ("what is the rotation speed?") and words marked «...» (said to sand, answered then) are no proposal.
-- "value": a number in digits, without its unit ("2,500 rpm" is "2500" with "unit": "rpm"; "four thousand" is "4000"); text as said, but the sheet's spelling where it is clearly the same word ("ethanol" is "Ethanol" when the sheet writes it so). Hesitation and restarts are not part of a value ("ethyl propanol, an x... an acetone mixture" is "ethyl propanol and acetone mixture").
-- A value said again for the same cell corrects the one before ("200 2,000 rpm" is 2000; "2500, no, 2000" is 2000): one proposal, the last value.
-- Clearing a cell ("clear the layer type", "remove the thickness", "no solvent 2") is "value": null. "(empty)" is never a value.
-- "old_said": the value they say the cell holds now ("from 2000 to 4000", "the 3000 should be 4000": "2000", "3000"), copied as said; null when they say none. "old" is the sheet's value, "old_said" theirs.
-- No step named: the step on the screen, unless the column is in one step only. The column in several steps and nothing says which: "unsure", not a guess.
-- "samples": as in a request, with "subbatch": "<as said>" when they name one ("batch B", "second subbatch"); left out when none are named: all samples. "anchor": as in a request ("the volume of the DMSO": "column": "Solvent 1 volume", "anchor": {{"column": "Solvent 1 name", "value": "DMSO"}}; sand finds the number). The anchor may be a value these same words set just before.
-- "old": the value the sheet shows above for that column, copied; null when it shows none or the samples differ.
-- "from": the words the proposal comes from, copied letter for letter: the value with the name it was said with.
-{before}
+{proposals}{before}
 Said: {said}"""  # noqa: E501
 
 CALLED = 'Sand was called by name before these words.'
@@ -94,6 +80,25 @@ NOTE = (
     'is marked «...» and was answered then: "requests" is empty. The values '
     'dictated between are the proposals.'
 )
+
+# the proposals, asked for a note only: the lab view's reader answers
+# within seconds, and its page shows no proposals yet
+SHAPE = ', "proposals": [...], "unsure": [...]'
+PROPOSALS = """
+"proposals": the values said for the sheet, each one:
+  {"step": N, "column": "<a column of step N, exactly as listed>", "value": "<the value>", "unit": "<the unit said with a number, or null>", "samples": {...}, "anchor": {...}, "old": "<the value the column shows above, or null>", "old_said": "<the current value as they said it, or null>", "from": "<the words it comes from>"}
+"unsure": a value said for the sheet that fits more than one cell, or no cell: {"from": "<the words>", "why": "<what is not clear: which step, which column>"}
+Rules for proposals:
+- A value said plainly ("the rotation speed is 4000", "we spin coated for ten seconds") is a proposal, and so is a value sand is told to write ("sand, set the rotation speed to 4000"). Talk about what is being done ("we are doing the spin coating now"), a question ("what is the rotation speed?") and words marked «...» (said to sand, answered then) are no proposal.
+- "value": a number in digits, without its unit ("2,500 rpm" is "2500" with "unit": "rpm"; "four thousand" is "4000"); text as said, spelled as said ("30min" stays "30min"), but the sheet's spelling where it is clearly the same word ("ethanol" is "Ethanol" when the sheet writes it so). Hesitation and restarts are not part of a value ("ethyl propanol, an x... an acetone mixture" is "ethyl propanol and acetone mixture").
+- A value said again for the same cell corrects the one before ("200 2,000 rpm" is 2000; "2500, no, 2000" is 2000): one proposal, the last value.
+- Clearing a cell ("clear the layer type", "remove the thickness", "no solvent 2") is "value": null. "(empty)" is never a value.
+- "old_said": the value they say the cell holds now ("from 2000 to 4000", "the 3000 should be 4000": "2000", "3000"), copied as said; null when they say none. "old" is the sheet's value, "old_said" theirs.
+- No step named: the step on the screen, when one is given above. None given: the one step that has the column; the column in several steps is "unsure", not a guess.
+- "samples": as in a request, with "subbatch": "<as said>" when they name one ("batch B", "second subbatch"); left out when none are named: all samples. "anchor": as in a request ("the volume of the DMSO": "column": "Solvent 1 volume", "anchor": {"column": "Solvent 1 name", "value": "DMSO"}; sand finds the number). The anchor may be a value these same words set just before.
+- "old": the value the sheet shows above for that column, copied; null when it shows none or the samples differ.
+- "from": the words the proposal comes from, copied letter for letter: the value with the name it was said with.
+"""
 
 BEFORE = (
     '\nSaid to sand just before, and already answered: {before}\n'
@@ -164,6 +169,8 @@ def prompt(
         sheet=sheet_text(steps),
         shown=on_screen,
         called=mode,
+        shape=SHAPE if called is None else '',
+        proposals=PROPOSALS if called is None else '',
         said=said,
     )
 
@@ -392,13 +399,16 @@ def _dropped(answer: dict) -> list[dict]:
 def _proposal(raw: object) -> dict | None:
     """One proposal in its shape, or None: without a step, a column, a
     value and its words there is nothing code can check. A number is
-    kept as its text; "value": null clears the cell."""
+    kept as its text; an explicit "value": null clears the cell, a
+    missing one is no proposal."""
     if not isinstance(raw, dict):
         return None
     step = _step(raw)
     if not _positive(step) and step != INFO_STEP:
         return None
     column, said = _text(raw.get('column')), _text(raw.get('from'))
+    if 'value' not in raw:  # only an explicit null clears the cell
+        return None
     value = raw.get('value')
     if isinstance(value, bool):
         value = 'TRUE' if value else 'FALSE'

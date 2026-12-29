@@ -58,11 +58,15 @@ def test_the_prompt_holds_the_sheet_and_the_step_shown():
     unsure = prompt('hi son next', STEPS, 0, called=False)
     assert 'The step on the screen now: the Experiment Info page' in unsure
     assert 'not clearly called' in unsure
-    # the proposals' rules are always there; the values when the outline has them
-    assert '"proposals": the values said for the sheet' in text
+    # the values when the outline has them; the proposals' rules for a note only
     assert 'a column may show its value: "= 3000"' in text
     valued = [{**STEPS[1], 'columns': ['Rotation speed [rpm] = 3000']}]
     assert 'Rotation speed [rpm] = 3000' in prompt('x', valued, 2, called=True)
+    assert '"proposals": the values said for the sheet' not in text
+    assert '"proposals": [...]' not in text
+    note = prompt('x', STEPS, 2, called=None)
+    assert '"proposals": the values said for the sheet' in note
+    assert '"proposals": [...], "unsure": [...]' in note
 
 
 def test_a_whole_note_is_read_without_a_call_and_may_have_no_step_shown():
@@ -154,6 +158,11 @@ def test_a_cleared_cell_the_old_value_said_and_a_subbatch_are_kept():
         return got
 
     assert one()['value'] == ''
+    missing = {'step': 2, 'column': 'Layer type', 'from': 'x'}
+    assert checked({'proposals': [missing]})['proposals'] == []
+    assert checked({'proposals': [missing]})['unsure'] == [
+        {'from': 'x', 'why': 'not understood'}
+    ]
     assert one(value='(empty)')['value'] == ''
     assert one(value='Null')['value'] == ''
     assert one(value='4000', old_said=2000)['said_old'] == '2000'

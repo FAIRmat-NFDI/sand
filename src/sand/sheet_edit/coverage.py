@@ -146,8 +146,7 @@ def _quoted(
 
 def quote_words(said: str) -> list[str]:
     """The words of a quote, without the punctuation at its edges: a
-    trailing period is not part of what the user said. resolve.py
-    compares quotes of two passes by this too."""
+    trailing period is not part of what the user said."""
     return said.strip(' .,;:!?').split()
 
 

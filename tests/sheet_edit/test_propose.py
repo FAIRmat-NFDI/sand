@@ -4,7 +4,7 @@ the note itself."""
 
 import pytest
 from synthetic_sheet import build as synthetic
-from synthetic_sheet import build_lab
+from synthetic_sheet import build_lab, edited, letter
 
 from sand.sheet_edit.catalog import build
 from sand.sheet_edit.edits import (
@@ -154,6 +154,61 @@ def test_the_samples_named_become_the_rows(catalog):
     )
 
 
+@pytest.fixture(scope='module')
+def two_subbatches(synthetic_xlsx):
+    """The synthetic sheet with its last six samples as subbatch 1,
+    labelled 1 to 6 again."""
+    subbatch, sample = (
+        letter('Experiment Info', 'Subbatch'),
+        letter('Experiment Info', 'Sample'),
+    )
+
+    def second(ws):
+        for i, r in enumerate(range(9, 15)):
+            ws[f'{subbatch}{r}'] = 1
+            ws[f'{sample}{r}'] = i + 1
+
+    return build(edited(synthetic_xlsx, second))
+
+
+def test_the_samples_stay_within_the_subbatch_named(two_subbatches):
+    catalog = two_subbatches
+    assert catalog.needs_subbatch
+
+    def rows(samples):
+        return one(catalog, step=2, column='Rotation speed', samples=samples).rows
+
+    second = [s.label for s in catalog.samples if s.subbatch == '1']
+    assert second == ['1', '2', '3', '4', '5', '6']
+    # "all of subbatch 1", or the subbatch alone: its samples, not every row
+    assert rows({'all': True, 'subbatch': '1'}) == Samples(samples=second, subbatch='1')
+    assert rows({'subbatch': '1'}) == Samples(samples=second, subbatch='1')
+    assert rows({'all': True}) == 'all'
+    # first and last count within the subbatch
+    assert rows({'first': 2, 'subbatch': '1'}) == Samples(
+        samples=['1', '2'], subbatch='1'
+    )
+    assert rows({'last': 1, 'subbatch': '0'}) == Samples(samples=['7'], subbatch='0')
+    assert rows({'ranges': [[1, 2]], 'subbatch': '1'}) == Range(
+        first='1', last='2', subbatch='1'
+    )
+    # a value and a subbatch at once, or a subbatch the sheet lacks: refused
+    where = {'column': 'Variation', 'value': '20min', 'step': 'info'}
+    assert isinstance(
+        one(
+            catalog,
+            step=2,
+            column='Rotation speed',
+            samples={'where': where, 'subbatch': '1'},
+        ),
+        NotFound,
+    )
+    assert isinstance(
+        one(catalog, step=2, column='Rotation speed', samples={'subbatch': '9'}),
+        NotFound,
+    )
+
+
 def test_the_anchor_finds_the_numbered_column_that_holds_the_value(lab):
     # step 1 of the lab sheet: Solvent 1 Acetone, Solvent 2 IPA
     time_2 = column_id(lab, '1: Cleaning UV-Ozone', 'Time 2 [s]')
@@ -221,6 +276,70 @@ def test_the_anchor_may_be_set_by_the_same_note(lab):
     assert (first.target, first.new) == (solvent_2, 'DMSO')
     # found in the note, not in the sheet: no anchor for the checks
     assert (second.target, second.anchor, second.new) == (time_2, None, '300')
+
+
+def test_an_earlier_edit_anchors_only_the_rows_it_covers(lab):
+    """Solvent 2 set to DMSO for sample 1 does not make sample 2's time
+    "the time of the DMSO": sample 2 still holds IPA."""
+    made = proposed(
+        {
+            'proposals': [
+                {
+                    'step': 1,
+                    'column': 'Solvent 2',
+                    'value': 'DMSO',
+                    'samples': {'numbers': [1]},
+                    'from': 'solvent two is DMSO for sample 1',
+                },
+                {
+                    'step': 1,
+                    'column': 'Time 1',
+                    'value': '300',
+                    'samples': {'numbers': [2]},
+                    'anchor': {'column': 'Solvent 1', 'value': 'DMSO'},
+                    'from': 'the time of the DMSO is 300 for sample 2',
+                },
+                {
+                    'step': 1,
+                    'column': 'Time 1',
+                    'value': '300',
+                    'samples': {'numbers': [1]},
+                    'anchor': {'column': 'Solvent 1', 'value': 'DMSO'},
+                    'from': 'the time of the DMSO is 300 for sample 1',
+                },
+            ],
+            'unsure': [],
+        },
+        lab,
+    )
+    assert [type(u).__name__ for u in made.unresolved] == ['NotFound']
+    assert made.unresolved[0].said == 'the time of the DMSO is 300 for sample 2'
+    assert [e.said[-8:] for e in made.edits] == ['sample 1', 'sample 1']
+    # the same without a column named: found by value, the rows checked too
+    by_value = proposed(
+        {
+            'proposals': [
+                {
+                    'step': 9,
+                    'column': 'Layer type',
+                    'value': 'Zz',
+                    'samples': {'numbers': [1]},
+                    'from': 'a',
+                },
+                {
+                    'step': 9,
+                    'column': 'Thickness',
+                    'value': '1',
+                    'samples': {'numbers': [2]},
+                    'anchor': {'value': 'Zz'},
+                    'from': 'b',
+                },
+            ],
+            'unsure': [],
+        },
+        lab,
+    )
+    assert isinstance(by_value.unresolved[0], NotFound)
 
 
 def test_an_anchor_on_a_column_without_numbers_is_kept_for_the_checks(lab):

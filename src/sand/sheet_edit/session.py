@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 
 from sand.sheet_edit.apply import Answer, Cache, CacheKey, words_key
 from sand.sheet_edit.changelog import Confirmation
-from sand.sheet_edit.edits import ProposedEdits, Unreadable
+from sand.sheet_edit.edits import ProposedEdits
 from sand.sheet_edit.reads import from_json, to_json
 from sand.sheet_edit.workbook import sha256
 
@@ -84,18 +84,11 @@ class LlmCache:
         for key, answer in other.answers.items():
             self.add(key, answer, other.jobs[key])
 
-    def of_job(self, job: str, readable_only: bool = False) -> 'LlmCache':
-        """The entries one job got; without its unreadable answers when
-        they are published for later jobs, which should ask again."""
+    def of_job(self, job: str) -> 'LlmCache':
         cache = LlmCache()
         for key, answer in self.answers.items():
-            if self.jobs[key] != job:
-                continue
-            if readable_only and any(
-                isinstance(u, Unreadable) for u in answer.proposal.unresolved
-            ):
-                continue
-            cache.add(key, answer, job)
+            if self.jobs[key] == job:
+                cache.add(key, answer, job)
         return cache
 
     def trimmed(
@@ -121,10 +114,8 @@ def load_llm_cache(
     data: dict | None, model: str, prompt_version: str, job: str
 ) -> LlmCache:
     """The stored cache, if it is this model's and this prompt's: another
-    model's answers are not answers to this run. An unreadable answer is
-    kept only within the job that got it: the state chain needs it, a
-    later job should ask again. Anything malformed is dropped: the cache
-    is sand's own file and costs only model calls."""
+    model's answers are not answers to this run. Anything malformed is
+    dropped: the cache is sand's own file and costs only model calls."""
     cache = LlmCache()
     if (
         not isinstance(data, dict)
@@ -140,8 +131,7 @@ def load_llm_cache(
             text_hash, _, state_hash = text.partition(':')
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
-        unreadable = any(isinstance(u, Unreadable) for u in proposal.unresolved)
-        if not isinstance(got_by, str) or (unreadable and got_by != job):
+        if not isinstance(got_by, str):
             continue
         old_read, reads, seq = (
             _old_read(entry, proposal),

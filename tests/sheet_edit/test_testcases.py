@@ -22,7 +22,6 @@ from sand.sheet_edit.edits import (  # noqa: E402
     NotFound,
     ProposedEdits,
     Samples,
-    Unreadable,
 )
 
 CASES = rt.HERE / 'testcases.json'
@@ -132,7 +131,7 @@ def test_the_judge_wants_a_refusal_where_the_case_asks_one(cases, synthetic_xlsx
         case, interpret_instruction(case.text, synthetic_xlsx, lambda t, c: silent)
     )
     assert not verdict.ok
-    assert verdict.notes == ['expected not_found or disputed, got no unresolved item']
+    assert verdict.notes == ['expected not_found or unsure, got no unresolved item']
 
 
 def test_a_flagged_column_that_gets_written_fails_the_case(
@@ -575,18 +574,6 @@ def test_the_report_counts_by_kind_and_what_was_asked_back(
         ),
     )
     assert asked.ok and asked.asked_back == 1
-    gave_up = rt.judge(
-        nothing,
-        interpret_instruction(
-            nothing.text,
-            lab_xlsx,
-            lambda t, c: ProposedEdits(
-                edits=[],
-                unresolved=[Unreadable(reason='unreadable', detail='x', said='so')],
-            ),
-        ),
-    )
-    assert gave_up.asked_back == 0
     report = rt.report([quiet, asked])
     assert 'asked back 1 times' in report
     assert 'nothing' in report.splitlines()[-1]

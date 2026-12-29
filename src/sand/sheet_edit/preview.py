@@ -14,8 +14,8 @@ next to each line. One instruction's whole outcome reads as
 
 The first character says what to do: nothing (fine, or a · to glance at),
 ? (confirm one by one), ✗ or ⚠ (rephrase), = (nothing to change).
-An unclear part starts with what it is: "ambiguous", "disputed",
-"unsure" or "not found" (rephrase).
+An unclear part starts with what it is: "ambiguous", "unsure" or
+"not found" (rephrase).
 """
 
 from collections.abc import Iterable
@@ -27,17 +27,11 @@ from sand.sheet_edit.checks.typed import as_written, converted, said_unit
 from sand.sheet_edit.coverage import Coverage
 from sand.sheet_edit.edits import (
     Ambiguous,
-    Disputed,
-    Edit,
-    NotFound,
-    Range,
-    Samples,
-    Unreadable,
     Unresolved,
     Unsure,
 )
 from sand.sheet_edit.ground import Grounded, Refused
-from sand.sheet_edit.render import EMPTY, value_text
+from sand.sheet_edit.render import value_text
 
 INDENT = '   '
 NOTHING = 'nothing to edit'
@@ -149,17 +143,8 @@ def _texts(catalog: Catalog) -> set[str]:
 def _unresolved_lines(item: Unresolved, catalog: Catalog) -> list[str]:
     if isinstance(item, Ambiguous):
         return [f'ambiguous: "{item.said}"', *_indented(_choices(item, catalog))]
-    if isinstance(item, Disputed):
-        return [f'disputed: "{item.said}"', *_disputed_lines(item, catalog)]
     if isinstance(item, Unsure):
         return [f'unsure: "{item.said}"', *_indented([item.why] if item.why else [])]
-    if isinstance(item, Unreadable):
-        # the detail (a schema error, "Max retry attempts reached") is for
-        # the logs, not the user
-        return [
-            '? sand could not propose an edit for this note. '
-            'Try again, or write the note more clear.'
-        ]
     return [f'not found: "{item.said}"']
 
 
@@ -167,78 +152,6 @@ def _choices(item: Ambiguous, catalog: Catalog) -> list[str]:
     columns = [catalog.column(c) for c in item.candidates]
     names = [_where(c) if c else cid for c, cid in zip(columns, item.candidates)]
     return [f'- {name}' for name in names]
-
-
-def _disputed_lines(item: Disputed, catalog: Catalog) -> list[str]:
-    """'- Reading 1: …' and '- Reading 2: …', one per pass: what it read
-    on the same line, or on the lines under it when it is more than one.
-    An edit shows where and what, and of the rest only what tells the
-    edits apart."""
-    edits = item.edits()
-    parts = {id(e): _reading_parts(e, catalog) for e in edits}
-    differ = [
-        i for i in range(1, len(_SLOTS)) if len({parts[id(e)][i] for e in edits}) > 1
-    ]
-
-    def lines(thing: Edit | Ambiguous | NotFound) -> list[str]:
-        if isinstance(thing, Edit):
-            shown = [parts[id(thing)][0], *(parts[id(thing)][i] for i in differ)]
-            return [', '.join(p for p in shown if p)]
-        if isinstance(thing, Ambiguous):
-            return _choices(thing, catalog)
-        return [f'not found: "{thing.said}"']
-
-    out = []
-    for number, side in enumerate((item.first, item.second), 1):
-        read = [line for thing in side for line in lines(thing)] or ['no edit']
-        # an ambiguous pass's choices are a list: under the label, even one
-        if len(read) == 1 and not any(isinstance(t, Ambiguous) for t in side):
-            out.append(f'{INDENT}- Reading {number}: {read[0]}')
-        else:
-            out += [f'{INDENT}- Reading {number}:', *(f'{INDENT}    {r}' for r in read)]
-    return out
-
-
-# the parts of an edit's reading (_reading_parts), the first always shown
-_SLOTS = ('where and what', 'samples', 'pointed through', 'said it was')
-
-
-def _reading_parts(edit: Edit, catalog: Catalog) -> list[str]:
-    """'2: Spin Coating · Rotation speed [rpm] → 4000', 'samples 1–3 of
-    subbatch 1', 'pointed through Solvent 2 = DMSO', '': everything two
-    readings may differ in, one part per _SLOTS."""
-    column = catalog.column(edit.target)
-    where = _where(column) if column else edit.target
-    rows = edit.rows
-    subbatch = None
-    if rows == 'all':
-        samples = f'all samples ({_written(rows, catalog)})'
-    elif isinstance(rows, Samples):
-        samples, subbatch = f'samples {", ".join(rows.samples)}', rows.subbatch
-    elif isinstance(rows, Range):
-        samples, subbatch = f'samples {rows.first}–{rows.last}', rows.subbatch
-    else:
-        held = catalog.column(rows.where)
-        name = _where(held) if held else rows.where
-        samples = f'where {name} ' + (
-            'is empty' if rows.equals is None else f'= {rows.equals}'
-        )
-        samples += f' ({_written(rows, catalog)})'
-    said = f'{edit.new} {said_unit(edit)}' if said_unit(edit) else edit.new
-    if subbatch is not None:
-        samples += f' of subbatch {subbatch}'
-    pointed = ''
-    if edit.anchor:
-        through = catalog.column(edit.anchor.column)
-        name = through.column.header if through else edit.anchor.column
-        pointed = f'pointed through {name} = {edit.anchor.equals}'
-    old = (edit.said_old or '').strip()
-    return [
-        f'{where} → {said or EMPTY}',
-        samples,
-        pointed,
-        f'you said it was {old}' if old else '',
-    ]
 
 
 def _written(rows, catalog: Catalog) -> str:

@@ -178,17 +178,29 @@ def _rows(samples: dict | None, catalog: Catalog, step: _Step) -> RowSpec:
     """The reader's samples as a row spec. One range stays a range, so
     the rows check expands it from the real samples; a mix of forms is
     spelled out as labels."""
-    if not samples or samples.get('all'):
+    if not samples:
         return 'all'
     subbatch = samples.get('subbatch')
+    if subbatch is not None and subbatch not in {s.subbatch for s in catalog.samples}:
+        raise Refusal(f'no subbatch {subbatch}')
     keys = set(samples) - {'all', 'subbatch'}
     if keys == {'where'}:
+        if subbatch is not None:
+            raise Refusal('samples named by a value and a subbatch at once')
         return _where(samples['where'], catalog, step)
-    if keys == {'ranges'} and len(samples['ranges']) == 1:
+    if keys == {'ranges'} and len(samples['ranges']) == 1 and not samples.get('all'):
         first, last = samples['ranges'][0]
         return Range(first=str(first), last=str(last), subbatch=subbatch)
-    labels = [s.label for s in catalog.samples if s.label]
+    # within the subbatch named, when one is: "all of batch B" is its samples
+    in_scope = [
+        s for s in catalog.samples if subbatch is None or s.subbatch == subbatch
+    ]
+    labels = [s.label for s in in_scope if s.label]
+    if subbatch is None and (samples.get('all') or not keys):
+        return 'all'
     chosen: list[str] = [str(n) for n in samples.get('numbers', [])]
+    if samples.get('all') or not keys:
+        chosen += labels
     for first, last in samples.get('ranges', []):
         chosen += [
             label
@@ -245,9 +257,7 @@ def _anchored(  # noqa: PLR0913, PLR0917
     if named is None:
         in_sheet = [c for c in step.columns if _holds(c, value, written)]
         in_note = [
-            c
-            for c in step.columns
-            if any(e.target == c.id and same_value(value, e.new) for e in before)
+            c for c in step.columns if _set_before(c, value, written, before, catalog)
         ]
         holders = list(dict.fromkeys(in_sheet + in_note))
         if not holders:
@@ -268,7 +278,7 @@ def _anchored(  # noqa: PLR0913, PLR0917
             continue
         if _holds(holder, value, written):
             found.append((candidate, Anchor(column=holder.id, equals=value)))
-        elif any(e.target == holder.id and same_value(value, e.new) for e in before):
+        elif _set_before(holder, value, written, before, catalog):
             found.append((candidate, None))
     if len(found) == 1:
         return found[0]
@@ -277,6 +287,28 @@ def _anchored(  # noqa: PLR0913, PLR0917
             reason='ambiguous', candidates=[c.id for c, _ in found], said=''
         )
     return NotFound(reason='not_found', said='')
+
+
+def _set_before(
+    column: ColumnInfo,
+    value: str,
+    rows: tuple[int, ...],
+    before: list[Edit],
+    catalog: Catalog,
+) -> bool:
+    """An earlier edit of the same note puts the value in this column, on
+    every row the new edit writes: "solvent 2 is DMSO for sample 1" does
+    not make sample 2's time "the time of the DMSO"."""
+    for e in before:
+        if e.target != column.id or not same_value(value, e.new):
+            continue
+        try:
+            covered, _ = resolve_rows(e.rows, catalog)
+        except Refusal:
+            continue
+        if set(rows) <= set(covered):
+            return True
+    return False
 
 
 def _field(column: ColumnInfo) -> str:

@@ -457,7 +457,7 @@ def _published(
     costs a later job model calls, not a result."""
     version = cache_version()
     merged = load_llm_cache(shared, data.llm_model_name, version, data.job_id)
-    merged.update(files.cache.of_job(data.job_id, readable_only=True))
+    merged.update(files.cache.of_job(data.job_id))
     merged = merged.trimmed({step.answer for step in steps})
     return llm_cache_json(merged, data.llm_model_name, version)
 
@@ -568,7 +568,7 @@ def _report(
         # as this run knew them: one rejected or taken back since changes
         # the preview of every input after it
         'rejected': [key for key in step.interpretation.ready if key in rejected],
-        # what the job could not settle (disputed, ambiguous, not found)
+        # what the job could not settle (ambiguous, unsure, not found)
         'unresolved': len(step.interpretation.proposal.unresolved),
         # edits a check refused, and edits the sheet already holds
         'not_applied': sum(isinstance(r, Refused) for r in results),

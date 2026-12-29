@@ -5,7 +5,7 @@ import pytest
 
 from sand.sheet_edit.apply import Answer
 from sand.sheet_edit.changelog import Confirmation
-from sand.sheet_edit.edits import Edit, ProposedEdits, Unreadable
+from sand.sheet_edit.edits import Edit, ProposedEdits, Unsure
 from sand.sheet_edit.reads import Reads, to_json
 from sand.sheet_edit.session import (
     LlmCache,
@@ -26,12 +26,9 @@ READS = Reads(
     None, 'columns', (('DMF', (('C013', 3), ('C013', 4))),), (), (('C014', 5),)
 )
 ANSWER = Answer(PROPOSAL, ((),), READS, 1)
-UNREADABLE = Answer(
+UNSURE = Answer(
     ProposedEdits(
-        edits=[],
-        unresolved=[
-            Unreadable(reason='unreadable', detail='no answer', said='speed 4000')
-        ],
+        edits=[], unresolved=[Unsure(reason='unsure', said='the time', why='step')]
     ),
     (),
     READS,
@@ -44,7 +41,7 @@ WHEN = datetime.datetime(2026, 10, 28, 12, 16, 5, tzinfo=datetime.UTC)
 def test_cache_round_trip_keeps_proposals_and_their_jobs():
     cache = LlmCache()
     cache.add(KEY, ANSWER, 'job-1')
-    cache.add(cache_key('other', b'sheet'), UNREADABLE, 'job-1')
+    cache.add(cache_key('other', b'sheet'), UNSURE, 'job-1')
     data = llm_cache_json(cache, MODEL, 'v1')
     assert set(data) == {'model', 'prompt_version', 'proposals'}
     assert set(data['proposals']) == {f'{k[0]}:{k[1]}' for k in cache.answers}
@@ -123,15 +120,6 @@ def test_the_shared_cache_keeps_the_newest_answers_and_the_jobs_chain():
         *keys[-3:],
         cache_key('other', b'sheet'),
     }
-
-
-def test_an_unreadable_answer_is_kept_only_for_its_job():
-    cache = LlmCache()
-    cache.add(KEY, ANSWER, 'job-1')
-    cache.add(cache_key('other', b'sheet'), UNREADABLE, 'job-1')
-    data = llm_cache_json(cache, MODEL, 'v1')
-    loaded = load_llm_cache(data, MODEL, 'v1', job='job-2')
-    assert loaded.answers == {KEY: ANSWER}
 
 
 @pytest.mark.parametrize(

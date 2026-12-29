@@ -4,10 +4,6 @@ from nomad.config.models.plugins import DashboardEntryPoint
 class SandDashboardEntryPoint(DashboardEntryPoint):
     nomad_base_url: str = 'https://nomad-lab.eu/prod/v1/api/v1'
 
-    llm_model_name: str = 'gemini/gemini-2.5-flash'
-    # Its provider's key is in the action worker's environment (LiteLLM's
-    # variable, e.g. GEMINI_API_KEY), never here.
-
     # The lab view's assistant: the model that reads what was said to it,
     # on any server with the OpenAI chat API (the base URL as an OpenAI
     # client takes it, e.g. https://.../v1). Empty URL or model = the
