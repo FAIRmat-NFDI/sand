@@ -24,10 +24,63 @@ function bubblesOf(recording, time) {
 
 const noteBubble = (note) => ({ kind: note.pending ? "pending" : "note", text: note.text, time: note.datetime });
 
+const spaced = (text) => text.replace(/\s+/g, " ").trim();
+
+// What the edit job made of a note (its report, edit-logic.js
+// reportsByEntry): each edit it is ready to make, with its checks, then
+// what it could not place. Shown in the chat right after the note, so
+// the user hears sand's reading at the bench; deciding stays in the
+// full view (#337). `edited`: the report is of the stored note, and the
+// chat shows the words as heard, which the full view has changed since.
+export function proposalsBubble(report, heard) {
+  const lines = [];
+  for (const edit of report.ready || []) {
+    lines.push({ kind: "edit", text: edit.line });
+    for (const check of edit.checks || []) lines.push({ kind: "check", text: "check: " + check });
+  }
+  for (const line of problemLines(report)) lines.push({ kind: "problem", text: line });
+  const edited = heard !== null && spaced(heard) !== spaced(report.text || "");
+  return { kind: "proposals", lines, edited, time: "" };
+}
+
+// The preview lines that say no edit was made: an unclear part
+// ("ambiguous", "unsure", "not found") or a refused edit ("✗ not
+// applied"), each with its indented lines. The same as edit-logic.js
+// problemLines, flattened.
+const UNCLEAR = /^(ambiguous|unsure|not found): /;
+function problemLines(report) {
+  const problems = [];
+  let inProblem = false;
+  for (const line of (report.preview || "").split("\n")) {
+    if (!line.startsWith(" ")) inProblem = line.startsWith("? ") || line.startsWith("✗ ") || UNCLEAR.test(line);
+    if (inProblem && line) problems.push(line.trim());
+  }
+  return problems;
+}
+
+// After a note with text: what the job made of it (its report, when it
+// is of these words), the dots while a job runs or the note was saved in
+// this session and no run has read it yet, or the failure of the last
+// run in one line. Nothing for a note no run has seen when none runs.
+function afterNote(note, recording, job) {
+  if (note.pending) return [];
+  const report = job.reports[note.id];
+  if (report && spaced(report.text || "") === spaced(note.text)) {
+    const heard = recording?.whole ? recording.entries.filter((e) => e.kind === "piece").map((e) => e.text).join(" ") : null;
+    return [proposalsBubble(report, heard)];
+  }
+  if (job.running || (recording && !job.error)) return [{ kind: "thinking", text: "", time: "" }];
+  if (job.error) return [{ kind: "failed", text: "Not read: " + job.error, time: "" }];
+  return [];
+}
+
+const NO_JOB = { reports: {}, running: false, error: "" };
+
 // notes: the shown step's stored notes, newest first (labNotes);
 // recordings: this session's, oldest first; draft: the entry id of the
-// shown draft; interim: the words being spoken, not final yet
-export function chatItems(notes, recordings, draft, shownLabel, interim) {
+// shown draft; interim: the words being spoken, not final yet; job: the
+// edit job's reports by note id, whether one runs, the last one's error
+export function chatItems(notes, recordings, draft, shownLabel, interim, job = NO_JOB) {
   // a step label is in every draft: only this draft's recordings
   recordings = recordings.filter((r) => r.draft === draft);
   const byEntry = new Map(recordings.filter((r) => r.entryId).map((r) => [r.entryId, r]));
@@ -40,18 +93,19 @@ export function chatItems(notes, recordings, draft, shownLabel, interim) {
       items.push(noteBubble(note));
       if (recording) items.push(...bubblesOf(recording, "").filter((entry) => entry.kind === "reply"));
     }
+    items.push(...afterNote(note, recording, job));
   }
   const placed = new Set(notes.map((n) => n.id));
   for (const recording of recordings) {
     if (recording.entryId && placed.has(recording.entryId)) continue;
     if (!recording.running && recording.label !== shownLabel) continue;
     items.push(...bubblesOf(recording, recording.startedAt));
+    // saved, not yet in the notes list: a run will read it
+    if (recording.entryId && !job.error) items.push({ kind: "thinking", text: "", time: "" });
   }
   if (interim) items.push({ kind: "typing", text: interim, time: "" });
   return items;
 }
-
-const spaced = (text) => text.replace(/\s+/g, " ").trim();
 
 // The words of a stopped recording's live transcript that no piece
 // holds: those made final after the stop. "" when the pieces hold it

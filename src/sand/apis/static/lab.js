@@ -34,6 +34,9 @@ let inputs = []; // the sheet's notes, at the last load
 // its end (not while the user scrolled up to read)
 let recordings = [];
 let interim = "";
+// the edit job as edit-mode.js last polled it: its reports by note id,
+// whether it runs, the last run's error
+let job = { reports: {}, running: false, error: "" };
 let follow = true;
 let chatHeight = 0; // of the last render: a scroll with another height is the browser's, not the user's
 const KEPT_RECORDINGS = 20;
@@ -99,7 +102,11 @@ function bubble(item) {
       else text.append(part.text);
     }
   } else if (item.kind === "thinking") text.append(el("span", "lab-dot"), el("span", "lab-dot"), el("span", "lab-dot"));
-  else text.textContent = item.kind === "pending" ? "transcribing\u2026" : item.text;
+  else if (item.kind === "proposals") {
+    if (!item.lines.length) text.append(el("span", "lab-line lab-line-none", "Nothing to change."));
+    for (const line of item.lines) text.append(el("span", "lab-line lab-line-" + line.kind, line.text));
+    if (item.edited) text.append(el("span", "lab-line lab-line-edited", "from the edited note"));
+  } else text.textContent = item.kind === "pending" ? "transcribing\u2026" : item.text;
   li.append(text);
   if (item.time) li.append(el("span", "lab-bubble-time", noteTime(item.time)));
   return li;
@@ -109,7 +116,7 @@ function renderChat() {
   const label = pages[index]?.label || "";
   const notes = labNotes(notesOfStep(inputs, label));
   const draft = selectedExperiment()?.entry_id;
-  chatEl.replaceChildren(...chatItems(notes, recordings, draft, label, interim).map(bubble));
+  chatEl.replaceChildren(...chatItems(notes, recordings, draft, label, interim, job).map(bubble));
   if (follow) chatEl.scrollTop = chatEl.scrollHeight;
   chatHeight = chatEl.scrollHeight;
 }
@@ -234,6 +241,15 @@ function render() {
   fit();
 }
 
+// edit-mode.js, at every poll of the edit job: its reports by note id
+// (the last run's where this one has not reached), whether it runs, the
+// last run's error ("" for none). Null reports: no job ever ran.
+export function labJob(experiment, reports, running, error) {
+  if (experiment.entry_id !== shownSheet) return;
+  job = { reports: reports || {}, running, error: error || "" };
+  renderChat();
+}
+
 // The shown step as the sheet labels it ("2: Spin Coating"), "" outside
 // the lab view. A recording made here gets it as its label: what is
 // said is about this step.
@@ -295,6 +311,8 @@ export function showLab(experiment, view) {
     return;
   }
   const position = shownSheet === experiment.entry_id ? pages[index]?.position : 0;
+  // another sheet: its job's reports come with its first poll
+  if (shownSheet !== experiment.entry_id) job = { reports: {}, running: false, error: "" };
   shownSheet = experiment.entry_id;
   pages = labPages(view);
   setLiveTerms(sheetTerms(view));

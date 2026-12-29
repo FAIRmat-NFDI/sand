@@ -26,7 +26,7 @@ import {
 } from "./final-sheet.js";
 import { setOverviewUpdates, showOverview } from "./overview.js";
 import { addInputsListener, reloadInputs, setReports } from "./inputs.js";
-import { showLab } from "./lab.js";
+import { labJob, showLab } from "./lab.js";
 import {
   anyRound, clearRound, clearSent, onRoundChange, roundBody, roundEntries, roundFor, roundSize, sentUnticks,
 } from "./round.js";
@@ -307,6 +307,7 @@ async function poll(of, generation) {
     showTakeBack(null, false);
     updateProgress();
     setReports({}, false, true, null, of.marks);
+    labJob(experiment, null, false, "");
     showActions(null);
     jobEnded(experiment);
     settle();
@@ -337,6 +338,7 @@ async function poll(of, generation) {
     of.roundSent = null;
   }
   setReports(of.reportsShown, of.running, true, fresh, of.marks, status.asking ?? null);
+  labJob(experiment, of.reportsShown, of.running, status.phase === "failed" ? status.error || "unknown error" : "");
   of.decisionStatus = status;
   // while a job runs, the buttons stay, closed, for the last run's edits
   showActions(of.running ? { ...status, inputs: Object.values(of.reportsShown) } : status, of.running);
