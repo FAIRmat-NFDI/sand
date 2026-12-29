@@ -2742,6 +2742,46 @@ body.lab-mode .section-record:has(.voice-recording) .record-status::after {
   font-weight: 600;
 }
 
+/* what the edit job made of a note: one line per edit, its checks and
+   what was not placed under it; a failed run in one quiet line */
+.lab-bubble-proposals,
+.lab-bubble-failed {
+  align-self: flex-start;
+  background: #f0f2f5;
+  border-bottom-left-radius: 6px;
+}
+
+.lab-bubble-proposals .lab-bubble-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lab-line-edit {
+  font-weight: 600;
+}
+
+.lab-line-check,
+.lab-line-problem,
+.lab-line-none,
+.lab-line-edited {
+  font-size: 0.85em;
+  color: #7a8494;
+}
+
+.lab-line-check {
+  color: #b26a00;
+}
+
+.lab-line-edited {
+  font-style: italic;
+}
+
+.lab-bubble-failed .lab-bubble-text {
+  font-size: 0.85em;
+  color: #7a8494;
+}
+
 /* sand is asking its reader: three dots that pulse in turn */
 .lab-bubble-thinking .lab-bubble-text {
   display: inline-flex;
@@ -2786,7 +2826,9 @@ body.lab-mode .section-record:has(.voice-recording) .record-status::after {
 }
 
 .lab-bubble-reply::before,
-.lab-bubble-thinking::before {
+.lab-bubble-thinking::before,
+.lab-bubble-proposals::before,
+.lab-bubble-failed::before {
   content: "sand";
   display: block;
   margin-bottom: 2px;

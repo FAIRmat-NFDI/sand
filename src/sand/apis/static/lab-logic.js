@@ -175,6 +175,7 @@ export function labNotes(items) {
       datetime: item.datetime || null,
       text: item.text || missingText(item),
       pending: !item.text,
+      corrected: Boolean(item.corrected), // its text was changed by hand in the full view
     }));
 }
 

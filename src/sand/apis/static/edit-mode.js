@@ -26,7 +26,7 @@ import {
 } from "./final-sheet.js";
 import { setOverviewUpdates, showOverview } from "./overview.js";
 import { addInputsListener, reloadInputs, setReports } from "./inputs.js";
-import { showLab } from "./lab.js";
+import { labJob, showLab } from "./lab.js";
 import {
   anyRound, clearRound, clearSent, onRoundChange, roundBody, roundEntries, roundFor, roundSize, sentUnticks,
 } from "./round.js";
@@ -307,6 +307,7 @@ async function poll(of, generation) {
     showTakeBack(null, false);
     updateProgress();
     setReports({}, false, true, null, of.marks);
+    labJob(experiment, null, false, "");
     showActions(null);
     jobEnded(experiment);
     settle();
@@ -337,6 +338,7 @@ async function poll(of, generation) {
     of.roundSent = null;
   }
   setReports(of.reportsShown, of.running, true, fresh, of.marks, status.asking ?? null);
+  labJob(experiment, of.reportsShown, of.running, status.phase === "failed" ? status.error || "unknown error" : "");
   of.decisionStatus = status;
   // while a job runs, the buttons stay, closed, for the last run's edits
   showActions(of.running ? { ...status, inputs: Object.values(of.reportsShown) } : status, of.running);
@@ -606,8 +608,8 @@ async function startJob(experiment, decided = new Set()) {
       // the job running now, if any, is not this page's
       forget();
       // 409: a job runs already (another tab), its progress is shown;
-      // 422: an input is not ready (a recording being transcribed), the
-      // next inputs list starts the job
+      // 422: an input is not ready (a recording being transcribed): the
+      // inputs list with its text starts the job
       if (res.status !== 409 && res.status !== 422) {
         const detail = await errorDetail(res);
         if (shown(experiment)) {

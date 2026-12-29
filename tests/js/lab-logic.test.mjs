@@ -130,10 +130,10 @@ test("what was said before, the newest first", () => {
     { entry_id: "d", kind: "audio", datetime: "2026-11-25T10:08:00+00:00", text: null, status: "COMPLETED" },
   ]);
   assert.deepEqual(notes, [
-    { id: "d", datetime: "2026-11-25T10:08:00+00:00", text: "no text", pending: true },
-    { id: "c", datetime: "2026-11-25T10:07:00+00:00", text: "transcription failed", pending: true },
-    { id: "b", datetime: "2026-11-25T10:05:00+00:00", text: "transcribing...", pending: true },
-    { id: "a", datetime: "2026-11-25T10:01:00+00:00", text: "speed 3000 for all samples", pending: false },
+    { id: "d", datetime: "2026-11-25T10:08:00+00:00", text: "no text", pending: true, corrected: false },
+    { id: "c", datetime: "2026-11-25T10:07:00+00:00", text: "transcription failed", pending: true, corrected: false },
+    { id: "b", datetime: "2026-11-25T10:05:00+00:00", text: "transcribing...", pending: true, corrected: false },
+    { id: "a", datetime: "2026-11-25T10:01:00+00:00", text: "speed 3000 for all samples", pending: false, corrected: false },
   ]);
 });
 
