@@ -4,7 +4,7 @@
 // happens outside a recording, or when sand has no reader. The deciding
 // is decide-logic.js; this file does what it decides.
 
-import { chatReply, shownPages, showStep } from "../lab.js";
+import { chatReply, chatThinking, shownPages, showStep } from "../lab.js";
 import { pageAsked, stepOf } from "../lab-logic.js";
 import { onLiveFinal, onLiveText } from "../live-transcript.js";
 import { beep } from "../voice/feedback.js";
@@ -80,7 +80,9 @@ function host(recording) {
   return {
     read(words, sure, read, before) {
       const { pages, index } = shownPages();
+      chatThinking(recording, true);
       readWords(words, sure, before, pages, index).then((reading) => {
+        chatThinking(recording, false);
         if (recording !== stateIn) return;
         if (!inLabView()) return reset();
         decideReading(state, read, reading, performance.now(), host(recording));

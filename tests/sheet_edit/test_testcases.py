@@ -5,6 +5,7 @@ import json
 import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -58,10 +59,13 @@ def test_an_unknown_column_or_sample_is_refused_when_loading(catalog):
         rt.rows_of('12', catalog)
 
 
-def _proposal(case, catalog, new=None, rows=None, said=None):
+def _proposal(  # noqa: PLR0913, PLR0917
+    case, catalog, new=None, rows=None, said=None, unit=None, want=None
+):
     """What a perfect model would answer for a case with one expected edit;
-    `new`, `rows` and `said` make it a wrong one."""
-    (want,) = case.edits
+    `new`, `rows`, `said` and `unit` make it a wrong one. `want`: the
+    edit, for a case that expects none."""
+    want = want or case.edits[0]
     column = next(c for c in catalog.columns if c.id == want.target)
     held = column.groups[0].value
     old = None if held is None else str(held)
@@ -77,6 +81,7 @@ def _proposal(case, catalog, new=None, rows=None, said=None):
         anchor=None,
         old=old,
         new=want.new if new is None else new,
+        unit=unit,
         said=case.text if said is None else said,
     )
     return ProposedEdits(edits=[edit], unresolved=[])
@@ -532,24 +537,45 @@ def test_a_step_label_that_is_no_step_is_refused_when_loading(lab_catalog, tmp_p
 
 
 def test_any_of_several_spellings_is_right(notes, lab_catalog, lab_xlsx):
-    case = next(c for c in notes if c.id == 'note-speed-twice')
+    case = next(c for c in notes if c.id == 'note-noisy-value')
     (want,) = case.edits
-    assert want.new == ('1000', '2500')
+    assert len(want.new) > 1 and 'ethyl propanol and acetone mixture' in want.new
     for new in want.new:
-        answer = _proposal(case, lab_catalog, new=new)
+        answer = _proposal(case, lab_catalog, new=new, said=case.text)
         verdict = rt.judge(
             case, interpret_instruction(case.text, lab_xlsx, lambda t, c: answer)
         )
         assert verdict.ok, (new, verdict.notes)
-    other = _proposal(case, lab_catalog, new='3500', said='speed is 3500')
+    other = _proposal(case, lab_catalog, new='ethanol', said='solvent is ethanol')
     verdict = rt.judge(
         case,
         interpret_instruction(
-            case.text + ' speed is 3500', lab_xlsx, lambda t, c: other
+            case.text + ' solvent is ethanol', lab_xlsx, lambda t, c: other
         ),
     )
     assert not verdict.ok
     assert (verdict.missed, verdict.collateral) == (1, 1)
+
+
+def test_a_misheard_unit_is_refused_and_the_case_wants_that(
+    notes, lab_catalog, lab_xlsx
+):
+    case = next(c for c in notes if c.id == 'note-speed-twice')
+    assert case.edits == () and len(case.flagged) == 1
+    (target,) = case.flagged
+    rows = [s.row for s in lab_catalog.samples]
+    want = SimpleNamespace(target=target, rows=rows, new='1000')
+    refused = _proposal(case, lab_catalog, said=case.text, unit='rpi', want=want)
+    verdict = rt.judge(
+        case, interpret_instruction(case.text, lab_xlsx, lambda t, c: refused)
+    )
+    assert verdict.ok and verdict.refused_ok and verdict.written == 0
+    # the misheard unit guessed right and written: not what the case wants
+    written = _proposal(case, lab_catalog, said=case.text, unit='rpm', want=want)
+    verdict = rt.judge(
+        case, interpret_instruction(case.text, lab_xlsx, lambda t, c: written)
+    )
+    assert not verdict.ok and verdict.written == 1
 
 
 def test_the_report_counts_by_kind_and_what_was_asked_back(

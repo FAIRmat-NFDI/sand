@@ -25,6 +25,16 @@ test("a running recording's pieces and replies follow, the words being spoken la
   assert.equal(items[4].time, "");
 });
 
+test("while sand waits for its reader the chat shows its dots, after the words", () => {
+  const entries = [piece("Hi Sand, go to step 5.")];
+  const waiting = { conn: 1, draft: "d1", label: "2: Spin Coating", running: true, startedAt: "2026-12-25T11:40:00Z", entryId: null, thinking: 1, entries };
+  assert.deepEqual(chatItems([], [waiting], "d1", "2: Spin Coating", "and").map((i) => i.kind), ["piece", "thinking", "typing"]);
+  // one bubble for any number of readings on their way; none once answered or stopped
+  assert.equal(chatItems([], [{ ...waiting, thinking: 2 }], "d1", "2: Spin Coating", "").filter((i) => i.kind === "thinking").length, 1);
+  assert.equal(chatItems([], [{ ...waiting, thinking: 0 }], "d1", "2: Spin Coating", "").some((i) => i.kind === "thinking"), false);
+  assert.equal(chatItems([], [{ ...waiting, running: false, whole: true }], "d1", "2: Spin Coating", "").some((i) => i.kind === "thinking"), false);
+});
+
 test("a stopped recording stays with its step, piece by piece, where its note is", () => {
   const done = { conn: 1, draft: "d1", label: "2: Spin Coating", running: false, whole: true, startedAt: "2026-12-25T11:34:00Z", entryId: null, entries: [piece("one"), piece("two")] };
   // not yet stored: after the notes, on its own step only
