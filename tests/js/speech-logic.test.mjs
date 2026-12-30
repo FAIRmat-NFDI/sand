@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ECHO_MS, interrupts, isEcho, playDecision, QUIET_MS, spokenForm, WAIT_MS } from "../../src/sand/apis/static/voice/speech-logic.js";
+import { ECHO_MS, interrupts, isEcho, ownWords, playDecision, QUIET_MS, spokenForm, WAIT_MS } from "../../src/sand/apis/static/voice/speech-logic.js";
 
 test("a clip plays into silence, waits while the user speaks, and is dropped past WAIT_MS", () => {
   assert.equal(playDecision(1000, 0, 1000), "now");
@@ -12,22 +12,31 @@ test("a clip plays into silence, waits while the user speaks, and is dropped pas
   assert.ok(ECHO_MS > 0);
 });
 
-test("what the microphone hears of sand's own sentence is echo, the user's words are not", () => {
-  const spoken = "Step 2, Spin Coating, rotation speed: 3000 r p m.";
-  assert.equal(isEcho("step two spin", spoken), false); // "two" is not sand's "2"
-  assert.equal(isEcho("step 2 spin", spoken), true);
-  assert.equal(isEcho("rotation speed 3000 r p m", spoken), true);
-  assert.equal(isEcho("step 2 spin coating rotation speed 3000 our p m", spoken), true); // one misheard of nine
-  assert.equal(isEcho("wait sample 2", spoken), false);
-  assert.equal(isEcho("", spoken), true);
+const REPLY = "Step 2, Spin Coating, rotation speed: 3000 rpm.";
+
+test("what the microphone hears of sand's own sentence is echo, as the transcriber writes it", () => {
+  const own = ownWords(REPLY);
+  // smart formatting: "3,000 RPM" for sand's "3000 r p m"
+  assert.equal(isEcho("Step 2, Spin Coating, rotation speed 3,000 RPM.", own), true);
+  assert.equal(isEcho("3,000 RPM", own), true);
+  assert.equal(isEcho("rotation speed 3000 r p m", own), true);
+  assert.equal(isEcho("step 2 spin coating rotation speed 3000 our p m", own), true); // one misheard of nine
+  assert.equal(isEcho("step two spin", own), false); // "two" is not sand's "2"
+  assert.equal(isEcho("wait sample 2", own), false);
+  assert.equal(isEcho("what is the rotation speed", own), false); // the user's question with two of sand's words
+  assert.equal(isEcho("", own), true);
+  const units = ownWords("Step 4, Annealing, annealing temperature: 100 °C; solvent 1 volume: 80 uL.");
+  assert.equal(isEcho("Step 4, Annealing, annealing temperature 100°C, solvent 1 volume 80 µL.", units), true);
+  assert.equal(isEcho("100 degrees Celsius", units), true);
 });
 
 test("the user's words stop the clip once two of them are not sand's", () => {
-  const spoken = "This is the last step.";
-  assert.equal(interrupts("this is", spoken), false);
-  assert.equal(interrupts("wait", spoken), false);
-  assert.equal(interrupts("wait stop", spoken), true);
-  assert.equal(interrupts("the last sample", spoken), false);
+  const own = ownWords("This is the last step.");
+  assert.equal(interrupts("this is", own), false);
+  assert.equal(interrupts("wait", own), false);
+  assert.equal(interrupts("wait stop", own), true);
+  assert.equal(interrupts("the last sample", own), false);
+  assert.equal(interrupts("3,000 RPM", ownWords(REPLY)), false); // sand's own echo never stops it
 });
 
 test("units and marks are read in words", () => {

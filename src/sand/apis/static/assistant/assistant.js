@@ -106,9 +106,11 @@ function host(recording) {
       }
       chatReply(said.words, done.map((d) => d.reply).join(" "));
       const spoken = toSpeak(done);
-      // the answer itself says the question was understood
-      if (spoken && speechChosen()) speakReply(spoken);
-      else beep(done.some((d) => d.ok) ? "ok" : "error");
+      // a spoken answer says itself that the question was understood;
+      // a refused request still gets its tone
+      if (done.some((d) => !d.ok)) beep("error");
+      else if (spoken && speechChosen()) speakReply(spoken).then((said) => said || beep("ok"));
+      else beep("ok");
     },
     skip(said, why) {
       if (log) requested(log, performance.now(), { words: said.words, sure: said.sure, request: null, reply: null, taken: false, why, pieces: said.pieces });

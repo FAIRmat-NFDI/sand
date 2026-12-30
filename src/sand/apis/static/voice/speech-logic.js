@@ -20,24 +20,34 @@ export function playDecision(readyAt, heardAt, now) {
   return now - readyAt >= WAIT_MS ? "drop" : "wait";
 }
 
+// the words of a text as the transcriber would write them: lower case,
+// "3,000" one number, µ as u
 const WORD = /[\p{L}\p{N}]+/gu;
-export const words = (text) => (text.toLowerCase().match(WORD) || []);
+export const words = (text) =>
+  text.toLowerCase().replace(/(\d),(?=\d{3})/g, "$1").replace(/[µμ]/g, "u").match(WORD) || [];
+
+// The words the microphone may hear of a reply: the chat line's, the
+// spoken form's, and its spelt-out letters joined ("r p m" → "rpm", as
+// the transcriber writes them).
+export function ownWords(reply) {
+  const spoken = spokenForm(reply);
+  const joined = spoken.replace(/\b(\p{L}) (?=\p{L}\b)/gu, "$1");
+  return new Set([...words(reply), ...words(spoken), ...words(joined)]);
+}
 
 // Whether what the microphone heard is sand's own voice: every word of
-// it is in the sentence sand speaks (short stretches), or nearly every
-// one (a long stretch, with a word misheard).
-export function isEcho(heard, spoken) {
+// it is sand's (short stretches), or nearly every one (a long stretch,
+// with a word misheard).
+export function isEcho(heard, own) {
   const said = words(heard);
   if (!said.length) return true;
-  const own = new Set(words(spoken));
   const hits = said.filter((w) => own.has(w)).length;
   return said.length <= 3 ? hits === said.length : hits / said.length >= 0.8;
 }
 
 // Whether the user's words during a clip stop it: enough words that are
 // not sand's own.
-export function interrupts(heard, spoken) {
-  const own = new Set(words(spoken));
+export function interrupts(heard, own) {
   return words(heard).filter((w) => !own.has(w)).length >= INTERRUPT_WORDS;
 }
 
