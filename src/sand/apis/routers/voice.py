@@ -5,14 +5,14 @@ import logging
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from sand.services.voice import MEDIA_TYPE, VoiceError, speak
+from sand.services.voice import MAX_CHARS, MEDIA_TYPE, VoiceError, speak
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
 class SpeakRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=2000)
+    text: str = Field(min_length=1, max_length=MAX_CHARS)
 
 
 @router.post('/voice/speak')

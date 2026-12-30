@@ -3,7 +3,6 @@
 import httpx
 import pytest
 
-from sand.services import voice as voice_module
 from sand.services.voice import Voice, VoiceError, configured, request, speak
 
 VOICE = Voice('http://speech/v1/', 'kokoro', 'af_heart', '')
@@ -65,7 +64,11 @@ async def test_the_clip_comes_back_as_it_was_sent():
     ('answer', 'said'),
     [
         (httpx.Response(500), 'answered 500'),
-        (httpx.Response(200, content=b''), 'no clip'),
+        (
+            httpx.Response(200, content=b'', headers={'content-type': 'audio/mpeg'}),
+            'no clip',
+        ),
+        (httpx.Response(200, json={'error': 'a page, not a clip'}), 'no clip'),
         (httpx.ConnectError('down'), 'not reachable'),
     ],
 )
@@ -77,8 +80,3 @@ async def test_a_failing_server_is_a_voice_error(answer, said):
 
     with pytest.raises(VoiceError, match=said):
         await speak(VOICE, 'hello', transport=httpx.MockTransport(handler))
-
-
-def test_the_clip_type_matches_the_format():
-    assert voice_module.FORMAT == 'mp3'
-    assert voice_module.MEDIA_TYPE == 'audio/mpeg'

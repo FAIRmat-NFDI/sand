@@ -56,6 +56,6 @@ async def test_no_voice_or_a_failing_one_is_said(monkeypatch):
 async def test_an_empty_or_overlong_text_is_refused_before_the_voice_is_asked():
     async with client(VOICE) as http:
         empty = await http.post('/api/voice/speak', json={'text': ''})
-        long = await http.post('/api/voice/speak', json={'text': 'x' * 2001})
-    assert empty.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-    assert long.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+        long = await http.post('/api/voice/speak', json={'text': 'x' * 501})
+    assert empty.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert long.status_code == HTTPStatus.UNPROCESSABLE_ENTITY

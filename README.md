@@ -169,14 +169,15 @@ line is spoken in about a second on a laptop's CPU. Other speakers:
 `af_bella`, `af_sky`, `am_michael`, `bf_emma`; the voice's own page
 lists them all.
 
-**Where each key goes.** Only the Deepgram key and the model's can be
-in `nomad.yaml`; the Groq key is read from the environment only.
+**Where each key goes.** The Deepgram key, the model's and the voice's
+can be in `nomad.yaml`; the Groq key is read from the environment only.
 
 | Key | Read by | Where |
 |---|---|---|
 | the model's | the app and the CPU worker (sand) | `assistant_llm_api_key` in `nomad.yaml`, else `SAND_ASSISTANT_LLM_KEY` in the environment of `poe start` and of `poe cpuworker` |
 | `GROQ_API_KEY` | the CPU worker (nomad-voice-eln) | environment of `poe cpuworker` only |
 | Deepgram | the app (sand) | `deepgram_api_key` in `nomad.yaml`, else `DEEPGRAM_API_KEY` in the environment of `poe start` |
+| the voice's (only a server that wants one; Kokoro does not) | the app (sand) | `voice_api_key` in `nomad.yaml`, else `SAND_VOICE_KEY` in the environment of `poe start` |
 
 > [!WARNING]
 > Do not commit real keys. A `nomad.yaml` holding the Deepgram key stays

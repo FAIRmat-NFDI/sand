@@ -8,10 +8,11 @@ from http import HTTPStatus
 
 import httpx
 
-TIMEOUT_S = 10.0  # the user waits for the clip; a reply is one line
+TIMEOUT_S = 10.0  # the user waits for the clip; a reply is a few lines
+# a reply the voice makes within TIMEOUT_S on a CPU (about 40 s of speech)
+MAX_CHARS = 500
 FORMAT = 'mp3'
-MEDIA_TYPE = 'audio/mpeg'
-SERVER_ERROR = 500
+MEDIA_TYPE = {'mp3': 'audio/mpeg', 'wav': 'audio/wav', 'opus': 'audio/ogg'}[FORMAT]
 
 
 class VoiceError(Exception):
@@ -70,6 +71,7 @@ async def speak(
     status = response.status_code
     if status != HTTPStatus.OK:
         raise VoiceError(f'the voice answered {status}')
-    if not response.content:
+    audio = response.headers.get('content-type', '').startswith('audio/')
+    if not audio or not response.content:
         raise VoiceError('the voice gave no clip')
     return response.content
