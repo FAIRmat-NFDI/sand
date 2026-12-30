@@ -206,12 +206,17 @@ def test_the_models_answer_is_checked_into_the_list_of_requests():
         'step': 2,
         'column': ' Material name ',
     }
-    got = checked({'for_sand': True, 'complete': True, 'requests': [GO, column]})
+    again = {'kind': 'action', 'action': 'repeat', 'step': 'ignored'}
+    got = checked({'for_sand': True, 'complete': True, 'requests': [GO, column, again]})
     assert got == {
         'for_sand': True,
         'complete': True,
         'said': '',
-        'requests': [GO, {**column, 'column': 'Material name'}],
+        'requests': [
+            GO,
+            {**column, 'column': 'Material name'},
+            {'kind': 'action', 'action': 'repeat'},
+        ],
         'proposals': [],
         'unsure': [],
     }

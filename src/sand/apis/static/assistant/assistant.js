@@ -10,7 +10,7 @@ import { onLiveFinal, onLiveText } from "../live-transcript.js";
 import { beep } from "../voice/feedback.js";
 import { speakReply, speechChosen, stopSpeech } from "../voice/speech.js";
 import { finished, heard, requested, startLog } from "./assistant-log.js";
-import { FAILED, UNFINISHED, answer, checkRequest, feedbackLine, sorryLine, stopLine, toSpeak } from "./assistant-logic.js";
+import { FAILED, UNFINISHED, answer, checkRequest, feedbackLine, repeatLine, sorryLine, stopLine, toSpeak } from "./assistant-logic.js";
 import { callWaits, decidePiece, decideReading, decideSpeaking, decideTime, dueAt, newState } from "./decide-logic.js";
 import { readWords } from "./reader.js";
 
@@ -21,6 +21,7 @@ let state = newState();
 let stateIn = null;
 let timer = null;
 let spoken = ""; // the open utterance, as last seen
+let lastAnswer = ""; // the answer last given, for "repeat"
 // the log of each running recording, by its live connection
 const logs = new Map();
 
@@ -72,6 +73,7 @@ export function dropAssistantLog(recording) {
 function act(raw) {
   const { pages, index } = shownPages();
   const request = checkRequest(raw, pages, index);
+  if (request.kind === "action" && request.action === "repeat") return { request, ...repeatLine(lastAnswer) };
   if (request.kind === "action") {
     const asked = pageAsked(request, pages, index);
     if (asked < 0) return { request, reply: stopLine(request, pages, index), ok: false };
@@ -109,6 +111,7 @@ function host(recording) {
       }
       chatReply(said.words, done.map((d) => d.reply).join(" "));
       const spoken = toSpeak(done);
+      if (spoken) lastAnswer = spoken;
       // a spoken answer says itself that the question was understood;
       // a refused request still gets its tone
       if (done.some((d) => !d.ok)) beep("error");
@@ -124,6 +127,7 @@ function host(recording) {
 function reset() {
   // the readings keep counting: one still on its way is of no new request
   state = { ...newState(), reads: state.reads };
+  lastAnswer = "";
   clearTimeout(timer);
   timer = null;
 }

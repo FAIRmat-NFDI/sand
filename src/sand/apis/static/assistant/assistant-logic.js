@@ -147,9 +147,17 @@ export function answer(request, pages) {
 }
 
 // what is spoken of the replies to one utterance: the answers to its
-// questions (an action beeps, a refusal is read in the chat)
+// questions, and the last answer said again (a step change beeps, a
+// refusal is read in the chat)
 export function toSpeak(done) {
-  return done.filter((d) => d.ok && d.request.kind === "query").map((d) => d.reply).join(" ");
+  return done.filter((d) => d.ok && (d.request.kind === "query" || d.request.action === "repeat")).map((d) => d.reply).join(" ");
+}
+
+export const NOTHING_TO_REPEAT = "Nothing to repeat yet.";
+
+// "repeat": the last answer again, or that there is none
+export function repeatLine(lastAnswer) {
+  return lastAnswer ? { reply: lastAnswer, ok: true } : { reply: NOTHING_TO_REPEAT, ok: false };
 }
 
 // the chat panel's line for a page action

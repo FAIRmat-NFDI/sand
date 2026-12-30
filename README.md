@@ -296,6 +296,7 @@ without it sand does not answer.
 | "hi sand, how many samples" | "42 samples." |
 | "hi sand, which step is this" | the step on the screen |
 | "hi sand, go to step 5 and tell me what is empty" | both, in that order |
+| "hi sand, repeat" / "say that again" / "what did you say" | the last answer is shown again, and spoken when spoken replies are on; "Nothing to repeat yet." before any |
 | "hey sand, stop recording" | stops, with voice mode on (the section below); with it off nobody listens for the command |
 
 - **Sand knows only this draft, and says in a short line why it does
