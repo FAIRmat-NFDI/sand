@@ -45,6 +45,12 @@ export function endAssistant(recording) {
   stateIn = null;
 }
 
+// record.js: the log so far, for the browser's storage while the
+// recording runs; null while nothing was heard
+export function snapshotAssistantLog(recording) {
+  return finished(logs.get(recording));
+}
+
 // record.js: the recording is uploaded; what to send, or null
 export function takeAssistantLog(recording) {
   const log = logs.get(recording);

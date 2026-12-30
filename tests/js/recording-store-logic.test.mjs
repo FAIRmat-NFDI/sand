@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { durationText, FLUSH_MS, recoveredProblem, toRecover } from "../../src/sand/apis/static/recording-store-logic.js";
+
+const NOW = Date.parse("2026-12-30T14:40:00Z");
+const record = (fields) => ({
+  id: "r", startedAt: "2026-12-30T14:20:00Z", lastWriteAt: "2026-12-30T14:32:40Z",
+  experiment: { upload_id: "u", entry_id: "e", name: "Batch 7" }, label: "3: Spin Coating",
+  mimeType: "audio/webm", state: "running", transcript: "", storeLive: true, assistant: null, ...fields,
+});
+
+test("a running recording whose writes stopped is cut short; a fresh one runs in another tab", () => {
+  const dead = record({ id: "dead" });
+  const alive = record({ id: "alive", lastWriteAt: new Date(NOW - 2 * FLUSH_MS).toISOString() });
+  const items = toRecover([alive, dead], NOW);
+  assert.deepEqual(items.map((i) => [i.record.id, i.cutShort]), [["dead", true]]);
+  // three flushes missed: dead
+  const late = record({ id: "late", lastWriteAt: new Date(NOW - 3 * FLUSH_MS).toISOString() });
+  assert.equal(toRecover([late], NOW).length, 1);
+});
+
+test("stopped and unsent recordings are offered, oldest first; sent ones are copies, not offered", () => {
+  const items = toRecover([
+    record({ id: "b", state: "unsent", startedAt: "2026-12-30T14:30:00Z", problem: "The upload failed." }),
+    record({ id: "c", state: "sent", sentAt: "2026-12-30T14:35:00Z" }),
+    record({ id: "a", state: "stopped", startedAt: "2026-12-30T14:00:00Z" }),
+  ], NOW);
+  assert.deepEqual(items.map((i) => [i.record.id, i.cutShort]), [["a", false], ["b", false]]);
+  assert.equal(recoveredProblem(items[0]), "The upload did not finish.");
+  assert.equal(recoveredProblem(items[1]), "The upload failed.");
+});
+
+test("a cut-short recording says how long it got and that the rest is here", () => {
+  const [item] = toRecover([record({})], NOW);
+  assert.equal(recoveredProblem(item), "It was cut short after 12 min 40 s: the page ended while recording. The audio and the text up to then are here.");
+  assert.equal(durationText("2026-12-30T14:20:00Z", "2026-12-30T14:20:40Z"), "40 s");
+  assert.equal(durationText("2026-12-30T14:20:00Z", "2026-12-30T14:19:00Z"), "0 s");
+});

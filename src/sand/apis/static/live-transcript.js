@@ -163,6 +163,11 @@ export function startLiveTranscript() {
   return conn;
 }
 
+// the final text so far, for the browser's storage while recording
+export function liveTextSoFar(conn) {
+  return conn ? conn.finals.trim() : "";
+}
+
 export function sendLiveChunk(conn, chunk) {
   if (!conn || conn.stopped) return;
   if (conn.ready && conn.ws.readyState === WebSocket.OPEN) {
