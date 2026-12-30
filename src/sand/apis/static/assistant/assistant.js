@@ -30,6 +30,7 @@ const logs = new Map();
 export function startAssistantLog(recording, stepLabel) {
   reset();
   stopSpeech();
+  lastAnswer = ""; // kept across a look at the full view, not across recordings
   stateIn = recording;
   if (recording) logs.set(recording, startLog(stepLabel, performance.now()));
 }
@@ -111,12 +112,14 @@ function host(recording) {
       }
       chatReply(said.words, done.map((d) => d.reply).join(" "));
       const spoken = toSpeak(done);
-      if (spoken) lastAnswer = spoken;
+      const answered = toSpeak(done.filter((d) => d.ok));
+      if (answered) lastAnswer = answered;
       // a spoken answer says itself that the question was understood;
       // a refused request still gets its tone
-      if (done.some((d) => !d.ok)) beep("error");
-      else if (spoken && speechChosen()) speakReply(spoken).then((said) => said || beep("ok"));
-      else beep("ok");
+      const refused = done.some((d) => !d.ok);
+      if (refused) beep("error");
+      if (spoken && speechChosen()) speakReply(spoken).then((said) => said || refused || beep("ok"));
+      else if (!refused) beep("ok");
     },
     skip(said, why) {
       if (log) requested(log, performance.now(), { words: said.words, sure: said.sure, request: null, reply: null, taken: false, why, pieces: said.pieces });
@@ -127,7 +130,6 @@ function host(recording) {
 function reset() {
   // the readings keep counting: one still on its way is of no new request
   state = { ...newState(), reads: state.reads };
-  lastAnswer = "";
   clearTimeout(timer);
   timer = null;
 }

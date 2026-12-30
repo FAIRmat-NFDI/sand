@@ -16,7 +16,7 @@ from http import HTTPStatus
 
 import httpx
 
-PROMPT_VERSION = 'v16'
+PROMPT_VERSION = 'v17'
 TIMEOUT_S = 6.0  # the user waits for the answer; the chat shows the wait
 TRIES = 3  # a fast failure (a server error, no JSON) is asked again
 NOTE_TIMEOUT_S = 90.0  # a saved note, read by the edit job: nobody waits
@@ -71,7 +71,8 @@ CALLED = 'Sand was called by name before these words.'
 NOT_CALLED = (
     'Sand was not clearly called by name. Its name is often heard as "Sam", '
     '"San", "son" or "sun": words that ask for a step or a column of this '
-    'sheet were said to sand, whatever the name; anything else was not.'
+    'sheet, or to hear the last answer again, were said to sand, whatever '
+    'the name; anything else was not.'
 )
 
 
@@ -103,9 +104,9 @@ Rules for proposals:
 BEFORE = (
     '\nSaid to sand just before, and already answered: {before}\n'
     'The words now may go on with that ("in step nine": the same question, for '
-    'step 9), ask it again in other words, or say a word of it anew ("Ethanol." '
-    'after a misheard "isanol": the same question, for ethanol). Dictation is '
-    'still not for sand.\n'
+    'step 9), ask it again in other words, say a word of it anew ("Ethanol." '
+    'after a misheard "isanol": the same question, for ethanol), or ask to hear '
+    'the answer again. Dictation is still not for sand.\n'
 )
 
 

@@ -808,7 +808,7 @@
     },
     {
       "id": "repeat-to-colleague",
-      "said": "Can you repeat that, Sam? I did not hear you.",
+      "said": "Sam, can you repeat the batch number you just read out to me?",
       "called": false,
       "expect": null
     }

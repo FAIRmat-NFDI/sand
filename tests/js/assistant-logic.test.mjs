@@ -364,9 +364,9 @@ test("spoken: the answers to questions, not actions or refusals", () => {
   ];
   assert.equal(toSpeak(done), "Step 5, Annealing: 2 not filled: thickness, time.");
   assert.equal(toSpeak(done.slice(0, 1)), "");
-  // the last answer said again is spoken too; "nothing to repeat" is read only
+  // a repeat is spoken too, "nothing to repeat" as well: the user did not hear
   assert.equal(toSpeak([{ request: { kind: "action", action: "repeat" }, ...repeatLine("Step 5, Annealing.") }]), "Step 5, Annealing.");
-  assert.equal(toSpeak([{ request: { kind: "action", action: "repeat" }, ...repeatLine("") }]), "");
+  assert.equal(toSpeak([{ request: { kind: "action", action: "repeat" }, ...repeatLine("") }]), NOTHING_TO_REPEAT);
 });
 
 test("repeat: the last answer, or that there is none yet", () => {
