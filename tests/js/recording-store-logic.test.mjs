@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { durationText, FLUSH_MS, recoveredProblem, toRecover } from "../../src/sand/apis/static/recording-store-logic.js";
+import { copies, copyText, durationText, FLUSH_MS, KEPT_DAYS, recoveredProblem, stillToSend, toRecover } from "../../src/sand/apis/static/recording-store-logic.js";
 
 const NOW = Date.parse("2026-12-30T14:40:00Z");
 const record = (fields) => ({
@@ -38,4 +38,31 @@ test("a cut-short recording says how long it got and that the rest is here", () 
   assert.equal(recoveredProblem(item), "It was cut short after 12 min 40 s: the page ended while recording. The audio up to then is here and is transcribed anew once sent.");
   assert.equal(durationText("2026-12-30T14:20:00Z", "2026-12-30T14:20:40Z"), "40 s");
   assert.equal(durationText("2026-12-30T14:20:00Z", "2026-12-30T14:19:00Z"), "0 s");
+});
+
+test("sent copies are kept for KEPT_DAYS, newest first, the older ones expired", () => {
+  const day = 24 * 3600 * 1000;
+  const fresh = record({ id: "fresh", state: "sent", sentAt: new Date(NOW - (KEPT_DAYS - 1) * day).toISOString() });
+  const newer = record({ id: "newer", state: "sent", sentAt: new Date(NOW - 3600 * 1000).toISOString() });
+  const old = record({ id: "old", state: "sent", sentAt: new Date(NOW - (KEPT_DAYS + 1) * day).toISOString() });
+  const running = record({ id: "running" });
+  const { kept, expired } = copies([fresh, old, newer, running], NOW);
+  assert.deepEqual(kept.map((r) => r.id), ["newer", "fresh"]);
+  assert.deepEqual(expired.map((r) => r.id), ["old"]);
+});
+
+test("a copy is named by its day, time, label, draft, length and when it was sent", () => {
+  const sent = record({ state: "sent", sentAt: "2026-12-30T14:41:00Z" });
+  const text = copyText(sent, "en-GB");
+  assert.match(text, /^Recording of 30 Dec, \d\d:\d\d \("3: Spin Coating"\) for Batch 7, 12 min 40 s, sent \d\d:\d\d\.$/);
+  assert.doesNotMatch(copyText({ ...sent, label: "" }, "en-GB"), /\(/);
+});
+
+test("a recovered recording another tab sent meanwhile is not sent again: its record says sent, or is gone", () => {
+  const unsentStill = record({ id: "r", state: "unsent" });
+  assert.equal(stillToSend([unsentStill], "r"), true);
+  // the first tab's Retry succeeded: the record is now a sent copy
+  assert.equal(stillToSend([{ ...unsentStill, state: "sent", sentAt: "2026-12-30T14:41:00Z" }], "r"), false);
+  // or was discarded there
+  assert.equal(stillToSend([], "r"), false);
 });

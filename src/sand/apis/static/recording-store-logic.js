@@ -52,3 +52,36 @@ export function recoveredProblem(item) {
   const length = durationText(item.record.startedAt, item.record.lastWriteAt);
   return `It was cut short after ${length}: the page ended while recording. The audio up to then is here and is transcribed anew once sent.`;
 }
+
+// sent recordings stay on the device this long, a local copy of the
+// audio and the text in case NOMAD lost them or is down (#308)
+export const KEPT_DAYS = 3;
+
+// the sent copies, newest first, and the ones to remove: sent longer
+// ago than KEPT_DAYS
+export function copies(records, now) {
+  const sent = records.filter((r) => r.state === "sent");
+  const limit = now - KEPT_DAYS * 24 * 3600 * 1000;
+  return {
+    kept: sent.filter((r) => Date.parse(r.sentAt) >= limit).sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt)),
+    expired: sent.filter((r) => Date.parse(r.sentAt) < limit),
+  };
+}
+
+// Whether a recovered recording is still to send: its record is there
+// and not sent. Another tab that listed the same record may have sent
+// it meanwhile; the record then says sent (a copy), and sending it
+// again would make a second input in NOMAD.
+export function stillToSend(records, id) {
+  const record = records.find((r) => r.id === id);
+  return Boolean(record) && record.state !== "sent";
+}
+
+// 'Recording of 30 Dec, 14:20 ("3: Spin Coating") for Batch 7, 12 min 40 s, sent 14:41.'
+export function copyText(record, locale = undefined) {
+  const day = new Date(record.startedAt).toLocaleDateString(locale, { day: "numeric", month: "short" });
+  const time = (iso) => new Date(iso).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+  const label = record.label ? ` ("${record.label}")` : "";
+  const length = durationText(record.startedAt, record.lastWriteAt);
+  return `Recording of ${day}, ${time(record.startedAt)}${label} for ${record.experiment.name}, ${length}, sent ${time(record.sentAt)}.`;
+}
