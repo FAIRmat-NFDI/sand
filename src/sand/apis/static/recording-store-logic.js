@@ -1,10 +1,10 @@
 // What the browser's storage holds of recordings (recording-store.js),
-// and what the page makes of it on load: a recording that never ended
+// and what the page makes of it at login: a recording that never ended
 // (the tab died while it ran), one that ended but was not sent, one
 // sent and kept as a local copy. Pure functions: tested with node.
 
 // a running recording writes every FLUSH_MS; one whose last write is
-// older than this on load is dead, a younger one may run in another tab
+// older than this at login is dead, a younger one may run in another tab
 export const FLUSH_MS = 5000;
 const ALIVE_MS = 3 * FLUSH_MS;
 
