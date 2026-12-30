@@ -8,8 +8,9 @@ import { chatReply, chatThinking, shownPages, showStep } from "../lab.js";
 import { pageAsked, stepOf } from "../lab-logic.js";
 import { onLiveFinal, onLiveText } from "../live-transcript.js";
 import { beep } from "../voice/feedback.js";
+import { speakReply, speechChosen } from "../voice/speech.js";
 import { finished, heard, requested, startLog } from "./assistant-log.js";
-import { FAILED, sorryLine, UNFINISHED, answer, checkRequest, feedbackLine, stopLine } from "./assistant-logic.js";
+import { FAILED, UNFINISHED, answer, checkRequest, feedbackLine, sorryLine, stopLine, toSpeak } from "./assistant-logic.js";
 import { callWaits, decidePiece, decideReading, decideSpeaking, decideTime, dueAt, newState } from "./decide-logic.js";
 import { readWords } from "./reader.js";
 
@@ -104,7 +105,10 @@ function host(recording) {
         if (log) requested(log, now, { words: said.words, sure: said.sure, request, reply, taken: said.marked, why, pieces: said.pieces });
       }
       chatReply(said.words, done.map((d) => d.reply).join(" "));
-      beep(done.some((d) => d.ok) ? "ok" : "error");
+      const spoken = toSpeak(done);
+      // the answer itself says the question was understood
+      if (spoken && speechChosen()) speakReply(spoken);
+      else beep(done.some((d) => d.ok) ? "ok" : "error");
     },
     skip(said, why) {
       if (log) requested(log, performance.now(), { words: said.words, sure: said.sure, request: null, reply: null, taken: false, why, pieces: said.pieces });

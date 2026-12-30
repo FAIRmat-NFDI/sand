@@ -146,6 +146,12 @@ export function answer(request, pages) {
   }
 }
 
+// what is spoken of the replies to one utterance: the answers to its
+// questions (an action beeps, a refusal is read in the chat)
+export function toSpeak(done) {
+  return done.filter((d) => d.ok && d.request.kind === "query").map((d) => d.reply).join(" ");
+}
+
 // the chat panel's line for a page action
 export function feedbackLine(request) {
   switch (request.action) {

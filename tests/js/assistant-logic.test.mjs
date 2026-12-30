@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { OUT_OF_SCOPE, UNCLEAR, answer, checkRequest, feedbackLine, sheetOutline, sorryLine, stopLine } from "../../src/sand/apis/static/assistant/assistant-logic.js";
+import { OUT_OF_SCOPE, UNCLEAR, answer, checkRequest, feedbackLine, sheetOutline, sorryLine, stopLine, toSpeak } from "../../src/sand/apis/static/assistant/assistant-logic.js";
 import { matchColumn } from "../../src/sand/apis/static/assistant/columns-logic.js";
 
 const PAGES = [
@@ -343,4 +343,14 @@ test("samples are found by their label as it is said, and named as the overview 
   assert.equal(ask({ where: { column: "Subbatch", value: "0" } }), T + "samples 1–3 of subbatch 0: 100 °C.");
   assert.equal(ask({ where: { column: "sub batch", value: 1 } }), T + "samples 1–2 of subbatch 1: 120 °C; sample 3 of subbatch 1: not filled.");
   assert.equal(ask({ where: { column: "Subbatch", value: "5" } }), "Step 1, Annealing: no sample with subbatch 5.");
+});
+
+test("spoken: the answers to questions, not actions or refusals", () => {
+  const done = [
+    { request: { kind: "action" }, reply: "Step 5, Annealing.", ok: true },
+    { request: { kind: "query" }, reply: "Step 5, Annealing: 2 not filled: thickness, time.", ok: true },
+    { request: { kind: "unknown" }, reply: "Sorry, I cannot do that.", ok: false },
+  ];
+  assert.equal(toSpeak(done), "Step 5, Annealing: 2 not filled: thickness, time.");
+  assert.equal(toSpeak(done.slice(0, 1)), "");
 });

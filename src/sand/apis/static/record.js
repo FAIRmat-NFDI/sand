@@ -103,7 +103,10 @@ export async function startRecording(stillWanted = () => true) {
   }
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    // echo cancellation (the browsers' default, named here on purpose):
+    // sand's spoken replies, played by the page, are taken out of the
+    // microphone
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } });
   } catch (err) {
     showError("Microphone access denied. Check your browser permissions.");
     return "mic";
