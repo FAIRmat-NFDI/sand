@@ -163,6 +163,14 @@ export function startLiveTranscript() {
   return conn;
 }
 
+// The final text so far, for the browser's storage while recording.
+// "" once the relay died: a half-dead stream is no transcript, whisper
+// covers it (as stopLiveTranscript resolves).
+export function liveTextSoFar(conn) {
+  if (!conn || (conn.ws.readyState === WebSocket.CLOSED && !conn.stopped)) return "";
+  return conn.finals.trim();
+}
+
 export function sendLiveChunk(conn, chunk) {
   if (!conn || conn.stopped) return;
   if (conn.ready && conn.ws.readyState === WebSocket.OPEN) {

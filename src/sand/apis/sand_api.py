@@ -91,7 +91,8 @@ async def ui_config():
 
 @app.get('/api/me')
 async def me(request: Request) -> dict:
-    """The logged-in user's display name; 401 tells the UI to show its
+    """The logged-in user's display name and id (the page keeps a
+    recording's copy for its owner only); 401 tells the UI to show its
     login prompt."""
     token = get_bearer_token(request)
     try:
@@ -108,7 +109,10 @@ async def me(request: Request) -> dict:
             status_code=502, detail=f'NOMAD answered {response.status_code}'
         )
     user = response.json()
-    return {'name': user.get('username') or user.get('name') or ''}
+    return {
+        'name': user.get('username') or user.get('name') or '',
+        'user_id': user.get('user_id') or '',
+    }
 
 
 @app.get('/')

@@ -13,7 +13,7 @@ import { initLab, showLab } from "./lab.js";
 import { clearLiveTranscript, initLiveToggle } from "./live-transcript.js";
 import { initNotes } from "./notes.js";
 import { initOverview, showOverview } from "./overview.js";
-import { initRecord } from "./record.js";
+import { initRecord, recoverRecordings } from "./record.js";
 import { showError } from "./ui.js";
 import { initAssistant } from "./assistant/assistant.js";
 import { initVoiceMode } from "./voice/voice-mode.js";
@@ -39,6 +39,7 @@ function showApp(userName) {
   loadExperiments().catch((err) => {
     showError("Could not load your drafts: " + err.message);
   });
+  recoverRecordings();
 }
 
 const SESSION_WARNINGS = {

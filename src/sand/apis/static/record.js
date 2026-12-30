@@ -1,8 +1,12 @@
 // The Record card: recording (with live transcript), discard, uploading
-// an audio file, and keeping a recording whose upload failed.
+// an audio file, and keeping a recording whose upload failed. While a
+// recording runs it is written to the browser's storage every few
+// seconds (recording-store.js), so a reload, a crash or an empty
+// battery loses seconds, not the session: what is left is offered on
+// the next load, in the unsent list.
 
-import { experimentUrl, loginRefused, sessionState } from "./api.js";
-import { dropAssistantLog, endAssistant, startAssistantLog, takeAssistantLog } from "./assistant/assistant.js";
+import { currentUserId, experimentUrl, loginRefused, sessionState } from "./api.js";
+import { dropAssistantLog, endAssistant, snapshotAssistantLog, startAssistantLog, takeAssistantLog } from "./assistant/assistant.js";
 import { lockExperimentSelect, requireExperiment } from "./experiments.js";
 import { reportNewInput } from "./inputs.js";
 import { labChatDiscarded, labChatSaved, labChatStarted, labChatStopped, labChatTranscribed, labStepLabel } from "./lab.js";
@@ -10,11 +14,14 @@ import { recordingStepText } from "./lab-logic.js";
 import {
   clearLivePanel,
   clearLiveTranscript,
+  liveTextSoFar,
   sendLiveChunk,
   startLiveTranscript,
   stopLiveTranscript,
   storeLiveChosen,
 } from "./live-transcript.js";
+import { appendChunks, chunksOf, deleteRecording, keepStorage, listRecordings, putRecording, updateRecording } from "./recording-store.js";
+import { FLUSH_MS, recoveredProblem, toRecover } from "./recording-store-logic.js";
 import { clearEntryLink, clearError, confirmDialog, showError } from "./ui.js";
 
 const recordBtn = document.getElementById("record-btn");
@@ -38,8 +45,11 @@ let startTime = 0;
 // The experiment chosen when recording started: the upload must go
 // there even if the dropdown changes while recording.
 let recordingExperiment = null;
-// Recordings whose upload failed. They exist only in this tab's memory:
-// kept until uploaded or discarded, lost when the tab closes.
+// Recordings whose upload failed, and the ones found in the browser's
+// storage on login: kept until uploaded or discarded. `storeId` names
+// the stored copy, which goes when the recording is saved or discarded;
+// `persisted`: the copy holds the whole recording (the page may be
+// left without losing it).
 let unsent = [];
 const UNSENT_CHECK_MS = 5000;
 // Uploads run one after another: each owns the buttons and the status line.
@@ -114,6 +124,7 @@ export async function startRecording(stillWanted = () => true) {
   recordingExperiment = experiment;
   lockExperimentSelect(true);
   chunks = [];
+  const myChunks = chunks; // this recording's: a new one rebinds `chunks`
   const recorder = new MediaRecorder(stream);
   mediaRecorder = recorder;
   // what became of this recording, known only after the upload
@@ -121,6 +132,58 @@ export async function startRecording(stillWanted = () => true) {
   recorder.outcome = new Promise((resolve) => {
     recorder.resolveOutcome = resolve;
   });
+
+  // the copy in the browser's storage: the chunks since the last flush
+  // are appended, the record rewritten with the text and the log so far
+  const startedAt = new Date().toISOString();
+  const stored = {
+    id: startedAt + "-" + Math.random().toString(36).slice(2, 8),
+    owner: currentUserId(),
+    startedAt,
+    lastWriteAt: startedAt,
+    experiment: { upload_id: experiment.upload_id, entry_id: experiment.entry_id, name: experiment.name },
+    label: stepLabel || labelInput.value.trim(),
+    mimeType: "",
+    state: "running",
+    transcript: "",
+    storeLive: storeLiveChosen(),
+    assistant: null,
+  };
+  // the writes one after the other, so a late flush never follows the
+  // delete of a discarded recording or the stop's own flush
+  let writing = Promise.resolve();
+  let closed = false; // discarded or empty: no more writes
+  let flushed = 0; // chunks written so far
+  const flush = (patch = {}) => {
+    const from = flushed;
+    const fresh = myChunks.slice(from);
+    flushed = myChunks.length;
+    Object.assign(stored, {
+      lastWriteAt: new Date().toISOString(),
+      mimeType: recorder.mimeType,
+      label: recorder.stepLabel || labelInput.value.trim(),
+      transcript: liveTextSoFar(myConn),
+      storeLive: storeLiveChosen(),
+      assistant: snapshotAssistantLog(myConn),
+    }, patch);
+    const record = { ...stored };
+    // → whether the copy now holds everything up to this flush
+    writing = writing.then(async () => {
+      if (closed) return false;
+      // the chunks not written are written next time: the stored audio
+      // stays a whole from its start, never with a gap
+      if (fresh.length && (await appendChunks(stored.id, from, fresh)) === null) {
+        flushed = Math.min(flushed, from);
+        return false;
+      }
+      return (await putRecording(record)) !== null && flushed === myChunks.length;
+    });
+    return writing;
+  };
+  const forget = () => {
+    closed = true;
+    writing = writing.then(() => deleteRecording(stored.id));
+  };
 
   recorder.ondataavailable = (e) => {
     if (e.data.size > 0) {
@@ -130,6 +193,7 @@ export async function startRecording(stillWanted = () => true) {
   };
 
   recorder.onstop = async () => {
+    clearInterval(flushTimer);
     endAssistant(myConn);
     labChatStopped(myConn);
     if (recorder.discardRequested) {
@@ -138,6 +202,7 @@ export async function startRecording(stillWanted = () => true) {
       stopLiveTranscript(myConn, true);
       dropAssistantLog(myConn);
       labChatDiscarded(myConn);
+      forget();
       stream.getTracks().forEach((t) => t.stop());
       if (mediaRecorder === recorder) {
         // only reset shared state if no newer recording took over
@@ -182,20 +247,27 @@ export async function startRecording(stillWanted = () => true) {
     const assistant = takeAssistantLog(myConn);
     const blob = new Blob(recorded, { type: mimeType });
     if (blob.size === 0) {
+      forget();
       showError("No audio recorded.");
       statusEl.textContent = "";
       uploadBtn.disabled = false;
       recorder.resolveOutcome("empty");
       return;
     }
+    // the whole of it stored before the upload: a failed upload, a
+    // closed tab, and it is still offered on the next login
+    const persisted = await flush({ state: "stopped", transcript: liveTranscript, storeLive, label, assistant });
     const item = {
       blob,
       experiment,
       transcript: storeLive ? liveTranscript : "",
       label,
       assistant,
-      time: new Date(),
+      time: new Date(startedAt),
       conn: myConn, // the chat's bubbles of it
+      storeId: stored.id,
+      owner: stored.owner,
+      persisted,
     };
     let outcome = "unsent";
     try {
@@ -215,6 +287,8 @@ export async function startRecording(stillWanted = () => true) {
   const myConn = startLiveTranscript();
   startAssistantLog(myConn, stepLabel);
   labChatStarted(myConn, experiment.entry_id, stepLabel);
+  flush();
+  const flushTimer = setInterval(flush, FLUSH_MS);
   // timeslice: periodic chunks feed the live stream; the local blob is
   // assembled from the same chunks, so the stored audio is unchanged
   recorder.start(250);
@@ -329,13 +403,38 @@ async function sendAudio(blobOrFile, experiment, transcript, label, assistant, s
 
 // --- recordings whose upload failed ------------------------------------
 
-// Resolves to "saved" or "unsent".
+// Resolves to "saved" or "unsent". A recording found in the storage
+// may be listed in another tab too: it is sent under a lock on its id,
+// held until its copy is deleted, so the other tab's Retry finds it
+// locked or gone and never sends it a second time.
 async function uploadRecording(item) {
+  if (!item.storeId || item.conn) return send(item);
+  const locks = navigator.locks;
+  if (!locks) return send(item); // no locks (an old browser): the check in send alone
+  return locks.request("sand-recording-" + item.storeId, { ifAvailable: true }, async (lock) => {
+    if (lock) return send(item);
+    showError("This recording is being sent from another tab.");
+    return "unsent";
+  });
+}
+
+async function send(item) {
+  // found in the storage on login: another tab may have sent it since
+  if (item.storeId && !item.conn) {
+    const records = await listRecordings();
+    if (records && !records.some((r) => r.id === item.storeId)) {
+      unsent = unsent.filter((other) => other !== item);
+      renderUnsent();
+      showError("This recording was sent or discarded from another tab.");
+      return "unsent";
+    }
+  }
   const saved = {};
   const result = await uploadAudio(item.blob, item.experiment, item.transcript, item.label, item.assistant, saved);
   if (result === "saved") {
     if (item.conn && saved.entryId) labChatSaved(item.conn, saved.entryId);
     unsent = unsent.filter((other) => other !== item);
+    if (item.storeId) await deleteRecording(item.storeId);
   } else {
     if (!unsent.includes(item)) {
       unsent.push(item);
@@ -352,9 +451,51 @@ async function uploadRecording(item) {
     } else {
       item.problem = "The upload failed.";
     }
+    // a wait for the login is this page's; the copy says why it waits
+    if (item.storeId) updateRecording(item.storeId, { state: "unsent", problem: item.waitsForLogin ? "" : item.problem });
   }
   renderUnsent();
   return result === "saved" ? "saved" : "unsent";
+}
+
+// main.js, at login: the recordings the browser's storage still holds
+// for this user: cut short (the page ended while recording) or never
+// sent. Offered in the unsent list, to send into their own draft, save
+// as a file, or discard. Another user's recordings, listed before, go
+// from the list; their copies stay for them.
+export async function recoverRecordings() {
+  const owner = currentUserId();
+  unsent = unsent.filter((item) => !item.storeId || item.owner === owner);
+  const records = await listRecordings();
+  if (!records || owner !== currentUserId()) return;
+  const { items, again } = toRecover(records, Date.now(), owner);
+  if (again) setTimeout(recoverRecordings, again);
+  for (const item of items) {
+    const { record } = item;
+    if (unsent.some((other) => other.storeId === record.id)) continue;
+    const parts = await chunksOf(record.id);
+    if (!parts || !parts.length) {
+      // ended before a chunk was written: nothing to offer
+      deleteRecording(record.id);
+      continue;
+    }
+    unsent.push({
+      blob: new Blob(parts, { type: record.mimeType }),
+      experiment: record.experiment,
+      // cut short: the text stops before the audio does, so the audio is
+      // transcribed anew once sent, as a recording without a live text
+      transcript: !item.cutShort && record.storeLive ? record.transcript : "",
+      label: record.label,
+      assistant: record.assistant,
+      time: new Date(record.startedAt),
+      conn: null,
+      storeId: record.id,
+      owner,
+      persisted: true,
+      problem: recoveredProblem(item),
+    });
+  }
+  renderUnsent();
 }
 
 export function isRecording() {
@@ -416,6 +557,7 @@ async function discardUnsent(item) {
     return;
   }
   unsent = unsent.filter((other) => other !== item);
+  if (item.storeId) deleteRecording(item.storeId);
   renderUnsent();
 }
 
@@ -495,6 +637,8 @@ export function initRecord() {
   uploadBtn.addEventListener("click", () => uploadInput.click());
   uploadInput.addEventListener("change", uploadAudioFile);
 
+  keepStorage();
+
   setInterval(() => {
     if (busy() || sessionState() !== "ok") return;
     const item = unsent.find((other) => other.waitsForLogin);
@@ -502,8 +646,9 @@ export function initRecord() {
   }, UNSENT_CHECK_MS);
 
   window.addEventListener("beforeunload", (event) => {
-    // the browser asks before leaving: the recordings would be lost
-    if (unsent.length > 0) event.preventDefault();
+    // the browser asks before leaving: a recording whose copy is not
+    // whole (no storage, a full disk) would be lost
+    if (unsent.some((item) => !item.persisted)) event.preventDefault();
   });
 
   // not in beforeunload: the user may choose to stay, and the recording
