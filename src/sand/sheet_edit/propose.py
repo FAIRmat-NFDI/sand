@@ -298,7 +298,7 @@ def _set_before(
     every row the new edit writes: "solvent 2 is DMSO for sample 1" does
     not make sample 2's time "the time of the DMSO"."""
     for e in before:
-        if e.target != column.id or not same_value(value, e.new):
+        if e.target != column.id or not _same_said(value, e.new):
             continue
         try:
             covered, _ = resolve_rows(e.rows, catalog)
@@ -341,10 +341,18 @@ def _numbered_like(anchor: ColumnInfo, index: int, step: _Step) -> ColumnInfo | 
     )
 
 
-def _holds(column: ColumnInfo, value: str, rows: tuple[int, ...]) -> bool:
-    def same(stored) -> bool:
-        if isinstance(stored, str) and stored.strip().casefold() == value.casefold():
-            return True
-        return same_value(value, stored)
+def _same_said(value: str, stored) -> bool:
+    """A value named in speech: text whatever its case ("ethanol" names
+    the cell 'Ethanol')."""
+    if (
+        isinstance(stored, str)
+        and stored.strip().casefold() == value.strip().casefold()
+    ):
+        return True
+    return same_value(value, stored)
 
-    return any(same(g.value) for g in column.groups if set(g.rows) & set(rows))
+
+def _holds(column: ColumnInfo, value: str, rows: tuple[int, ...]) -> bool:
+    return any(
+        _same_said(value, g.value) for g in column.groups if set(g.rows) & set(rows)
+    )
