@@ -51,10 +51,12 @@ const echoNow = (heard) => (playing || performance.now() < quietUntil) && isEcho
 
 function play(url, own) {
   stop();
-  playing = { own, url, openAt: open };
+  const clip = { own, url, openAt: open };
+  playing = clip;
   lastOwn = own;
   player.src = url;
-  player.play().catch(clearPlaying);
+  // a play cut short by a newer clip rejects late: that clip stays
+  player.play().catch(() => playing === clip && clearPlaying());
 }
 
 player.addEventListener("ended", clearPlaying);
