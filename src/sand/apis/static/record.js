@@ -408,8 +408,8 @@ async function sendAudio(blobOrFile, experiment, transcript, label, assistant, s
 
 // Resolves to "saved" or "unsent". A recording found in the storage
 // may be listed in another tab too: it is sent under a lock on its id,
-// held until its copy is deleted, so the other tab's Retry finds it
-// locked or gone and never sends it a second time.
+// held until its copy is marked sent, so the other tab's Retry finds
+// it locked or sent and never sends it a second time.
 async function uploadRecording(item) {
   if (!item.storeId || item.conn) return send(item);
   const locks = navigator.locks;
