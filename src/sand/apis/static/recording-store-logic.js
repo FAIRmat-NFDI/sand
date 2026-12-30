@@ -16,15 +16,24 @@ const ALIVE_MS = 3 * FLUSH_MS;
 
 // The stored recordings to offer on load, oldest first: cut short (the
 // tab ended while it ran) or not sent. A running one written to within
-// ALIVE_MS runs in another tab and is left alone; a sent one is a copy.
+// ALIVE_MS may run in another tab and is left alone for now; `again`
+// says in how many ms to look again for it (0: nothing to look for). A
+// reload right after a crash finds the record young and offers it
+// then. A sent one is a copy.
 export function toRecover(records, now) {
   const items = [];
+  let again = 0;
   for (const record of records) {
     if (record.state === "sent") continue;
-    if (record.state === "running" && now - Date.parse(record.lastWriteAt) < ALIVE_MS) continue;
+    const age = now - Date.parse(record.lastWriteAt);
+    if (record.state === "running" && age < ALIVE_MS) {
+      again = Math.max(again, ALIVE_MS - age);
+      continue;
+    }
     items.push({ record, cutShort: record.state === "running" });
   }
-  return items.sort((a, b) => Date.parse(a.record.startedAt) - Date.parse(b.record.startedAt));
+  items.sort((a, b) => Date.parse(a.record.startedAt) - Date.parse(b.record.startedAt));
+  return { items, again };
 }
 
 // "12 min 40 s", "40 s"

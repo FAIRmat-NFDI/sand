@@ -13,15 +13,16 @@ const record = (fields) => ({
 test("a running recording whose writes stopped is cut short; a fresh one runs in another tab", () => {
   const dead = record({ id: "dead" });
   const alive = record({ id: "alive", lastWriteAt: new Date(NOW - 2 * FLUSH_MS).toISOString() });
-  const items = toRecover([alive, dead], NOW);
+  const { items, again } = toRecover([alive, dead], NOW);
   assert.deepEqual(items.map((i) => [i.record.id, i.cutShort]), [["dead", true]]);
-  // three flushes missed: dead
+  assert.equal(again, FLUSH_MS); // when the young one would count as dead
+  // three flushes missed: dead, nothing to look at again
   const late = record({ id: "late", lastWriteAt: new Date(NOW - 3 * FLUSH_MS).toISOString() });
-  assert.equal(toRecover([late], NOW).length, 1);
+  assert.deepEqual(toRecover([late], NOW), { items: [{ record: late, cutShort: true }], again: 0 });
 });
 
 test("stopped and unsent recordings are offered, oldest first; sent ones are copies, not offered", () => {
-  const items = toRecover([
+  const { items } = toRecover([
     record({ id: "b", state: "unsent", startedAt: "2026-12-30T14:30:00Z", problem: "The upload failed." }),
     record({ id: "c", state: "sent", sentAt: "2026-12-30T14:35:00Z" }),
     record({ id: "a", state: "stopped", startedAt: "2026-12-30T14:00:00Z" }),
@@ -32,7 +33,7 @@ test("stopped and unsent recordings are offered, oldest first; sent ones are cop
 });
 
 test("a cut-short recording says how long it got and that the rest is here", () => {
-  const [item] = toRecover([record({})], NOW);
+  const [item] = toRecover([record({})], NOW).items;
   assert.equal(recoveredProblem(item), "It was cut short after 12 min 40 s: the page ended while recording. The audio and the text up to then are here.");
   assert.equal(durationText("2026-12-30T14:20:00Z", "2026-12-30T14:20:40Z"), "40 s");
   assert.equal(durationText("2026-12-30T14:20:00Z", "2026-12-30T14:19:00Z"), "0 s");

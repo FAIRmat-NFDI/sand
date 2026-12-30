@@ -20,7 +20,7 @@ import {
   stopLiveTranscript,
   storeLiveChosen,
 } from "./live-transcript.js";
-import { appendChunks, chunksOf, deleteRecording, keepStorage, listRecordings, putRecording } from "./recording-store.js";
+import { appendChunks, chunksOf, deleteRecording, keepStorage, listRecordings, putRecording, updateRecording } from "./recording-store.js";
 import { FLUSH_MS, recoveredProblem, toRecover } from "./recording-store-logic.js";
 import { clearEntryLink, clearError, confirmDialog, showError } from "./ui.js";
 
@@ -146,6 +146,10 @@ export async function startRecording(stillWanted = () => true) {
     storeLive: storeLiveChosen(),
     assistant: null,
   };
+  // the writes one after the other, so a late flush never follows the
+  // delete of a discarded recording or the stop's own flush
+  let writing = Promise.resolve();
+  let closed = false; // discarded or empty: no more writes
   let flushed = 0; // chunks written so far
   const flush = (patch = {}) => {
     const from = flushed;
@@ -159,11 +163,23 @@ export async function startRecording(stillWanted = () => true) {
       storeLive: storeLiveChosen(),
       assistant: snapshotAssistantLog(myConn),
     }, patch);
-    const chunksWritten = fresh.length ? appendChunks(stored.id, from, fresh) : Promise.resolve();
-    return chunksWritten.then(() => putRecording({ ...stored }));
+    const record = { ...stored };
+    writing = writing.then(async () => {
+      if (closed) return;
+      // the chunks not written are written next time: the stored audio
+      // stays a whole from its start, never with a gap
+      if (fresh.length && (await appendChunks(stored.id, from, fresh)) === null) {
+        flushed = Math.min(flushed, from);
+        return;
+      }
+      await putRecording(record);
+    });
+    return writing;
   };
-  putRecording({ ...stored });
-  const flushTimer = setInterval(flush, FLUSH_MS);
+  const forget = () => {
+    closed = true;
+    writing = writing.then(() => deleteRecording(stored.id));
+  };
 
   recorder.ondataavailable = (e) => {
     if (e.data.size > 0) {
@@ -182,7 +198,7 @@ export async function startRecording(stillWanted = () => true) {
       stopLiveTranscript(myConn, true);
       dropAssistantLog(myConn);
       labChatDiscarded(myConn);
-      deleteRecording(stored.id);
+      forget();
       stream.getTracks().forEach((t) => t.stop());
       if (mediaRecorder === recorder) {
         // only reset shared state if no newer recording took over
@@ -227,7 +243,7 @@ export async function startRecording(stillWanted = () => true) {
     const assistant = takeAssistantLog(myConn);
     const blob = new Blob(recorded, { type: mimeType });
     if (blob.size === 0) {
-      deleteRecording(stored.id);
+      forget();
       showError("No audio recorded.");
       statusEl.textContent = "";
       uploadBtn.disabled = false;
@@ -265,6 +281,8 @@ export async function startRecording(stillWanted = () => true) {
   const myConn = startLiveTranscript();
   startAssistantLog(myConn, stepLabel);
   labChatStarted(myConn, experiment.entry_id, stepLabel);
+  flush();
+  const flushTimer = setInterval(flush, FLUSH_MS);
   // timeslice: periodic chunks feed the live stream; the local blob is
   // assembled from the same chunks, so the stored audio is unchanged
   recorder.start(250);
@@ -381,6 +399,16 @@ async function sendAudio(blobOrFile, experiment, transcript, label, assistant, s
 
 // Resolves to "saved" or "unsent".
 async function uploadRecording(item) {
+  // found in the storage on load: another tab may have sent it since
+  if (item.storeId && !item.conn) {
+    const records = await listRecordings();
+    if (records && !records.some((r) => r.id === item.storeId)) {
+      unsent = unsent.filter((other) => other !== item);
+      renderUnsent();
+      showError("This recording was sent or discarded from another tab.");
+      return "unsent";
+    }
+  }
   const saved = {};
   const result = await uploadAudio(item.blob, item.experiment, item.transcript, item.label, item.assistant, saved);
   if (result === "saved") {
@@ -403,18 +431,11 @@ async function uploadRecording(item) {
     } else {
       item.problem = "The upload failed.";
     }
-    if (item.storeId) putStoredState(item, "unsent");
+    // a wait for the login is this page's; the copy says why it waits
+    if (item.storeId) updateRecording(item.storeId, { state: "unsent", problem: item.waitsForLogin ? "" : item.problem });
   }
   renderUnsent();
   return result === "saved" ? "saved" : "unsent";
-}
-
-// the stored copy's state and problem, as the list shows them
-function putStoredState(item, state) {
-  listRecordings().then((records) => {
-    const record = (records || []).find((r) => r.id === item.storeId);
-    if (record) putRecording({ ...record, state, problem: item.problem || "" });
-  });
 }
 
 // The recordings the browser's storage still holds: cut short (the page
@@ -423,8 +444,11 @@ function putStoredState(item, state) {
 async function recoverStored() {
   const records = await listRecordings();
   if (!records) return;
-  for (const item of toRecover(records, Date.now())) {
+  const { items, again } = toRecover(records, Date.now());
+  if (again) setTimeout(recoverStored, again);
+  for (const item of items) {
     const { record } = item;
+    if (unsent.some((other) => other.storeId === record.id)) continue;
     const parts = await chunksOf(record.id);
     if (!parts || !parts.length) {
       // ended before a chunk was written: nothing to offer
@@ -595,8 +619,9 @@ export function initRecord() {
   }, UNSENT_CHECK_MS);
 
   window.addEventListener("beforeunload", (event) => {
-    // the browser asks before leaving: the recordings would be lost
-    if (unsent.length > 0) event.preventDefault();
+    // the browser asks before leaving: a recording without a stored
+    // copy would be lost
+    if (unsent.some((item) => !item.storeId)) event.preventDefault();
   });
 
   // not in beforeunload: the user may choose to stay, and the recording
