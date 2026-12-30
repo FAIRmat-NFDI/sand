@@ -1211,6 +1211,37 @@ a.sheet-menu-item {
   margin: 8px 0 0;
 }
 
+/* Sent recordings kept on the device (recording-store.js) */
+.local-copies {
+  margin-top: 12px;
+  font-size: 0.875rem;
+  color: #333;
+}
+
+.local-copies summary {
+  cursor: pointer;
+  color: #5f6b7a;
+}
+
+.local-copies-note {
+  margin: 6px 0;
+  color: #7a8494;
+}
+
+.local-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid #eef1f5;
+}
+
+.local-copy p {
+  flex: 1 1 240px;
+  margin: 0;
+}
+
 /* Sections: Record, Note and Apply on the left, the Inputs timeline
    beside them on wide screens; one column otherwise. */
 .workspace {
@@ -2570,6 +2601,7 @@ body.lab-mode .card {
 
 body.lab-mode #record-label,
 body.lab-mode #audio-entry,
+body.lab-mode #local-copies,
 body.lab-mode .record-footer,
 body.lab-mode .record-header .section-title,
 body.lab-mode .section-record.is-recording .lab-idle,

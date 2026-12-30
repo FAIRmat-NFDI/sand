@@ -21,7 +21,7 @@ import {
   storeLiveChosen,
 } from "./live-transcript.js";
 import { appendChunks, chunksOf, deleteRecording, keepStorage, listRecordings, putRecording, updateRecording } from "./recording-store.js";
-import { FLUSH_MS, recoveredProblem, toRecover } from "./recording-store-logic.js";
+import { copies, copyText, FLUSH_MS, recoveredProblem, toRecover } from "./recording-store-logic.js";
 import { clearEntryLink, clearError, confirmDialog, showError } from "./ui.js";
 
 const recordBtn = document.getElementById("record-btn");
@@ -33,6 +33,8 @@ const recordingStepEl = document.getElementById("recording-step");
 const labelInput = document.getElementById("record-label");
 const audioEntryEl = document.getElementById("audio-entry");
 const unsentEl = document.getElementById("unsent-recordings");
+const copiesEl = document.getElementById("local-copies");
+const copiesListEl = document.getElementById("local-copies-list");
 const sectionEl = recordBtn.closest(".section-record");
 
 // Keep in sync with MAX_UPLOAD_BYTES in apis/shared/http.py.
@@ -47,7 +49,8 @@ let startTime = 0;
 let recordingExperiment = null;
 // Recordings whose upload failed, and the ones found in the browser's
 // storage on login: kept until uploaded or discarded. `storeId` names
-// the stored copy, which goes when the recording is saved or discarded;
+// the stored copy, which stays as a local copy once the recording is
+// saved (KEPT_DAYS from the upload) and goes when it is discarded;
 // `persisted`: the copy holds the whole recording (the page may be
 // left without losing it).
 let unsent = [];
@@ -434,7 +437,10 @@ async function send(item) {
   if (result === "saved") {
     if (item.conn && saved.entryId) labChatSaved(item.conn, saved.entryId);
     unsent = unsent.filter((other) => other !== item);
-    if (item.storeId) await deleteRecording(item.storeId);
+    if (item.storeId) {
+      await updateRecording(item.storeId, { state: "sent", sentAt: new Date().toISOString(), entryId: saved.entryId || "" });
+      renderCopies();
+    }
   } else {
     if (!unsent.includes(item)) {
       unsent.push(item);
@@ -456,6 +462,37 @@ async function send(item) {
   }
   renderUnsent();
   return result === "saved" ? "saved" : "unsent";
+}
+
+// This user's sent recordings kept on the device: listed under "Local
+// copies" with Save as file and Delete; the ones older than KEPT_DAYS
+// are removed.
+async function renderCopies() {
+  const owner = currentUserId();
+  const records = await listRecordings();
+  if (!records || owner !== currentUserId()) return;
+  const { kept, expired } = copies(records.filter((r) => r.owner === owner), Date.now());
+  for (const record of expired) deleteRecording(record.id);
+  copiesEl.hidden = kept.length === 0;
+  copiesListEl.replaceChildren(...kept.map((record) => {
+    const text = document.createElement("p");
+    text.textContent = copyText(record);
+    const row = document.createElement("div");
+    row.className = "local-copy";
+    row.append(
+      text,
+      unsentButton("Save as file", "btn-outlined", async () => {
+        const parts = await chunksOf(record.id);
+        if (parts?.length) saveUnsentAsFile({ blob: new Blob(parts, { type: record.mimeType }), time: new Date(record.startedAt) });
+      }),
+      unsentButton("Delete", "btn-outlined", async () => {
+        if (!await confirmDialog("Delete this local copy? The recording stays in NOMAD.", "Delete")) return;
+        await deleteRecording(record.id);
+        renderCopies();
+      }),
+    );
+    return row;
+  }));
 }
 
 // main.js, at login: the recordings the browser's storage still holds
@@ -496,6 +533,7 @@ export async function recoverRecordings() {
     });
   }
   renderUnsent();
+  renderCopies();
 }
 
 export function isRecording() {

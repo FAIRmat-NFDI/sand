@@ -327,6 +327,12 @@ What you need: the same browser on the same device, and your own
 NOMAD login. The waiting recordings are yours; another user who logs in
 on that device does not see them.
 
+**Local copies.** Every recording also stays on your device after it
+was sent, for 3 days, under "Local copies" in the Record card: if
+NOMAD is down or a note did not arrive, Save as file gets you the
+audio. After 3 days the copy is removed by itself; Delete removes it
+sooner. The recording in NOMAD is not touched by either.
+
 ## What kit-sand records
 
 To find out how well kit-sand works in the lab, every draft keeps a log
