@@ -68,6 +68,15 @@ export function copies(records, now) {
   };
 }
 
+// Whether a recovered recording is still to send: its record is there
+// and not sent. Another tab that listed the same record may have sent
+// it meanwhile; the record then says sent (a copy), and sending it
+// again would make a second input in NOMAD.
+export function stillToSend(records, id) {
+  const record = records.find((r) => r.id === id);
+  return Boolean(record) && record.state !== "sent";
+}
+
 // 'Recording of 30 Dec, 14:20 ("3: Spin Coating") for Batch 7, 12 min 40 s, sent 14:41.'
 export function copyText(record, locale = undefined) {
   const day = new Date(record.startedAt).toLocaleDateString(locale, { day: "numeric", month: "short" });

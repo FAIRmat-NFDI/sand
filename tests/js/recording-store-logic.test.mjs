@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { copies, copyText, durationText, FLUSH_MS, KEPT_DAYS, recoveredProblem, toRecover } from "../../src/sand/apis/static/recording-store-logic.js";
+import { copies, copyText, durationText, FLUSH_MS, KEPT_DAYS, recoveredProblem, stillToSend, toRecover } from "../../src/sand/apis/static/recording-store-logic.js";
 
 const NOW = Date.parse("2026-12-30T14:40:00Z");
 const record = (fields) => ({
@@ -56,4 +56,13 @@ test("a copy is named by its day, time, label, draft, length and when it was sen
   const text = copyText(sent, "en-GB");
   assert.match(text, /^Recording of 30 Dec, \d\d:\d\d \("3: Spin Coating"\) for Batch 7, 12 min 40 s, sent \d\d:\d\d\.$/);
   assert.doesNotMatch(copyText({ ...sent, label: "" }, "en-GB"), /\(/);
+});
+
+test("a recovered recording another tab sent meanwhile is not sent again: its record says sent, or is gone", () => {
+  const unsentStill = record({ id: "r", state: "unsent" });
+  assert.equal(stillToSend([unsentStill], "r"), true);
+  // the first tab's Retry succeeded: the record is now a sent copy
+  assert.equal(stillToSend([{ ...unsentStill, state: "sent", sentAt: "2026-12-30T14:41:00Z" }], "r"), false);
+  // or was discarded there
+  assert.equal(stillToSend([], "r"), false);
 });

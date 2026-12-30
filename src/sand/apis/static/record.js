@@ -21,7 +21,7 @@ import {
   storeLiveChosen,
 } from "./live-transcript.js";
 import { appendChunks, chunksOf, deleteRecording, keepStorage, listRecordings, putRecording, updateRecording } from "./recording-store.js";
-import { copies, copyText, FLUSH_MS, recoveredProblem, toRecover } from "./recording-store-logic.js";
+import { copies, copyText, FLUSH_MS, recoveredProblem, stillToSend, toRecover } from "./recording-store-logic.js";
 import { clearEntryLink, clearError, confirmDialog, showError } from "./ui.js";
 
 const recordBtn = document.getElementById("record-btn");
@@ -425,7 +425,7 @@ async function send(item) {
   // found in the storage on login: another tab may have sent it since
   if (item.storeId && !item.conn) {
     const records = await listRecordings();
-    if (records && !records.some((r) => r.id === item.storeId)) {
+    if (records && !stillToSend(records, item.storeId)) {
       unsent = unsent.filter((other) => other !== item);
       renderUnsent();
       showError("This recording was sent or discarded from another tab.");
