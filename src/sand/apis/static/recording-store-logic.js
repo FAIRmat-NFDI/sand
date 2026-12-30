@@ -55,7 +55,7 @@ export function recoveredProblem(item) {
 
 // sent recordings stay on the device this long, a local copy of the
 // audio and the text in case NOMAD lost them or is down (#308)
-export const KEPT_DAYS = 14;
+export const KEPT_DAYS = 3;
 
 // the sent copies, newest first, and the ones to remove: sent longer
 // ago than KEPT_DAYS
