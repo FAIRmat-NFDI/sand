@@ -92,6 +92,7 @@ NOMAD with sand.
 | **Keys** | `SAND_ASSISTANT_LLM_KEY` | the model that reads your notes and what you say to sand (any server with the OpenAI chat API; Gemini's works): the edit job and the lab view's assistant |
 | | `GROQ_API_KEY` ([Groq](https://groq.com)) | transcribing recordings (Whisper) |
 | | optional: `DEEPGRAM_API_KEY` ([Deepgram](https://deepgram.com)) | the live transcript while recording. Without it there is none, but recordings are still transcribed (Groq) after they stop |
+| **Voice** | optional: [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI), a container on the same machine | sand's spoken replies in the lab view. An open model (Kokoro-82M, Apache 2.0) on the CPU, no key. Without it sand answers in the chat only |
 | **sand** | branch `kit_lab` | the sheet editor described here |
 
 ### 1. A local NOMAD with the plugins
@@ -149,7 +150,24 @@ plugins:
         # sand does not answer.
         assistant_llm_url: 'https://generativelanguage.googleapis.com/v1beta/openai'
         assistant_llm_model: 'gemini-2.5-flash'
+        # optional, sand's voice: a server with the OpenAI speech API.
+        # No URL = sand answers in the chat only. Kokoro needs no key;
+        # another server's goes in SAND_VOICE_KEY or voice_api_key.
+        voice_url: 'http://localhost:8880/v1'
+        voice_model: 'kokoro'
+        voice_name: 'af_heart'
 ```
+
+**The voice** is a container next to NOMAD, started once:
+
+```sh
+docker run -d --name sand-voice -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:v0.11.1
+```
+
+The model is inside the image, nothing else to download. A reply of one
+line is spoken in about a second on a laptop's CPU. Other speakers:
+`af_bella`, `af_sky`, `am_michael`, `bf_emma`; the voice's own page
+lists them all.
 
 **Where each key goes.** Only the Deepgram key and the model's can be
 in `nomad.yaml`; the Groq key is read from the environment only.

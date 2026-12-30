@@ -13,6 +13,16 @@ class SandDashboardEntryPoint(DashboardEntryPoint):
     assistant_llm_model: str = ''
     assistant_llm_api_key: str = ''
 
+    # Sand's voice: the lab view speaks its answers, made by a speech
+    # model on any server with the OpenAI speech API (the base URL as an
+    # OpenAI client takes it, e.g. http://localhost:8880/v1 for
+    # Kokoro-FastAPI). Empty URL = no spoken replies. The key falls back
+    # to the SAND_VOICE_KEY environment variable; Kokoro needs none.
+    voice_url: str = ''
+    voice_model: str = 'kokoro'
+    voice_name: str = 'af_heart'
+    voice_api_key: str = ''
+
     # Live transcription while recording (empty key = feature off).
     # Falls back to the DEEPGRAM_API_KEY environment variable.
     deepgram_api_key: str = ''
