@@ -8,23 +8,24 @@
 export const FLUSH_MS = 5000;
 const ALIVE_MS = 3 * FLUSH_MS;
 
-// A stored recording: {id, startedAt, lastWriteAt (ISO), experiment:
-// {upload_id, entry_id, name}, label, mimeType, state: "running" |
-// "stopped" | "unsent" | "sent", transcript (the live text so far),
-// storeLive, assistant (the assistant's log so far or null), problem,
-// sentAt, entryId}.
+// A stored recording: {id, owner (the user's id), startedAt,
+// lastWriteAt (ISO), experiment: {upload_id, entry_id, name}, label,
+// mimeType, state: "running" | "stopped" | "unsent" | "sent",
+// transcript (the live text so far), storeLive, assistant (the
+// assistant's log so far or null), problem, sentAt, entryId}.
 
-// The stored recordings to offer on load, oldest first: cut short (the
-// tab ended while it ran) or not sent. A running one written to within
+// The stored recordings of `owner` to offer on login, oldest first: cut
+// short (the tab ended while it ran) or not sent. Another user's stay
+// where they are, for that user. A running one written to within
 // ALIVE_MS may run in another tab and is left alone for now; `again`
 // says in how many ms to look again for it (0: nothing to look for). A
 // reload right after a crash finds the record young and offers it
 // then. A sent one is a copy.
-export function toRecover(records, now) {
+export function toRecover(records, now, owner) {
   const items = [];
   let again = 0;
   for (const record of records) {
-    if (record.state === "sent") continue;
+    if (record.owner !== owner || record.state === "sent") continue;
     const age = now - Date.parse(record.lastWriteAt);
     if (record.state === "running" && age < ALIVE_MS) {
       again = Math.max(again, ALIVE_MS - age);
@@ -49,5 +50,5 @@ export function durationText(startedAt, lastWriteAt) {
 export function recoveredProblem(item) {
   if (!item.cutShort) return item.record.problem || "The upload did not finish.";
   const length = durationText(item.record.startedAt, item.record.lastWriteAt);
-  return `It was cut short after ${length}: the page ended while recording. The audio and the text up to then are here.`;
+  return `It was cut short after ${length}: the page ended while recording. The audio up to then is here and is transcribed anew once sent.`;
 }

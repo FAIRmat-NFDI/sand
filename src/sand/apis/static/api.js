@@ -48,11 +48,20 @@ export function sessionState() {
 }
 
 // null: not logged in. Throws when NOMAD fails, which is not a logout.
+// the logged-in user's id, "" before the login is known
+let userId = "";
+
+export function currentUserId() {
+  return userId;
+}
+
 async function loggedInName() {
   const res = await fetch("api/me");
   if (res.status === 401) return null;
   if (!res.ok) throw new Error(await errorDetail(res));
-  return (await res.json()).name;
+  const me = await res.json();
+  userId = me.user_id || "";
+  return me.name;
 }
 
 // onLogout(problem) gets a message when NOMAD failed instead of answering.

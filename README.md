@@ -303,6 +303,30 @@ without it sand does not answer.
   command is marked.
 - English only; a headset helps, as for voice mode.
 
+## If something goes wrong while you record
+
+A recording is safe on your device from the moment you start it. If
+the page is closed or reloaded by mistake, the browser crashes, or the
+battery runs out while you record, nothing is lost but the last few
+seconds (five at most). Open sand again and log in: the recording is
+waiting in the Record card, with the time it was made, its draft and
+step, and how far it got:
+
+> Not uploaded: recording of 14:20 ("3: Spin Coating") for Batch 7. It
+> was cut short after 12 min 40 s: the page ended while recording. …
+> Retry · Save as file · Discard
+
+**Retry** sends it to NOMAD into the draft it was made for, even if
+another draft is selected now; it is transcribed as any recording.
+**Save as file** downloads the audio. **Discard** removes it. A
+recording whose upload failed (the network, a login that ended) waits
+there the same way. Nothing is removed by itself: a recording stays
+until you send or discard it.
+
+What you need: the same browser on the same device, and your own
+NOMAD login. The waiting recordings are yours; another user who logs in
+on that device does not see them.
+
 ## What kit-sand records
 
 To find out how well kit-sand works in the lab, every draft keeps a log
