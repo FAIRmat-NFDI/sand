@@ -16,7 +16,7 @@ from http import HTTPStatus
 
 import httpx
 
-PROMPT_VERSION = 'v15'
+PROMPT_VERSION = 'v16'
 TIMEOUT_S = 6.0  # the user waits for the answer; the chat shows the wait
 TRIES = 3  # a fast failure (a server error, no JSON) is asked again
 NOTE_TIMEOUT_S = 90.0  # a saved note, read by the edit job: nobody waits
@@ -102,7 +102,9 @@ Rules for proposals:
 BEFORE = (
     '\nSaid to sand just before, and already answered: {before}\n'
     'The words now may go on with that ("in step nine": the same question, for '
-    'step 9) or ask it again in other words. Dictation is still not for sand.\n'
+    'step 9), ask it again in other words, or say a word of it anew ("Ethanol." '
+    'after a misheard "isanol": the same question, for ethanol). Dictation is '
+    'still not for sand.\n'
 )
 
 

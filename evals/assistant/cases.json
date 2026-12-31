@@ -737,6 +737,37 @@
         "step": 2,
         "column": "Solvent 2 volume"
       }
+    },
+    {
+      "id": "anchor-named-after-the-column",
+      "said": "Can you tell me in step two spin coating, what's the solvent volume? The ethanol solvent volume.",
+      "called": true,
+      "expect": {
+        "kind": "query",
+        "query": "column",
+        "step": 2,
+        "column": [
+          "Solvent 1 volume",
+          "Solvent 2 volume"
+        ],
+        "anchor": "ethanol"
+      }
+    },
+    {
+      "id": "anchor-given-as-a-follow-up",
+      "said": "Ethanol.",
+      "called": false,
+      "before": "in step two spin coating, what's the solvent volume? The isanol solvent volume",
+      "expect": {
+        "kind": "query",
+        "query": "column",
+        "step": 2,
+        "column": [
+          "Solvent 1 volume",
+          "Solvent 2 volume"
+        ],
+        "anchor": "ethanol"
+      }
     }
   ]
 }

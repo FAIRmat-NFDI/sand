@@ -175,10 +175,22 @@ export function anchored(asked, anchor, page) {
   for (const { header } of holders) {
     const group = headersOf(page).filter((h) => h !== header && numberOf(h) === numberOf(header));
     const names = group.map(unnumbered);
-    const hit = matchColumn(unnumbered(asked), names);
+    const hit = matchColumn(unnumbered(asked), names) ?? byAWord(unnumbered(asked), names);
     if (hit) pairs.push({ holder: header, column: group[names.indexOf(hit)] });
   }
   return pairs;
+}
+
+// When the spelling match failed: the one column next to the value
+// sharing a word with the asked text ("solution volume" for "solvent
+// volume"). Not for the plain column match: there the whole sheet is in
+// play.
+const WORDS_NOT_MEANT = new Set(["the", "of", "a", "an", "in", "at", "for"]);
+function byAWord(asked, names) {
+  const said = new Set(asked.split(" ").filter((word) => word && !WORDS_NOT_MEANT.has(word)));
+  if (!said.size) return null;
+  const sharing = names.filter((name) => name.split(" ").some((word) => said.has(word)));
+  return sharing.length === 1 ? sharing[0] : null;
 }
 
 // the asked column's value in one row: of the columns next to those that
