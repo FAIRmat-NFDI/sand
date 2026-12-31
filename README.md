@@ -267,7 +267,7 @@ without it sand does not answer.
 | "hi sand, how many samples" | "42 samples." |
 | "hi sand, which step is this" | the step on the screen |
 | "hi sand, go to step 5 and tell me what is empty" | both, in that order |
-| "hey sand, stop recording" | stops, as in voice mode |
+| "hey sand, stop recording" | stops, with voice mode on (the section below); with it off nobody listens for the command |
 
 - **Sand knows only this draft, and says in a short line why it does
   nothing:** "Sorry, I cannot do that." (something else), "Step 5, Close

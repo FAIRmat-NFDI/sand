@@ -175,10 +175,21 @@ export function anchored(asked, anchor, page) {
   for (const { header } of holders) {
     const group = headersOf(page).filter((h) => h !== header && numberOf(h) === numberOf(header));
     const names = group.map(unnumbered);
-    const hit = matchColumn(unnumbered(asked), names);
+    const hit = matchColumn(unnumbered(asked), names) ?? byAWord(unnumbered(asked), names);
     if (hit) pairs.push({ holder: header, column: group[names.indexOf(hit)] });
   }
   return pairs;
+}
+
+// The asked column among the few next to the value, when the spelling
+// match failed: the one that alone shares a word with it ("solution
+// volume", as the reader wrote the transcriber's words, for "solvent
+// volume"). Never the plain column match: there the whole sheet is in
+// play.
+function byAWord(asked, names) {
+  const said = new Set(asked.split(" "));
+  const sharing = names.filter((name) => name.split(" ").some((word) => said.has(word)));
+  return sharing.length === 1 ? sharing[0] : null;
 }
 
 // the asked column's value in one row: of the columns next to those that

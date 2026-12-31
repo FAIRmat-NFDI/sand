@@ -247,6 +247,15 @@ test("a column is pointed at by the value next to it", () => {
   // the value is there, but nothing asked is next to it: said so, never
   // another group's column
   assert.equal(ask("thickness", { column: "Solvent", value: "IPA" }), "Step 1, Cleaning has no thickness for IPA.");
+  // the asked column in the transcriber's words: next to the value, the
+  // one column sharing a word with it is meant
+  const volumes = structuredClone(pages);
+  volumes[1].cells = { "Solvent 1 name": one("DMF"), "Solvent 1 volume [uL]": { unit: "uL", type: "float", values: [{ value: "800" }] }, "Solvent 1 concentration [M]": { unit: "M", type: "float", values: [{ value: "1.2" }] }, "Solvent 2 name": one("Ethanol"), "Solvent 2 volume [uL]": { unit: "uL", type: "float", values: [{ value: "200" }] }, "Solvent 2 concentration [M]": { unit: "M", type: "float", values: [{ value: "0.5" }] } };
+  volumes[1].rows = Object.entries(volumes[1].cells).map(([name, cell]) => ({ name, value: cell.values[0].value + (cell.unit ? " " + cell.unit : ""), partly: false }));
+  volumes[1].unfilled = [];
+  assert.equal(answer(checkRequest({ kind: "query", query: "column", step: 1, column: "solution volume", anchor: { value: "Ethanol" } }, volumes, 0), volumes), "Step 1, Cleaning, solvent 2 volume: 200 uL.");
+  // two columns share the word: still not guessed
+  assert.equal(answer(checkRequest({ kind: "query", query: "column", step: 1, column: "solvent", anchor: { value: "Ethanol" } }, volumes, 0), volumes), "Step 1, Cleaning has no solvent for Ethanol.");
   const alone = structuredClone(pages);
   alone[1].cells = { "Material name": one("PbI2"), "Thickness [nm]": { unit: "nm", type: "float", values: [{ value: "275" }] }, "Material name 1": one("C60") };
   alone[1].unfilled = [];
