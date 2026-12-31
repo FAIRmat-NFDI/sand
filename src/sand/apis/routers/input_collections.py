@@ -12,6 +12,7 @@ from sand.apis.routers import (
     send,
     sheet_content,
     sheets,
+    voice,
 )
 
 router = APIRouter()
@@ -22,4 +23,5 @@ router.include_router(decisions.router)
 router.include_router(sheet_content.router)
 router.include_router(send.router)
 router.include_router(feedback.router)
+router.include_router(voice.router)
 router.include_router(assistant.router)

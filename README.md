@@ -92,6 +92,7 @@ NOMAD with sand.
 | **Keys** | `SAND_ASSISTANT_LLM_KEY` | the model that reads your notes and what you say to sand (any server with the OpenAI chat API; Gemini's works): the edit job and the lab view's assistant |
 | | `GROQ_API_KEY` ([Groq](https://groq.com)) | transcribing recordings (Whisper) |
 | | optional: `DEEPGRAM_API_KEY` ([Deepgram](https://deepgram.com)) | the live transcript while recording. Without it there is none, but recordings are still transcribed (Groq) after they stop |
+| **Voice** | optional: [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI), a container on the same machine | sand's spoken replies in the lab view. An open model (Kokoro-82M, Apache 2.0) on the CPU, no key. Without it sand answers in the chat only |
 | **sand** | branch `kit_lab` | the sheet editor described here |
 
 ### 1. A local NOMAD with the plugins
@@ -149,16 +150,44 @@ plugins:
         # sand does not answer.
         assistant_llm_url: 'https://generativelanguage.googleapis.com/v1beta/openai'
         assistant_llm_model: 'gemini-2.5-flash'
+        # optional, sand's voice: a server with the OpenAI speech API.
+        # No URL = sand answers in the chat only. Kokoro needs no key;
+        # another server's goes in SAND_VOICE_KEY or voice_api_key.
+        voice_url: 'http://localhost:8880/v1'
+        voice_model: 'kokoro'
+        voice_name: 'af_heart'
 ```
 
-**Where each key goes.** Only the Deepgram key and the model's can be
-in `nomad.yaml`; the Groq key is read from the environment only.
+**The voice** is a container next to NOMAD, started once:
+
+```sh
+docker run -d --name sand-voice -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:v0.11.1
+```
+
+The model is inside the image, nothing else to download. A reply of one
+line is spoken in about a second on a laptop's CPU. The voice has no
+login of its own, so `127.0.0.1:` keeps its port to this machine: only
+sand, which asks it for the logged-in user, can reach it.
+
+**The voice on another machine.** Point `voice_url` at it, e.g.
+`https://voice.example.org/v1`; sand needs nothing else. Since the
+voice has no login, let only the NOMAD server reach its port (a
+firewall rule or a VPN), or put a proxy in front of it that asks for a
+token and set that token as `voice_api_key` or `SAND_VOICE_KEY`: sand
+sends it as `Authorization: Bearer ...`. Any other speech server with
+the OpenAI speech API works the same way, with its own key. Other speakers:
+`af_bella`, `af_sky`, `am_michael`, `bf_emma`; the voice's own page
+lists them all.
+
+**Where each key goes.** The Deepgram key, the model's and the voice's
+can be in `nomad.yaml`; the Groq key is read from the environment only.
 
 | Key | Read by | Where |
 |---|---|---|
 | the model's | the app and the CPU worker (sand) | `assistant_llm_api_key` in `nomad.yaml`, else `SAND_ASSISTANT_LLM_KEY` in the environment of `poe start` and of `poe cpuworker` |
 | `GROQ_API_KEY` | the CPU worker (nomad-voice-eln) | environment of `poe cpuworker` only |
 | Deepgram | the app (sand) | `deepgram_api_key` in `nomad.yaml`, else `DEEPGRAM_API_KEY` in the environment of `poe start` |
+| the voice's (only a server that wants one; Kokoro does not) | the app (sand) | `voice_api_key` in `nomad.yaml`, else `SAND_VOICE_KEY` in the environment of `poe start` |
 
 > [!WARNING]
 > Do not commit real keys. A `nomad.yaml` holding the Deepgram key stays

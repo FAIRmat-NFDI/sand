@@ -18,6 +18,7 @@ from sand.services.assistant_reader import configured
 from sand.services.input_collections import InputCollectionsService
 from sand.services.inputs import InputsService
 from sand.services.sending import SendingService
+from sand.services.voice import configured as voice_configured
 
 # TODO: this need to be updated maybe to uplaod access when the api scope is supprted.
 require_login = Depends(get_current_user({}, allow_anonymous=False))
@@ -66,6 +67,7 @@ app.state.deepgram_keyterms = (
 )
 app.state.store_live_transcript = sand_api_entry_point.store_live_transcript
 app.state.assistant_reader = configured(sand_api_entry_point)
+app.state.voice = voice_configured(sand_api_entry_point)
 
 app.include_router(
     input_collections_router, prefix='/api', dependencies=[require_login]
@@ -79,13 +81,14 @@ app.include_router(live_transcript_router, prefix='/api')
 async def ui_config():
     """Frontend defaults: whether live transcription exists at all, the
     default state of the save-live-transcript toggle, whether the lab
-    view's assistant has a model, and where to log in."""
+    view's assistant has a model and a voice, and where to log in."""
     return {
         'sand_version': sand_version(),
         'nomad_gui_url': NOMAD_GUI_URL,
         'live_transcript_available': bool(app.state.deepgram_api_key),
         'store_live_transcript': app.state.store_live_transcript,
         'assistant_available': app.state.assistant_reader.available,
+        'voice_available': app.state.voice.available,
     }
 
 
