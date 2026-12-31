@@ -8,7 +8,7 @@ import { chatReply, chatThinking, shownPages, showStep } from "../lab.js";
 import { pageAsked, stepOf } from "../lab-logic.js";
 import { onLiveFinal, onLiveText } from "../live-transcript.js";
 import { beep } from "../voice/feedback.js";
-import { speakReply, speechChosen } from "../voice/speech.js";
+import { speakReply, speechChosen, stopSpeech } from "../voice/speech.js";
 import { finished, heard, requested, startLog } from "./assistant-log.js";
 import { FAILED, UNFINISHED, answer, checkRequest, feedbackLine, sorryLine, stopLine, toSpeak } from "./assistant-logic.js";
 import { callWaits, decidePiece, decideReading, decideSpeaking, decideTime, dueAt, newState } from "./decide-logic.js";
@@ -28,14 +28,17 @@ const logs = new Map();
 // The conversation starts new with it.
 export function startAssistantLog(recording, stepLabel) {
   reset();
+  stopSpeech();
   stateIn = recording;
   if (recording) logs.set(recording, startLog(stepLabel, performance.now()));
 }
 
 // record.js: the recording stops, before its last text is waited for.
-// Words still open are logged as such, not acted on; no reply after this.
+// Words still open are logged as such, not acted on; no reply after
+// this, spoken or not.
 export function endAssistant(recording) {
   if (recording !== stateIn) return;
+  stopSpeech();
   const log = logs.get(recording);
   if (state.open && log) {
     const { parts, sure } = state.open;
