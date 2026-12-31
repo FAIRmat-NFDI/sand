@@ -26,6 +26,13 @@ export function onLiveText(handler) {
 // to tell two recordings apart). Called in the order registered.
 const finalHandlers = [];
 
+// voice/speech.js: whether a transcript piece is sand's own voice, heard
+// by the microphone while it speaks; such a piece is not the user's
+let echo = () => false;
+export function setEchoFilter(filter) {
+  echo = filter;
+}
+
 export function onLiveFinal(handler) {
   finalHandlers.push(handler);
 }
@@ -131,6 +138,9 @@ export function startLiveTranscript() {
     }
     const alt = msg.channel && msg.channel.alternatives && msg.channel.alternatives[0];
     if (!alt) return;
+    // sand's own voice: not the user's words, but a pause after it still
+    // ends the utterance
+    if (alt.transcript && echo(alt.transcript)) alt.transcript = "";
     if (msg.is_final) {
       if (alt.transcript) {
         conn.finals += (conn.finals ? " " : "") + alt.transcript;

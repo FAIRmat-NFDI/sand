@@ -8,8 +8,9 @@ import { chatReply, chatThinking, shownPages, showStep } from "../lab.js";
 import { pageAsked, stepOf } from "../lab-logic.js";
 import { onLiveFinal, onLiveText } from "../live-transcript.js";
 import { beep } from "../voice/feedback.js";
+import { speakReply, speechChosen, stopSpeech } from "../voice/speech.js";
 import { finished, heard, requested, startLog } from "./assistant-log.js";
-import { FAILED, sorryLine, UNFINISHED, answer, checkRequest, feedbackLine, stopLine } from "./assistant-logic.js";
+import { FAILED, UNFINISHED, answer, checkRequest, feedbackLine, sorryLine, stopLine, toSpeak } from "./assistant-logic.js";
 import { callWaits, decidePiece, decideReading, decideSpeaking, decideTime, dueAt, newState } from "./decide-logic.js";
 import { readWords } from "./reader.js";
 
@@ -27,14 +28,17 @@ const logs = new Map();
 // The conversation starts new with it.
 export function startAssistantLog(recording, stepLabel) {
   reset();
+  stopSpeech();
   stateIn = recording;
   if (recording) logs.set(recording, startLog(stepLabel, performance.now()));
 }
 
 // record.js: the recording stops, before its last text is waited for.
-// Words still open are logged as such, not acted on; no reply after this.
+// Words still open are logged as such, not acted on; no reply after
+// this, spoken or not.
 export function endAssistant(recording) {
   if (recording !== stateIn) return;
+  stopSpeech();
   const log = logs.get(recording);
   if (state.open && log) {
     const { parts, sure } = state.open;
@@ -104,7 +108,12 @@ function host(recording) {
         if (log) requested(log, now, { words: said.words, sure: said.sure, request, reply, taken: said.marked, why, pieces: said.pieces });
       }
       chatReply(said.words, done.map((d) => d.reply).join(" "));
-      beep(done.some((d) => d.ok) ? "ok" : "error");
+      const spoken = toSpeak(done);
+      // a spoken answer says itself that the question was understood;
+      // a refused request still gets its tone
+      if (done.some((d) => !d.ok)) beep("error");
+      else if (spoken && speechChosen()) speakReply(spoken).then((said) => said || beep("ok"));
+      else beep("ok");
     },
     skip(said, why) {
       if (log) requested(log, performance.now(), { words: said.words, sure: said.sure, request: null, reply: null, taken: false, why, pieces: said.pieces });

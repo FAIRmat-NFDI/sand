@@ -320,6 +320,16 @@ without it sand does not answer.
   lost altogether, say it again. To be heard better, sand tells the live
   transcriber to listen for "hi sand", "hey sand", "step", and the open
   sheet's own words: its step types, column names and materials.
+- **Sand can read its answers aloud** when the lab has set up its voice
+  (the setup below) and "Spoken replies" is on in the Record card's
+  footer. Only answers to questions are spoken; a step change beeps
+  and the proposals stay in the chat. Sand speaks when you are quiet:
+  if you are still talking when the answer is ready, it waits for the
+  end of your sentence, at most a second, then leaves the answer to
+  the chat. Speaking while sand speaks stops it; the chat has the rest.
+  Sand's own voice is kept out of your note's live text, and the
+  browser's echo cancellation keeps most of it out of the recording;
+  a headset keeps all of it out.
 - **Said again without "hi sand":** for 15 seconds after sand replied,
   a request can be repeated or followed up without the wake word. What
   you dictate in that time is read by the model too, and left alone.
