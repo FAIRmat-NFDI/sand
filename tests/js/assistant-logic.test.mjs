@@ -254,6 +254,8 @@ test("a column is pointed at by the value next to it", () => {
   volumes[1].rows = Object.entries(volumes[1].cells).map(([name, cell]) => ({ name, value: cell.values[0].value + (cell.unit ? " " + cell.unit : ""), partly: false }));
   volumes[1].unfilled = [];
   assert.equal(answer(checkRequest({ kind: "query", query: "column", step: 1, column: "solution volume", anchor: { value: "Ethanol" } }, volumes, 0), volumes), "Step 1, Cleaning, solvent 2 volume: 200 uL.");
+  // a filler word shared by accident is no match
+  assert.equal(answer(checkRequest({ kind: "query", query: "column", step: 1, column: "the amount of", anchor: { value: "Ethanol" } }, volumes, 0), volumes), "Step 1, Cleaning has no the amount of for Ethanol.");
   // two columns share the word: still not guessed
   assert.equal(answer(checkRequest({ kind: "query", query: "column", step: 1, column: "solvent", anchor: { value: "Ethanol" } }, volumes, 0), volumes), "Step 1, Cleaning has no solvent for Ethanol.");
   const alone = structuredClone(pages);

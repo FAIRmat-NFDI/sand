@@ -181,13 +181,14 @@ export function anchored(asked, anchor, page) {
   return pairs;
 }
 
-// The asked column among the few next to the value, when the spelling
-// match failed: the one that alone shares a word with it ("solution
-// volume", as the reader wrote the transcriber's words, for "solvent
-// volume"). Never the plain column match: there the whole sheet is in
+// When the spelling match failed: the one column next to the value
+// sharing a word with the asked text ("solution volume" for "solvent
+// volume"). Not for the plain column match: there the whole sheet is in
 // play.
+const WORDS_NOT_MEANT = new Set(["the", "of", "a", "an", "in", "at", "for"]);
 function byAWord(asked, names) {
-  const said = new Set(asked.split(" "));
+  const said = new Set(asked.split(" ").filter((word) => word && !WORDS_NOT_MEANT.has(word)));
+  if (!said.size) return null;
   const sharing = names.filter((name) => name.split(" ").some((word) => said.has(word)));
   return sharing.length === 1 ? sharing[0] : null;
 }
