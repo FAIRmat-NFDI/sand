@@ -167,7 +167,15 @@ docker run -d --name sand-voice -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fas
 The model is inside the image, nothing else to download. A reply of one
 line is spoken in about a second on a laptop's CPU. The voice has no
 login of its own, so `127.0.0.1:` keeps its port to this machine: only
-sand, which asks it for the logged-in user, can reach it. Other speakers:
+sand, which asks it for the logged-in user, can reach it.
+
+**The voice on another machine.** Point `voice_url` at it, e.g.
+`https://voice.example.org/v1`; sand needs nothing else. Since the
+voice has no login, let only the NOMAD server reach its port (a
+firewall rule or a VPN), or put a proxy in front of it that asks for a
+token and set that token as `voice_api_key` or `SAND_VOICE_KEY`: sand
+sends it as `Authorization: Bearer ...`. Any other speech server with
+the OpenAI speech API works the same way, with its own key. Other speakers:
 `af_bella`, `af_sky`, `am_michael`, `bf_emma`; the voice's own page
 lists them all.
 
