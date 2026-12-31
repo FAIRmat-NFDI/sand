@@ -311,6 +311,33 @@ def test_the_anchor_may_be_set_by_the_same_note(lab):
     assert (second.target, second.anchor, second.new) == (time_2, None, '300')
 
 
+def test_the_anchor_set_by_the_same_note_is_found_whatever_its_case(lab):
+    time_2 = column_id(lab, '1: Cleaning UV-Ozone', 'Time 2 [s]')
+    made = proposed(
+        {
+            'proposals': [
+                {
+                    'step': 1,
+                    'column': 'Solvent 2',
+                    'value': 'Ethanol',
+                    'from': 'solvent two is ethanol',
+                },
+                {
+                    'step': 1,
+                    'column': 'Time 1',
+                    'value': '300',
+                    'anchor': {'value': 'ethanol'},
+                    'from': 'ethanol time is 300',
+                },
+            ],
+            'unsure': [],
+        },
+        lab,
+    )
+    assert made.unresolved == []
+    assert made.edits[1].target == time_2
+
+
 def test_an_earlier_edit_anchors_only_the_rows_it_covers(lab):
     """Solvent 2 set to DMSO for sample 1 does not make sample 2's time
     "the time of the DMSO": sample 2 still holds IPA."""

@@ -30,7 +30,9 @@ from sand.sheet_edit.render import EMPTY, value_text
 
 # a cached proposal depends on the reader's prompt and this mapping: the
 # worker's cache version is both (activities.cache_version)
-PROPOSE_VERSION = 'propose-1'
+PROPOSE_VERSION = (
+    'propose-2'  # 2: a named value matches an earlier edit whatever its case
+)
 
 INFO_STEP = 'info'  # the Experiment Info in a proposal, as the reader names it
 SHOWN_GROUPS = 4  # values per sample shown in the outline before "varies"
@@ -298,7 +300,7 @@ def _set_before(
     every row the new edit writes: "solvent 2 is DMSO for sample 1" does
     not make sample 2's time "the time of the DMSO"."""
     for e in before:
-        if e.target != column.id or not same_value(value, e.new):
+        if e.target != column.id or not _same_said(value, e.new):
             continue
         try:
             covered, _ = resolve_rows(e.rows, catalog)
@@ -341,10 +343,18 @@ def _numbered_like(anchor: ColumnInfo, index: int, step: _Step) -> ColumnInfo | 
     )
 
 
-def _holds(column: ColumnInfo, value: str, rows: tuple[int, ...]) -> bool:
-    def same(stored) -> bool:
-        if isinstance(stored, str) and stored.strip().casefold() == value.casefold():
-            return True
-        return same_value(value, stored)
+def _same_said(value: str, stored) -> bool:
+    """A value named in speech: text whatever its case ("ethanol" names
+    the cell 'Ethanol')."""
+    if (
+        isinstance(stored, str)
+        and stored.strip().casefold() == value.strip().casefold()
+    ):
+        return True
+    return same_value(value, stored)
 
-    return any(same(g.value) for g in column.groups if set(g.rows) & set(rows))
+
+def _holds(column: ColumnInfo, value: str, rows: tuple[int, ...]) -> bool:
+    return any(
+        _same_said(value, g.value) for g in column.groups if set(g.rows) & set(rows)
+    )
