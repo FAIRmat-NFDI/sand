@@ -16,13 +16,13 @@ from http import HTTPStatus
 
 import httpx
 
-PROMPT_VERSION = 'v16'
+PROMPT_VERSION = 'v17'
 TIMEOUT_S = 6.0  # the user waits for the answer; the chat shows the wait
 TRIES = 3  # a fast failure (a server error, no JSON) is asked again
 NOTE_TIMEOUT_S = 90.0  # a saved note, read by the edit job: nobody waits
 SERVER_ERROR = 500
 
-ACTIONS = ('step', 'next', 'previous')
+ACTIONS = ('step', 'next', 'previous', 'repeat')
 QUERIES = ('column', 'empty', 'step', 'samples', 'where', 'which')
 # why a request is none of the list: sand's line says which
 WHYS = ('edit', 'outside', 'unclear')
@@ -41,6 +41,7 @@ Return JSON: {{"for_sand": true|false, "complete": true|false, "said": "...", "r
   {{"kind": "action", "action": "step", "step": N, "name": "<type of step N>"}}   show step N ("the first step" is step 1)
   {{"kind": "action", "action": "next"}}                   the step after the one on the screen
   {{"kind": "action", "action": "previous"}}
+  {{"kind": "action", "action": "repeat"}}                 say the last answer again ("repeat", "say that again", "what did you say", "once more", "sorry, I did not hear you")
   {{"kind": "query", "query": "column", "step": N, "name": "<type of step N>", "column": "<a column of that step, exactly as listed>"}}
   {{"kind": "query", "query": "empty", "step": N}}         which columns of step N are empty, missing, not filled
   {{"kind": "query", "query": "step", "step": N}}          what step N is or holds: its fields, its values ("what fields are there in step N", "what is in step N")
@@ -70,7 +71,8 @@ CALLED = 'Sand was called by name before these words.'
 NOT_CALLED = (
     'Sand was not clearly called by name. Its name is often heard as "Sam", '
     '"San", "son" or "sun": words that ask for a step or a column of this '
-    'sheet were said to sand, whatever the name; anything else was not.'
+    'sheet, or to hear the last answer again, were said to sand, whatever '
+    'the name; anything else was not.'
 )
 
 
@@ -102,9 +104,9 @@ Rules for proposals:
 BEFORE = (
     '\nSaid to sand just before, and already answered: {before}\n'
     'The words now may go on with that ("in step nine": the same question, for '
-    'step 9), ask it again in other words, or say a word of it anew ("Ethanol." '
-    'after a misheard "isanol": the same question, for ethanol). Dictation is '
-    'still not for sand.\n'
+    'step 9), ask it again in other words, say a word of it anew ("Ethanol." '
+    'after a misheard "isanol": the same question, for ethanol), or ask to hear '
+    'the answer again. Dictation is still not for sand.\n'
 )
 
 

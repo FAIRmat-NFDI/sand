@@ -768,6 +768,49 @@
         ],
         "anchor": "ethanol"
       }
+    },
+    {
+      "id": "repeat-plain",
+      "said": "Repeat, please.",
+      "called": true,
+      "expect": {
+        "kind": "action",
+        "action": "repeat"
+      }
+    },
+    {
+      "id": "repeat-say-again",
+      "said": "Can you say that again?",
+      "called": true,
+      "expect": {
+        "kind": "action",
+        "action": "repeat"
+      }
+    },
+    {
+      "id": "repeat-not-heard",
+      "said": "Sorry, I didn't hear you. What did you say?",
+      "called": true,
+      "expect": {
+        "kind": "action",
+        "action": "repeat"
+      }
+    },
+    {
+      "id": "repeat-follow-up",
+      "said": "What did you say?",
+      "called": false,
+      "before": "what is the rotation speed in step 2",
+      "expect": {
+        "kind": "action",
+        "action": "repeat"
+      }
+    },
+    {
+      "id": "repeat-to-colleague",
+      "said": "Sam, can you repeat the batch number you just read out to me?",
+      "called": false,
+      "expect": null
     }
   ]
 }

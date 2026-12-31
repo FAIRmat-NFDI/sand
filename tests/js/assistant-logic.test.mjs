@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { OUT_OF_SCOPE, UNCLEAR, answer, checkRequest, feedbackLine, sheetOutline, sorryLine, stopLine, toSpeak } from "../../src/sand/apis/static/assistant/assistant-logic.js";
+import { NOTHING_TO_REPEAT, OUT_OF_SCOPE, UNCLEAR, answer, checkRequest, feedbackLine, repeatLine, sheetOutline, sorryLine, stopLine, toSpeak } from "../../src/sand/apis/static/assistant/assistant-logic.js";
 import { matchColumn } from "../../src/sand/apis/static/assistant/columns-logic.js";
 
 const PAGES = [
@@ -364,4 +364,14 @@ test("spoken: the answers to questions, not actions or refusals", () => {
   ];
   assert.equal(toSpeak(done), "Step 5, Annealing: 2 not filled: thickness, time.");
   assert.equal(toSpeak(done.slice(0, 1)), "");
+  // a repeat is spoken too, "nothing to repeat" as well: the user did not hear
+  assert.equal(toSpeak([{ request: { kind: "action", action: "repeat" }, ...repeatLine("Step 5, Annealing.") }]), "Step 5, Annealing.");
+  assert.equal(toSpeak([{ request: { kind: "action", action: "repeat" }, ...repeatLine("") }]), NOTHING_TO_REPEAT);
+});
+
+test("repeat: the last answer, or that there is none yet", () => {
+  assert.deepEqual(repeatLine("Step 2, rotation speed: 3000 rpm."), { reply: "Step 2, rotation speed: 3000 rpm.", ok: true });
+  assert.deepEqual(repeatLine(""), { reply: NOTHING_TO_REPEAT, ok: false });
+  // a repeat passes the check as any action
+  assert.deepEqual(checkRequest({ kind: "action", action: "repeat" }, PAGES, 0), { kind: "action", action: "repeat" });
 });
