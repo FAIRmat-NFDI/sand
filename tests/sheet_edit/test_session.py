@@ -6,6 +6,7 @@ import pytest
 from sand.sheet_edit.apply import Answer
 from sand.sheet_edit.changelog import Confirmation
 from sand.sheet_edit.edits import Edit, ProposedEdits, Unsure
+from sand.sheet_edit.propose import PROPOSE_VERSION
 from sand.sheet_edit.reads import Reads, to_json
 from sand.sheet_edit.session import (
     LlmCache,
@@ -49,6 +50,22 @@ def test_cache_round_trip_keeps_proposals_and_their_jobs():
     loaded = load_llm_cache(data, MODEL, 'v1', job='job-1')
     assert loaded.answers == cache.answers
     assert loaded.jobs == cache.jobs
+
+
+def test_a_cache_from_an_earlier_mapping_is_not_reused():
+    # propose-1 stored a value named in another case as NotFound; a run
+    # with the fix must ask the model again, not replay that
+    cache = LlmCache()
+    cache.add(KEY, ANSWER, 'job-1')
+    data = llm_cache_json(cache, MODEL, f'v1+{PROPOSE_VERSION}')
+    old = {**data, 'prompt_version': 'v1+propose-1'}
+    assert PROPOSE_VERSION != 'propose-1'
+    assert (
+        load_llm_cache(old, MODEL, f'v1+{PROPOSE_VERSION}', job='job-1').answers == {}
+    )
+    assert load_llm_cache(
+        data, MODEL, f'v1+{PROPOSE_VERSION}', job='job-1'
+    ).answers == {KEY: ANSWER}
 
 
 def test_what_was_saved_on_its_sheet_travels_with_its_answer():

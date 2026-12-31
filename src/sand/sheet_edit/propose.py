@@ -30,7 +30,9 @@ from sand.sheet_edit.render import EMPTY, value_text
 
 # a cached proposal depends on the reader's prompt and this mapping: the
 # worker's cache version is both (activities.cache_version)
-PROPOSE_VERSION = 'propose-1'
+PROPOSE_VERSION = (
+    'propose-2'  # 2: a named value matches an earlier edit whatever its case
+)
 
 INFO_STEP = 'info'  # the Experiment Info in a proposal, as the reader names it
 SHOWN_GROUPS = 4  # values per sample shown in the outline before "varies"
