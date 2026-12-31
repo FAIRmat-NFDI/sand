@@ -161,11 +161,13 @@ plugins:
 **The voice** is a container next to NOMAD, started once:
 
 ```sh
-docker run -d --name sand-voice -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:v0.11.1
+docker run -d --name sand-voice -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:v0.11.1
 ```
 
 The model is inside the image, nothing else to download. A reply of one
-line is spoken in about a second on a laptop's CPU. Other speakers:
+line is spoken in about a second on a laptop's CPU. The voice has no
+login of its own, so `127.0.0.1:` keeps its port to this machine: only
+sand, which asks it for the logged-in user, can reach it. Other speakers:
 `af_bella`, `af_sky`, `am_michael`, `bf_emma`; the voice's own page
 lists them all.
 
