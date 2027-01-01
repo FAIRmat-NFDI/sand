@@ -8,8 +8,9 @@
 import { selectedExperiment } from "./experiments.js";
 import { addInputsListener } from "./inputs.js";
 import { chatItems, markRequest, pieceParts, wordsAfterPieces } from "./lab-chat-logic.js";
-import { gotText, labNotes, labPages, notesOfStep, pageAsked, pageIndex, rowLayout, sheetTerms, stepStrip } from "./lab-logic.js";
+import { gotText, labNotes, labPages, notesOfStep, pageAsked, pageIndex, rowLayout, sheetHeaders, sheetTerms, stepStrip } from "./lab-logic.js";
 import { clearLiveTranscript, onLiveFinal, onLiveText, setLiveTerms } from "./live-transcript.js";
+import { valueParts } from "./value-marks-logic.js";
 
 const enterBtn = document.getElementById("lab-btn");
 const exitBtn = document.getElementById("lab-exit-btn");
@@ -29,6 +30,7 @@ let index = 0;
 let shownSheet = null; // entry id of the sheet the pages are of
 let withText = new Set(); // ids of the notes with their text, at the last load
 let inputs = []; // the sheet's notes, at the last load
+let headers = []; // the sheet's column names: the 2 of "solvent 2" is no value
 // this session's recordings, oldest first (lab-chat-logic.js), by their
 // live connection; the words being spoken; whether the chat follows
 // its end (not while the user scrolled up to read)
@@ -93,15 +95,26 @@ function noteTime(datetime) {
   return parsed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+// Your words with their numbers shown, so a glance tells whether they
+// were heard right: a value with its unit strong, the number of a step,
+// a sample or a column soft. Found anew at every render, never stored.
+function withValues(text) {
+  return valueParts(text, headers).map((part) => (part.kind ? el("span", "lab-" + part.kind, part.text) : part.text));
+}
+
 function bubble(item) {
   const li = el("li", "lab-bubble lab-bubble-" + item.kind);
   const text = el("span", "lab-bubble-text");
   if (item.kind === "piece") {
     for (const part of pieceParts(item)) {
-      if (part.said) text.append("\u00ab", el("span", "lab-said", part.text), "\u00bb");
-      else text.append(part.text);
+      if (part.said) {
+        const said = el("span", "lab-said");
+        said.append(...withValues(part.text));
+        text.append("\u00ab", said, "\u00bb");
+      } else text.append(...withValues(part.text));
     }
-  } else if (item.kind === "thinking") text.append(el("span", "lab-dot"), el("span", "lab-dot"), el("span", "lab-dot"));
+  } else if (item.kind === "note" || item.kind === "typing") text.append(...withValues(item.text));
+  else if (item.kind === "thinking") text.append(el("span", "lab-dot"), el("span", "lab-dot"), el("span", "lab-dot"));
   else if (item.kind === "proposals") {
     if (!item.lines.length) text.append(el("span", "lab-line lab-line-none", "Nothing to change."));
     for (const line of item.lines) text.append(el("span", "lab-line lab-line-" + line.kind, line.text));
@@ -311,7 +324,10 @@ export function showLab(experiment, view) {
   if (!experiment || !view) {
     if (!experiment || view === null) setLab(false); // not while the view is read
     // another draft or no sheet: the last sheet's words are not its words
-    if (!experiment || view === null || experiment.entry_id !== shownSheet) setLiveTerms([]);
+    if (!experiment || view === null || experiment.entry_id !== shownSheet) {
+      setLiveTerms([]);
+      headers = [];
+    }
     return;
   }
   const position = shownSheet === experiment.entry_id ? pages[index]?.position : 0;
@@ -320,6 +336,7 @@ export function showLab(experiment, view) {
   shownSheet = experiment.entry_id;
   pages = labPages(view);
   setLiveTerms(sheetTerms(view));
+  headers = sheetHeaders(view);
   index = pageIndex(pages, position);
   render();
 }

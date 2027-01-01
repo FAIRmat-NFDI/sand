@@ -127,6 +127,15 @@ function columnWords(column) {
   return [column.name, ...values.filter(Boolean).slice(0, MAX_PER_COLUMN)];
 }
 
+// Every column name of the sheet, without its unit: what tells the 2 of
+// "solvent 2 volume" from a value (value-marks-logic.js).
+export function sheetHeaders(view) {
+  const info = view.info || {};
+  const columns = [...(info.fields || []), ...(info.unfilled || []), ...(view.variations || [])];
+  for (const step of view.steps || []) columns.push(...step.params, ...(step.unfilled || []));
+  return [...new Set(columns.map((column) => column.name).filter(Boolean))];
+}
+
 // The sheet's words the transcriber is told to listen for: step types,
 // column names without their units, materials and other text values.
 // From the sheet view, not the pages: a page shows a varying column as
