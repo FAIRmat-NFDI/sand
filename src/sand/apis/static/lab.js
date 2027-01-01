@@ -10,7 +10,7 @@ import { addInputsListener } from "./inputs.js";
 import { chatItems, markRequest, pieceParts, wordsAfterPieces } from "./lab-chat-logic.js";
 import { gotText, labNotes, labPages, notesOfStep, pageAsked, pageIndex, rowLayout, sheetHeaders, sheetTerms, stepStrip } from "./lab-logic.js";
 import { clearLiveTranscript, onLiveFinal, onLiveText, setLiveTerms } from "./live-transcript.js";
-import { valueParts } from "./value-marks-logic.js";
+import { editLineParts, valueParts } from "./value-marks-logic.js";
 
 const enterBtn = document.getElementById("lab-btn");
 const exitBtn = document.getElementById("lab-exit-btn");
@@ -95,11 +95,15 @@ function noteTime(datetime) {
   return parsed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-// Your words with their numbers shown, so a glance tells whether they
-// were heard right: a value with its unit strong, the number of a step,
+// The chat's words with their numbers shown, so a glance tells whether
+// they were heard right: a value with its unit strong, the number of a step,
 // a sample or a column soft. Found anew at every render, never stored.
+function coloured(parts) {
+  return parts.map((part) => (part.kind ? el("span", "lab-" + part.kind, part.text) : part.text));
+}
+
 function withValues(text) {
-  return valueParts(text, headers).map((part) => (part.kind ? el("span", "lab-" + part.kind, part.text) : part.text));
+  return coloured(valueParts(text, headers));
 }
 
 function bubble(item) {
@@ -117,9 +121,14 @@ function bubble(item) {
   else if (item.kind === "thinking") text.append(el("span", "lab-dot"), el("span", "lab-dot"), el("span", "lab-dot"));
   else if (item.kind === "proposals") {
     if (!item.lines.length) text.append(el("span", "lab-line lab-line-none", "Nothing to change."));
-    for (const line of item.lines) text.append(el("span", "lab-line lab-line-" + line.kind, line.text));
+    for (const line of item.lines) {
+      const span = el("span", "lab-line lab-line-" + line.kind);
+      span.append(...coloured(line.kind === "edit" ? editLineParts(line.text, headers) : valueParts(line.text, headers)));
+      text.append(span);
+    }
     if (item.edited) text.append(el("span", "lab-line lab-line-edited", "from the edited note"));
-  } else text.textContent = item.kind === "pending" ? "transcribing\u2026" : item.text;
+  } else if (item.kind === "reply") text.append(...withValues(item.text));
+  else text.textContent = item.kind === "pending" ? "transcribing\u2026" : item.text;
   li.append(text);
   if (item.time) li.append(el("span", "lab-bubble-time", noteTime(item.time)));
   return li;

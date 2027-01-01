@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
-  LAB_SPEECH, NOT_UNITS, SINGLE_LETTERS, UNITS, valueMarks, valueParts,
+  editLineParts, LAB_SPEECH, NOT_UNITS, SINGLE_LETTERS, UNITS, valueMarks, valueParts,
 } from "../../src/sand/apis/static/value-marks-logic.js";
 
 const file = new URL("../shared/value_marks.json", import.meta.url);
@@ -102,4 +102,44 @@ test("the text is cut at its marks, every character kept", () => {
   assert.equal(parts.map((p) => p.text).join(""), text);
   assert.deepEqual(valueParts("no number"), [{ text: "no number", kind: "" }]);
   assert.deepEqual(valueParts(""), []);
+});
+
+const shown = (parts) => parts.map((p) => (p.kind === "value" ? `<${p.text}>` : p.kind === "label" ? `(${p.text})` : p.text)).join("");
+
+test("sand's replies: the value strong, the step and the column's number soft", () => {
+  const headers = ["Temperature 1 [°C]", "Solvent 1 name"];
+  const reply = (text) => shown(valueParts(text, headers));
+  assert.equal(reply("Step 2, Spin Coating, rotation speed: 3000 rpm."), "Step (2), Spin Coating, rotation speed: <3000 rpm>.");
+  assert.equal(reply("Step 1, Cleaning UV-Ozone, temperature 1: 40 °C."), "Step (1), Cleaning UV-Ozone, temperature (1): <40 °C>.");
+  assert.equal(reply("Step 1, Cleaning UV-Ozone, solvent 1: ACE."), "Step (1), Cleaning UV-Ozone, solvent (1): ACE.");
+  assert.equal(reply("\u2192 step 3"), "\u2192 step (3)");
+  assert.equal(reply("42 samples."), "(42) samples.");
+});
+
+test("a proposal line: the step's number soft, old and new value strong, the names plain", () => {
+  const line = (text) => shown(editLineParts(text, ["Solvent 1 volume [uL]"]));
+  assert.equal(
+    line("3: Spin Coating · Rotation speed [rpm]: 3000 \u2192 4000, all 42 samples"),
+    "(3): Spin Coating · Rotation speed [rpm]: <3000> \u2192 <4000>, all (42) samples",
+  );
+  assert.equal(
+    line("3: Spin Coating · Solvent 1 volume [uL]: 80 \u2192 100, samples 1\u20135, 7\u201313"),
+    "(3): Spin Coating · Solvent 1 volume [uL]: <80> \u2192 <100>, samples (1)\u2013(5), (7)\u2013(13)",
+  );
+  assert.equal(
+    line("6: Annealing · Annealing time [min]: 10 \u2192 2 h (120 min), sample 7"),
+    "(6): Annealing · Annealing time [min]: <10> \u2192 <2 h> (<120 min>), sample (7)",
+  );
+  // a text value is not coloured, a section without a number has no label
+  assert.equal(
+    line("3: Spin Coating · Solvent 1 name: Ethanol \u2192 Acetone, all 42 samples"),
+    "(3): Spin Coating · Solvent 1 name: Ethanol \u2192 Acetone, all (42) samples",
+  );
+  assert.equal(line("Experiment Info · Notes: (empty) \u2192 batch 7"), "Experiment Info · Notes: (empty) \u2192 batch <7>");
+  // a value kept as it is: no arrow, all names
+  assert.equal(line("= 2: Spin Coating · Solvent 1 volume [uL]"), "= (2): Spin Coating · Solvent 1 volume [uL]");
+  // no proposal line: read as any text
+  assert.equal(line("check: you said twenty; it holds 10"), "check: you said <twenty>; it holds <10>");
+  const text = "3: Spin Coating · Rotation speed [rpm]: 3000 \u2192 4000, all 42 samples";
+  assert.equal(editLineParts(text).map((p) => p.text).join(""), text);
 });
