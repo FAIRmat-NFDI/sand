@@ -344,3 +344,25 @@ export function valueParts(text, headers = []) {
   if (at < text.length) parts.push({ text: text.slice(at), kind: "" });
   return parts;
 }
+
+// A proposal line, "3: Spin Coating · Rotation speed [rpm]: 3000 → 4000,
+// all 42 samples": the step's number soft, the values each side of the
+// arrow read as in any text. The step and column names stay plain: the
+// 1 of "Solvent 1 volume [uL]" is no value. Any other line is read whole.
+export function editLineParts(line, headers = []) {
+  const step = /^(= )?(\d+)(?=: )/.exec(line);
+  const arrow = line.indexOf(" \u2192 ");
+  const names = arrow < 0 ? -1 : line.lastIndexOf(": ", arrow);
+  if (!step && names < 0) return valueParts(line, headers);
+  const parts = [];
+  let at = 0;
+  if (step) {
+    if (step[1]) parts.push({ text: step[1], kind: "" });
+    parts.push({ text: step[2], kind: "label" });
+    at = step[0].length;
+  }
+  // without an arrow (a value kept as it is) the line is all names
+  const end = names < 0 ? line.length : names + 2;
+  parts.push({ text: line.slice(at, end), kind: "" });
+  return [...parts, ...valueParts(line.slice(end), headers)];
+}
