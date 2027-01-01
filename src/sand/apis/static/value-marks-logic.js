@@ -116,14 +116,16 @@ function unitEnd(text, pos, glued) {
 
 const wordsOf = (text) => [...text.matchAll(/[A-Za-z]+/g)].map((m) => ({ text: m[0].toLowerCase(), start: m.index, end: m.index + m[0].length }));
 
-// One spoken number from words[i]: {next, value} or null. 'two three' is
-// two numbers; 'twenty five' and 'fifteen hundred' are one.
+// One spoken number from words[i]: {next, value, whole, signed} or null;
+// the value without its sign, `whole`: no decimals. 'two three' is two
+// numbers; 'twenty five' and 'fifteen hundred' are one.
 function readWords(text, words, i) {
   const word = (k) => (k < words.length ? words[k].text : "");
   // words[k] follows words[k-1] with only a space or '-'
   const joined = (k) => ["", "-"].includes(text.slice(words[k - 1].end, words[k].start).trim());
   let k = i;
-  if (["minus", "negative"].includes(word(k)) && k + 1 < words.length && joined(k + 1)) k += 1;
+  const signed = ["minus", "negative"].includes(word(k)) && k + 1 < words.length && joined(k + 1);
+  if (signed) k += 1;
   let total = 0;
   let current = null;
   let last = null;
@@ -169,7 +171,7 @@ function readWords(text, words, i) {
     k += 1;
   }
   if (!used) return null;
-  return { next: k, value: total + (current || 0), whole: !decimals };
+  return { next: k, value: total + (current || 0), whole: !decimals, signed };
 }
 
 // The end of the part below the scale that follows it: the 23 in '4
@@ -228,7 +230,9 @@ function digitNumbers(text) {
       unit = spaced >= 0;
       if (unit) end = spaced;
     }
-    out.push({ start, end, unit });
+    // what it counts, when it is written as plain digits: the 2 of 'solvent 2'
+    const count = /^\d+$/.test(text.slice(start, end)) ? Number(m[0]) : null;
+    out.push({ start, end, unit, count });
     taken = end;
   }
   return out;
@@ -250,15 +254,17 @@ function wordNumbers(text) {
     if (!inside) {
       const unit = unitEnd(text, end, false);
       if (unit >= 0) end = unit;
-      out.push({ start, end, unit: unit >= 0 });
+      const count = read.whole && !read.signed ? read.value : null; // 'two' counts as 2 does
+      out.push({ start, end, unit: unit >= 0, count });
     }
     i = read.next;
   }
   return out;
 }
 
-// Every number with its unit, in order: [{start, end, unit}]. A digit
-// inside a word is not one: the 2 in 'PbI2', '2nd', 'Cs0.05'.
+// Every number with its unit, in order: [{start, end, unit, count}];
+// `count`: a plain whole number ('2', 'two'), else null. A digit inside
+// a word is not one: the 2 in 'PbI2', '2nd', 'Cs0.05'.
 function numbers(text) {
   const digits = digitNumbers(text);
   // 'twenty three' in '4 million and twenty three' is already read
@@ -279,7 +285,7 @@ function headerNumbers(headers) {
   const byWord = new Map();
   for (const header of headers) {
     const name = header.replace(/\[[^\]]*\]/g, " ");
-    const found = name.match(/\d+/g) || [];
+    const found = (name.match(/\d+/g) || []).map(Number);
     for (const word of name.toLowerCase().match(/[a-z]{3,}/g) || []) {
       if (!byWord.has(word)) byWord.set(word, new Set());
       for (const n of found) byWord.get(word).add(n);
@@ -288,12 +294,14 @@ function headerNumbers(headers) {
   return byWord;
 }
 
-// the 2 of 'solvent 2 volume': a header's own number next to one of its words
+// The 2 of 'solvent 2 volume' or 'solvent two volume': a header's own
+// number right next to one of its words. Only spaces between them: the
+// 2 of 'speed 2; solvent' and the second of 'solvent 2: 2' are values.
 function inHeader(text, number, byWord) {
-  const written = text.slice(number.start, number.end);
-  const before = (text.slice(0, number.start).match(/[A-Za-z]+/g) || []).slice(-1);
-  const after = (text.slice(number.end).match(/[A-Za-z]+/g) || []).slice(0, 1);
-  return [...before, ...after].some((word) => byWord.get(word.toLowerCase())?.has(written));
+  if (number.count === null) return false;
+  const before = /([A-Za-z]+) +$/.exec(text.slice(0, number.start));
+  const after = /^ +([A-Za-z]+)/.exec(text.slice(number.end));
+  return [before, after].some((m) => m && byWord.get(m[1].toLowerCase())?.has(number.count));
 }
 
 // The numbers of a text: [{from, to, kind}] in order. "value": a number

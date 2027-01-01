@@ -65,6 +65,19 @@ test("the number in a column's name is a label only with the sheet's headers", (
   assert.deepEqual(marked("solvent 3", headers), [["3", "value"]]);
 });
 
+test("the number in a column's name may be said as a word", () => {
+  const headers = ["Solvent 2 volume [uL]"];
+  assert.deepEqual(marked("solvent two volume is 100", headers), [["two", "label"], ["100", "value"]]);
+  assert.deepEqual(marked("solvent two volume is two", headers), [["two", "label"], ["two", "value"]]);
+});
+
+test("a column's number is a label only right next to the column's word", () => {
+  const headers = ["Solvent 2 volume [uL]"];
+  // 'solvent' is across a clause boundary
+  assert.deepEqual(marked("speed 2; solvent 2 volume 100", headers), [["2", "value"], ["2", "label"], ["100", "value"]]);
+  assert.deepEqual(marked("solvent 2: 2", headers), [["2", "label"], ["2", "value"]]);
+});
+
 test("a digit inside a word is no number", () => {
   assert.deepEqual(marked("Me-4PACz in PbI2, the 2nd layer"), []);
 });
