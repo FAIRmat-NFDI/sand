@@ -1,25 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { chatItems, markRequest, pieceParts, wordsAfterPieces } from "../../src/sand/apis/static/lab-chat-logic.js";
+import { chatItems, markRequest, pieceParts, stepDividers, wordsAfterPieces } from "../../src/sand/apis/static/lab-chat-logic.js";
 
 const piece = (text) => ({ kind: "piece", text, marks: [] });
-// the shown step's notes as labNotes gives them: newest first
+// the draft's notes as labNotes gives them: newest first
 const NOTES = [
   { id: "c", datetime: "2026-12-25T11:35:00Z", text: "", pending: true },
   { id: "b", datetime: "2026-12-25T11:33:00Z", text: "then annealing", pending: false },
   { id: "a", datetime: "2026-12-25T11:31:00Z", text: "spin coating at 3000", pending: false },
 ];
 
-test("the step's stored notes come oldest first, a note without text as transcribing", () => {
-  const items = chatItems(NOTES, [], "d1", "2: Spin Coating", "");
+test("the stored notes come oldest first, a note without text as transcribing", () => {
+  const items = chatItems(NOTES, [], "d1", "");
   assert.deepEqual(items.map((i) => [i.kind, i.text]), [["note", "spin coating at 3000"], ["note", "then annealing"], ["pending", ""]]);
   assert.equal(items[0].time, "2026-12-25T11:31:00Z");
 });
 
 test("a running recording's pieces and replies follow, the words being spoken last", () => {
   const running = { conn: 1, draft: "d1", label: "3: Evaporation", running: true, startedAt: "2026-12-25T11:40:00Z", entryId: null, entries: [piece("Hi Sand, go to step 5."), { kind: "reply", text: "→ step 5", words: "go to step 5." }, piece("the film is dry")] };
-  const items = chatItems(NOTES, [running], "d1", "2: Spin Coating", "and the thick");
+  const items = chatItems(NOTES, [running], "d1", "and the thick");
   assert.deepEqual(items.slice(3).map((i) => [i.kind, i.text]), [["piece", "Hi Sand, go to step 5."], ["reply", "→ step 5"], ["piece", "the film is dry"], ["typing", "and the thick"]]);
   assert.equal(items[3].time, "2026-12-25T11:40:00Z"); // the first bubble carries the time
   assert.equal(items[4].time, "");
@@ -28,22 +28,21 @@ test("a running recording's pieces and replies follow, the words being spoken la
 test("while sand waits for its reader the chat shows its dots, after the words", () => {
   const entries = [piece("Hi Sand, go to step 5.")];
   const waiting = { conn: 1, draft: "d1", label: "2: Spin Coating", running: true, startedAt: "2026-12-25T11:40:00Z", entryId: null, thinking: 1, entries };
-  assert.deepEqual(chatItems([], [waiting], "d1", "2: Spin Coating", "and").map((i) => i.kind), ["piece", "thinking", "typing"]);
+  assert.deepEqual(chatItems([], [waiting], "d1", "and").map((i) => i.kind), ["piece", "thinking", "typing"]);
   // one bubble for any number of readings on their way; none once answered or stopped
-  assert.equal(chatItems([], [{ ...waiting, thinking: 2 }], "d1", "2: Spin Coating", "").filter((i) => i.kind === "thinking").length, 1);
-  assert.equal(chatItems([], [{ ...waiting, thinking: 0 }], "d1", "2: Spin Coating", "").some((i) => i.kind === "thinking"), false);
-  assert.equal(chatItems([], [{ ...waiting, running: false, whole: true }], "d1", "2: Spin Coating", "").some((i) => i.kind === "thinking"), false);
+  assert.equal(chatItems([], [{ ...waiting, thinking: 2 }], "d1", "").filter((i) => i.kind === "thinking").length, 1);
+  assert.equal(chatItems([], [{ ...waiting, thinking: 0 }], "d1", "").some((i) => i.kind === "thinking"), false);
+  assert.equal(chatItems([], [{ ...waiting, running: false, whole: true }], "d1", "").some((i) => i.kind === "thinking"), false);
 });
 
-test("a stopped recording stays with its step, piece by piece, where its note is", () => {
+test("a stopped recording stays piece by piece, where its note is", () => {
   const done = { conn: 1, draft: "d1", label: "2: Spin Coating", running: false, whole: true, startedAt: "2026-12-25T11:34:00Z", entryId: null, entries: [piece("one"), piece("two")] };
-  // not yet stored: after the notes, on its own step only
-  assert.deepEqual(chatItems(NOTES, [done], "d1", "2: Spin Coating", "").slice(3).map((i) => i.text), ["one", "two"]);
-  assert.equal(chatItems([], [done], "d1", "3: Evaporation", "").length, 0); // another step: its own notes, not this recording
+  // not yet stored: after the notes
+  assert.deepEqual(chatItems(NOTES, [done], "d1", "").slice(3).map((i) => i.text), ["one", "two"]);
   // stored as note b: its pieces stand where b is, the one text is not
   // shown; no run has read it yet, so sand's dots follow it
   const stored = { ...done, entryId: "b" };
-  assert.deepEqual(chatItems(NOTES, [stored], "d1", "2: Spin Coating", "").map((i) => [i.kind, i.text]), [["note", "spin coating at 3000"], ["piece", "one"], ["piece", "two"], ["thinking", ""], ["pending", ""]]);
+  assert.deepEqual(chatItems(NOTES, [stored], "d1", "").map((i) => [i.kind, i.text]), [["note", "spin coating at 3000"], ["piece", "one"], ["piece", "two"], ["thinking", ""], ["pending", ""]]);
 });
 
 const REPORT = {
@@ -55,7 +54,7 @@ const REPORT = {
 
 test("what the job made of a note follows it: each edit with its checks, then what was not placed", () => {
   const job = { reports: { b: REPORT }, running: false, error: "" };
-  const items = chatItems(NOTES, [], "d1", "2: Spin Coating", "", job);
+  const items = chatItems(NOTES, [], "d1", "", job);
   assert.deepEqual(items.map((i) => i.kind), ["note", "note", "proposals", "pending"]);
   assert.deepEqual(items[2].lines, [
     { kind: "edit", text: "6: Annealing · Annealing time [min]: 10 → 20, all 12 samples" },
@@ -66,17 +65,17 @@ test("what the job made of a note follows it: each edit with its checks, then wh
   assert.equal(items[2].edited, false);
   // its confirmed edits the sheet refused to write: said last, as the full view says it
   const refused = { reports: { b: { ...REPORT, refused: "the sheet changed since the edit was read" } }, running: false, error: "" };
-  assert.deepEqual(chatItems(NOTES, [], "d1", "2: Spin Coating", "", refused)[2].lines.at(-1), { kind: "problem", text: "Not written: the sheet changed since the edit was read" });
+  assert.deepEqual(chatItems(NOTES, [], "d1", "", refused)[2].lines.at(-1), { kind: "problem", text: "Not written: the sheet changed since the edit was read" });
   // a note without a report: nothing when no run goes, the dots while one runs
-  assert.equal(chatItems(NOTES, [], "d1", "2: Spin Coating", "", { reports: {}, running: false, error: "" }).some((i) => i.kind === "thinking"), false);
-  assert.deepEqual(chatItems(NOTES, [], "d1", "2: Spin Coating", "", { reports: {}, running: true, error: "" }).map((i) => i.kind), ["note", "thinking", "note", "thinking", "pending"]);
+  assert.equal(chatItems(NOTES, [], "d1", "", { reports: {}, running: false, error: "" }).some((i) => i.kind === "thinking"), false);
+  assert.deepEqual(chatItems(NOTES, [], "d1", "", { reports: {}, running: true, error: "" }).map((i) => i.kind), ["note", "thinking", "note", "thinking", "pending"]);
 });
 
 test("a report of other words is not this note's; a failed run is said once under the note it did not read", () => {
   const stale = { reports: { b: { ...REPORT, text: "then annealing at 100" } }, running: false, error: "" };
-  assert.equal(chatItems(NOTES, [], "d1", "2: Spin Coating", "", stale).some((i) => i.kind === "proposals"), false);
+  assert.equal(chatItems(NOTES, [], "d1", "", stale).some((i) => i.kind === "proposals"), false);
   const failed = { reports: { a: { ...REPORT, entry_id: "a", text: "spin coating at 3000", ready: [], preview: "" } }, running: false, error: "the model gave no answer" };
-  const items = chatItems(NOTES, [], "d1", "2: Spin Coating", "", failed);
+  const items = chatItems(NOTES, [], "d1", "", failed);
   assert.deepEqual(items.map((i) => [i.kind, i.text ?? i.lines.length]), [["note", "spin coating at 3000"], ["proposals", 0], ["note", "then annealing"], ["failed", "Not read: the model gave no answer"], ["pending", ""]]);
 });
 
@@ -84,12 +83,12 @@ test("the chat keeps the words as heard: a note corrected in the full view says 
   // the stored text is the heard words with sand's requests marked «…»: not a correction
   const heard = { conn: 1, draft: "d1", label: "2: Spin Coating", running: false, whole: true, startedAt: "2026-12-25T11:34:00Z", entryId: "b", entries: [piece("Hi sand, go to step 6. then annealing")] };
   const marked = NOTES.map((n) => (n.id === "b" ? { ...n, text: "«Hi sand, go to step 6.» then annealing" } : n));
-  const same = chatItems(marked, [heard], "d1", "2: Spin Coating", "", { reports: { b: { ...REPORT, text: "«Hi sand, go to step 6.» then annealing" } }, running: false, error: "" });
+  const same = chatItems(marked, [heard], "d1", "", { reports: { b: { ...REPORT, text: "«Hi sand, go to step 6.» then annealing" } }, running: false, error: "" });
   assert.equal(same.find((i) => i.kind === "proposals").edited, false);
   // corrected by hand ("then annealing at 100", the server says so) and read again
   const notes = NOTES.map((n) => (n.id === "b" ? { ...n, text: "then annealing at 100", corrected: true } : n));
   const report = { ...REPORT, text: "then annealing at 100" };
-  const edited = chatItems(notes, [heard], "d1", "2: Spin Coating", "", { reports: { b: report }, running: false, error: "" });
+  const edited = chatItems(notes, [heard], "d1", "", { reports: { b: report }, running: false, error: "" });
   assert.deepEqual(edited.map((i) => i.kind), ["note", "piece", "proposals", "pending"]);
   assert.equal(edited[2].edited, true);
 });
@@ -97,31 +96,31 @@ test("the chat keeps the words as heard: a note corrected in the full view says 
 test("when a run cannot go (a recording without text) the notes say why instead of waiting", () => {
   const saved = { conn: 1, draft: "d1", label: "2: Spin Coating", running: false, whole: true, startedAt: "2026-12-25T11:34:00Z", entryId: "b", entries: [piece("then annealing")] };
   const stuck = { reports: {}, running: false, error: "a recording has no text" };
-  const items = chatItems(NOTES, [saved], "d1", "2: Spin Coating", "", stuck);
+  const items = chatItems(NOTES, [saved], "d1", "", stuck);
   assert.deepEqual(items.map((i) => [i.kind, i.text]), [["note", "spin coating at 3000"], ["failed", "Not read: a recording has no text"], ["piece", "then annealing"], ["failed", "Not read: a recording has no text"], ["pending", ""]]);
   const unlisted = { ...saved, entryId: "new" };
-  assert.equal(chatItems(NOTES, [unlisted], "d1", "2: Spin Coating", "", stuck).some((i) => i.kind === "thinking"), false);
+  assert.equal(chatItems(NOTES, [unlisted], "d1", "", stuck).some((i) => i.kind === "thinking"), false);
 });
 
 test("a recording saved but not yet in the notes list gets the dots: a run will read it", () => {
   const saved = { conn: 1, draft: "d1", label: "2: Spin Coating", running: false, whole: true, startedAt: "2026-12-25T11:50:00Z", entryId: "new", entries: [piece("speed 3000")] };
-  assert.deepEqual(chatItems(NOTES, [saved], "d1", "2: Spin Coating", "").slice(3).map((i) => i.kind), ["piece", "thinking"]);
+  assert.deepEqual(chatItems(NOTES, [saved], "d1", "").slice(3).map((i) => i.kind), ["piece", "thinking"]);
   const unsaved = { ...saved, entryId: null };
-  assert.deepEqual(chatItems(NOTES, [unsaved], "d1", "2: Spin Coating", "").slice(3).map((i) => i.kind), ["piece"]);
+  assert.deepEqual(chatItems(NOTES, [unsaved], "d1", "").slice(3).map((i) => i.kind), ["piece"]);
 });
 
 test("a recording is its own draft's: the same step label in another draft shows nothing of it", () => {
   const reply = { kind: "reply", text: "→ step 5", words: "go to step 5." };
   const done = { conn: 1, draft: "d1", label: "2: Spin Coating", running: false, whole: true, startedAt: "2026-12-25T11:34:00Z", entryId: null, entries: [piece("Hi Sand, go to step 5."), reply] };
-  assert.equal(chatItems([], [done], "d1", "2: Spin Coating", "").length, 2);
-  assert.deepEqual(chatItems([], [done], "d2", "2: Spin Coating", ""), []);
-  assert.deepEqual(chatItems([], [{ ...done, running: true }], "d2", "2: Spin Coating", ""), []);
+  assert.equal(chatItems([], [done], "d1", "").length, 2);
+  assert.deepEqual(chatItems([], [done], "d2", ""), []);
+  assert.deepEqual(chatItems([], [{ ...done, running: true }], "d2", ""), []);
 });
 
 test("pieces that are not the whole recording: the stored note is shown, with sand's replies", () => {
   const reply = { kind: "reply", text: "→ step 5", words: "go to step 5." };
   const base = { conn: 1, draft: "d1", label: "2: Spin Coating", running: false, startedAt: "2026-12-25T11:34:00Z", entryId: "b" };
-  const texts = (recording) => chatItems(NOTES, [recording], "d1", "2: Spin Coating", "").map((i) => [i.kind, i.text]);
+  const texts = (recording) => chatItems(NOTES, [recording], "d1", "").map((i) => [i.kind, i.text]);
   // no live transcript at all: the note as stored
   assert.deepEqual(texts({ ...base, whole: false, entries: [] })[1], ["note", "then annealing"]);
   // the relay broke off after one piece: the note, not half of it
@@ -181,4 +180,34 @@ test("words that are not in the pieces mark nothing", () => {
   markRequest(entries, "go to step 5");
   assert.deepEqual(entries[0].marks, []);
   assert.deepEqual(pieceParts(entries[0]), [{ text: "the film is dry", said: false }]);
+});
+
+test("one chat for the whole draft: a line wherever the step changes", () => {
+  const notes = [
+    { id: "d", label: "6: Annealing", datetime: "2026-12-25T11:40:00Z", text: "ten minutes", pending: false },
+    { id: "c", label: "", datetime: "2026-12-25T11:36:00Z", text: "typed in the full view", pending: false },
+    { id: "b", label: "3: Spin Coating", datetime: "2026-12-25T11:33:00Z", text: "step 6, the temperature is 120", pending: false },
+    { id: "a", label: "3: Spin Coating", datetime: "2026-12-25T11:31:00Z", text: "speed 3000", pending: false },
+  ];
+  const running = { conn: 1, draft: "d1", label: "Experiment Info", running: true, startedAt: "2026-12-25T11:45:00Z", entryId: null, entries: [piece("the date")] };
+  const items = stepDividers(chatItems(notes, [running], "d1", "is"));
+  assert.deepEqual(items.map((i) => [i.kind, i.text]), [
+    ["divider", "at step 3 \u00b7 Spin Coating"],
+    ["note", "speed 3000"],
+    ["note", "step 6, the temperature is 120"], // the step it was said at, not the one it names
+    ["divider", "in the full view"],
+    ["note", "typed in the full view"],
+    ["divider", "at step 6 \u00b7 Annealing"],
+    ["note", "ten minutes"],
+    ["divider", "at Experiment Info"],
+    ["piece", "the date"],
+    ["typing", "is"], // of the running recording: no line before it
+  ]);
+  assert.deepEqual(stepDividers([]), []);
+});
+
+test("sand's lines after a note belong to the note's step: no line between", () => {
+  const notes = [{ id: "a", label: "3: Spin Coating", datetime: "2026-12-25T11:31:00Z", text: "speed 3000", pending: false }];
+  const job = { reports: {}, running: true, error: "" };
+  assert.deepEqual(stepDividers(chatItems(notes, [], "d1", "", job)).map((i) => i.kind), ["divider", "note", "thinking"]);
 });

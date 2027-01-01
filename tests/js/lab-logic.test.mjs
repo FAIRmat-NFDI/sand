@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { gotText, isStepRef, labNotes, labPages, notesOfStep, pageAsked, pageIndex, pageOf, recordingStepText, rowLayout, sheetHeaders, sheetTerms, stepOf, stepStrip } from "../../src/sand/apis/static/lab-logic.js";
+import { gotText, isStepRef, labNotes, labPages, pageAsked, pageIndex, pageOf, recordingStepText, rowLayout, sheetHeaders, sheetTerms, stepOf, stepStrip } from "../../src/sand/apis/static/lab-logic.js";
 
 const ALL = [3, 4, 5];
 
@@ -130,10 +130,10 @@ test("what was said before, the newest first", () => {
     { entry_id: "d", kind: "audio", datetime: "2026-11-25T10:08:00+00:00", text: null, status: "COMPLETED" },
   ]);
   assert.deepEqual(notes, [
-    { id: "d", datetime: "2026-11-25T10:08:00+00:00", text: "no text", pending: true, corrected: false },
-    { id: "c", datetime: "2026-11-25T10:07:00+00:00", text: "transcription failed", pending: true, corrected: false },
-    { id: "b", datetime: "2026-11-25T10:05:00+00:00", text: "transcribing...", pending: true, corrected: false },
-    { id: "a", datetime: "2026-11-25T10:01:00+00:00", text: "speed 3000 for all samples", pending: false, corrected: false },
+    { id: "d", label: "", datetime: "2026-11-25T10:08:00+00:00", text: "no text", pending: true, corrected: false },
+    { id: "c", label: "", datetime: "2026-11-25T10:07:00+00:00", text: "transcription failed", pending: true, corrected: false },
+    { id: "b", label: "", datetime: "2026-11-25T10:05:00+00:00", text: "transcribing...", pending: true, corrected: false },
+    { id: "a", label: "", datetime: "2026-11-25T10:01:00+00:00", text: "speed 3000 for all samples", pending: false, corrected: false },
   ]);
 });
 
@@ -159,15 +159,12 @@ test("a page carries the sheet's label of its step, the note's label in the lab 
   assert.deepEqual(pages.map((p) => p.label), ["Experiment Info", "2: Spin Coating"]);
 });
 
-test("a step's history is the notes recorded while it was shown, whatever they speak of", () => {
-  const items = [
-    { entry_id: "a", label: "2: Spin Coating", text: "about step 3, the speed is 4000" },
-    { entry_id: "b", label: "3: Spin Coating", text: "speed 3000" },
-    { entry_id: "c", label: "", text: "typed in the full view" },
-    { entry_id: "d", text: "no label" },
-  ];
-  assert.deepEqual(notesOfStep(items, "2: Spin Coating").map((i) => i.entry_id), ["a"]);
-  assert.deepEqual(notesOfStep(items, "Experiment Info"), []);
+test("a note keeps the step shown when it was made, '' for none", () => {
+  const notes = labNotes([
+    { entry_id: "a", label: "2: Spin Coating", text: "speed 3000", datetime: "2026-12-25T11:31:00Z" },
+    { entry_id: "b", text: "typed in the full view", datetime: "2026-12-25T11:30:00Z" },
+  ]);
+  assert.deepEqual(notes.map((n) => [n.id, n.label]), [["a", "2: Spin Coating"], ["b", ""]]);
 });
 
 test("the notes that got their text since the load before", () => {
@@ -178,8 +175,6 @@ test("the notes that got their text since the load before", () => {
   ];
   const got = gotText(items, new Set(["a"]));
   assert.deepEqual(got.map((i) => i.entry_id), ["b"]);
-  // another step's note: nothing new in the shown step
-  assert.deepEqual(notesOfStep(got, "2: Spin Coating"), []);
 });
 
 test("while recording: the label, or that there is none", () => {

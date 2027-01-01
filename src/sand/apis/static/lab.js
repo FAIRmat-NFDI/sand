@@ -7,8 +7,8 @@
 
 import { selectedExperiment } from "./experiments.js";
 import { addInputsListener } from "./inputs.js";
-import { chatItems, markRequest, pieceParts, wordsAfterPieces } from "./lab-chat-logic.js";
-import { gotText, labNotes, labPages, notesOfStep, pageAsked, pageIndex, rowLayout, sheetHeaders, sheetTerms, stepStrip } from "./lab-logic.js";
+import { chatItems, markRequest, pieceParts, stepDividers, wordsAfterPieces } from "./lab-chat-logic.js";
+import { gotText, labNotes, labPages, pageAsked, pageIndex, rowLayout, sheetHeaders, sheetTerms, stepStrip } from "./lab-logic.js";
 import { clearLiveTranscript, onLiveFinal, onLiveText, setLiveTerms } from "./live-transcript.js";
 import { editLineParts, valueParts } from "./value-marks-logic.js";
 
@@ -109,7 +109,8 @@ function withValues(text) {
 function bubble(item) {
   const li = el("li", "lab-bubble lab-bubble-" + item.kind);
   const text = el("span", "lab-bubble-text");
-  if (item.kind === "piece") {
+  if (item.kind === "divider") text.textContent = item.text;
+  else if (item.kind === "piece") {
     for (const part of pieceParts(item)) {
       if (part.said) {
         const said = el("span", "lab-said");
@@ -135,14 +136,13 @@ function bubble(item) {
 }
 
 function renderChat() {
-  const label = pages[index]?.label || "";
-  const notes = labNotes(notesOfStep(inputs, label));
+  const notes = labNotes(inputs);
   const draft = selectedExperiment()?.entry_id;
   // a recording whose transcription failed holds every run back (the
   // full view says so under the updates): no dots, the reason instead
   const blocked = inputs.some((item) => !item.text && !item.transcribing);
   const stuck = job.error || (blocked ? "a recording has no text; write it or delete it in the full view" : "");
-  chatEl.replaceChildren(...chatItems(notes, recordings, draft, label, interim, { ...job, error: stuck }).map(bubble));
+  chatEl.replaceChildren(...stepDividers(chatItems(notes, recordings, draft, interim, { ...job, error: stuck })).map(bubble));
   if (follow) chatEl.scrollTop = chatEl.scrollHeight;
   chatHeight = chatEl.scrollHeight;
 }
@@ -231,11 +231,11 @@ function onText(text, open, conn) {
 }
 
 // A note that got its text is no longer the full view's live text: it
-// would be shown twice. Only a note of the shown step counts.
+// would be shown twice.
 function showNotes(experiment, items) {
   inputs = items;
   renderChat();
-  const got = notesOfStep(gotText(items, withText), pages[index]?.label || "");
+  const got = gotText(items, withText);
   withText = new Set(items.filter((item) => item.text).map((item) => item.entry_id));
   if (got.length && document.body.classList.contains("lab-mode")) clearLiveTranscript();
 }
