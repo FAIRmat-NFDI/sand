@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
-  LAB_SPEECH, NOT_UNITS, SINGLE_LETTERS, UNITS, valueMarks,
+  LAB_SPEECH, NOT_UNITS, SINGLE_LETTERS, UNITS, valueMarks, valueParts,
 } from "../../src/sand/apis/static/value-marks-logic.js";
 
 const file = new URL("../shared/value_marks.json", import.meta.url);
@@ -87,4 +87,19 @@ test("the words still being spoken are read as far as they go", () => {
   assert.deepEqual(marked("four thousand"), [["four thousand", "value"]]);
   assert.deepEqual(marked("four thousand r"), [["four thousand", "value"]]);
   assert.deepEqual(marked(""), []);
+});
+
+test("the text is cut at its marks, every character kept", () => {
+  const text = "step 3, speed is four thousand rpm.";
+  const parts = valueParts(text);
+  assert.deepEqual(parts, [
+    { text: "step ", kind: "" },
+    { text: "3", kind: "label" },
+    { text: ", speed is ", kind: "" },
+    { text: "four thousand rpm", kind: "value" },
+    { text: ".", kind: "" },
+  ]);
+  assert.equal(parts.map((p) => p.text).join(""), text);
+  assert.deepEqual(valueParts("no number"), [{ text: "no number", kind: "" }]);
+  assert.deepEqual(valueParts(""), []);
 });

@@ -330,3 +330,17 @@ export function valueMarks(text, headers = []) {
   }
   return marks;
 }
+
+// The text cut at its marks, for whoever draws it: [{text, kind}] in
+// order, kind "" for the words between.
+export function valueParts(text, headers = []) {
+  const parts = [];
+  let at = 0;
+  for (const mark of valueMarks(text, headers)) {
+    if (mark.from > at) parts.push({ text: text.slice(at, mark.from), kind: "" });
+    parts.push({ text: text.slice(mark.from, mark.to), kind: mark.kind });
+    at = mark.to;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), kind: "" });
+  return parts;
+}

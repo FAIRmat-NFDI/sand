@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { gotText, isStepRef, labNotes, labPages, notesOfStep, pageAsked, pageIndex, pageOf, recordingStepText, rowLayout, sheetTerms, stepOf, stepStrip } from "../../src/sand/apis/static/lab-logic.js";
+import { gotText, isStepRef, labNotes, labPages, notesOfStep, pageAsked, pageIndex, pageOf, recordingStepText, rowLayout, sheetHeaders, sheetTerms, stepOf, stepStrip } from "../../src/sand/apis/static/lab-logic.js";
 
 const ALL = [3, 4, 5];
 
@@ -251,4 +251,11 @@ test("a page holds its columns' values by sheet row, the info page the samples' 
   assert.deepEqual(pages[1].cells["Rotation speed"], { unit: "rpm", type: "int", values: [{ value: "3000", rows: [3, 4] }, { value: "4000", rows: [5] }] });
   // an Experiment Info field is one value for every sample
   assert.deepEqual(pages[0].cells["Date"], { unit: null, type: "text", values: [{ value: "20260914", rows: null }] });
+});
+
+test("the sheet's column names, each once: Experiment Info, its variations, every step", () => {
+  assert.deepEqual(sheetHeaders(VIEW).sort(), [
+    "Annealing time", "Date", "Material name", "Notes", "Rotation speed", "Sample area", "Spin Delay", "Variation",
+  ]);
+  assert.deepEqual(sheetHeaders({}), []);
 });

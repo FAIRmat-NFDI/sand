@@ -2876,6 +2876,18 @@ body.lab-mode .section-record:has(.voice-recording) .record-status::after {
   font-weight: 600;
 }
 
+/* the numbers in your words: a value with its unit, and softer the
+   number of a step, a sample or a column */
+.lab-value {
+  color: #ad1457;
+  font-weight: 700;
+}
+
+.lab-label {
+  color: #96486b;
+  font-weight: 400;
+}
+
 .lab-bubble-time {
   display: block;
   margin-top: 2px;
