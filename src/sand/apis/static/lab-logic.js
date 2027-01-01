@@ -181,18 +181,12 @@ export function labNotes(items) {
     .sort((a, b) => (Date.parse(b.datetime) || 0) - (Date.parse(a.datetime) || 0))
     .map((item) => ({
       id: item.entry_id,
+      label: item.label || "", // the step shown when it was made
       datetime: item.datetime || null,
       text: item.text || missingText(item),
       pending: !item.text,
       corrected: Boolean(item.corrected), // its text was changed by hand in the full view
     }));
-}
-
-// The notes recorded while this step was shown: by their label (see
-// labStepLabel), whatever step they speak of. A note made in the full
-// view has no step and is in no step's history.
-export function notesOfStep(items, label) {
-  return items.filter((item) => (item.label || "") === label);
 }
 
 // the notes that got their text since the load before; known: the ids

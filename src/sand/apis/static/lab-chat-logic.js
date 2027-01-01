@@ -1,6 +1,7 @@
-// The lab view's chat: what was said, as bubbles, oldest first. Your
-// words on the right (the step's stored notes, this session's recordings
-// piece by piece, the piece being spoken), sand's replies on the left.
+// The lab view's chat: what was said in the draft, as bubbles, oldest
+// first. Your words on the right (the stored notes, this session's
+// recordings piece by piece, the piece being spoken), sand's replies on
+// the left.
 // Pure functions: tested with node.
 
 import { problemLines } from "./edit-logic.js";
@@ -13,8 +14,8 @@ const WAKE_AT_END = new RegExp(`(?<![a-z])(${GREETINGS})${GAP}(${NAMES})[^a-z]*$
 // startedAt, thinking, entries: [{kind: "piece", text, marks: [{from,
 // to}]} | {kind: "reply", text, words}]}. `draft` is the entry id of
 // the draft it was made in. Its pieces stay separate bubbles: the one
-// stored text is the full view's. A recording is shown with the step it
-// was made at, or whatever step is shown while it runs. `thinking`: how
+// stored text is the full view's. `label`: the step shown when it
+// started. `thinking`: how
 // many readings sand is waiting for; while it runs, the chat shows "…"
 // for them, so the wait for the model is not silence.
 function bubblesOf(recording, time) {
@@ -59,37 +60,62 @@ function afterNote(note, recording, job) {
 
 const NO_JOB = { reports: {}, running: false, error: "" };
 
-// notes: the shown step's stored notes, newest first (labNotes);
-// recordings: this session's, oldest first; draft: the entry id of the
-// shown draft; interim: the words being spoken, not final yet; job: the
-// edit job's reports by note id, whether one runs, and why no run reads
-// the notes ("" for no reason): the last one's error, or a note with
-// no text, which holds every run back
-export function chatItems(notes, recordings, draft, shownLabel, interim, job = NO_JOB) {
-  // a step label is in every draft: only this draft's recordings
+// The whole draft's chat, every step's notes in the order made. notes:
+// its stored notes, newest first (labNotes); recordings: this
+// session's, oldest first; draft: the entry id of the shown draft;
+// interim: the words being spoken, not final yet; job: the edit job's
+// reports by note id, whether one runs, and why no run reads the notes
+// ("" for no reason): the last one's error, or a note with no text,
+// which holds every run back. Each bubble carries the step label of
+// its note (`label`), for the dividers.
+export function chatItems(notes, recordings, draft, interim, job = NO_JOB) {
   recordings = recordings.filter((r) => r.draft === draft);
   const byEntry = new Map(recordings.filter((r) => r.entryId).map((r) => [r.entryId, r]));
   const items = [];
+  const add = (label, bubbles) => items.push(...bubbles.map((bubble) => ({ ...bubble, label })));
   for (const note of [...notes].reverse()) {
     const recording = byEntry.get(note.id);
-    if (recording?.whole) items.push(...bubblesOf(recording, note.datetime));
+    const label = note.label || "";
+    if (recording?.whole) add(label, bubblesOf(recording, note.datetime));
     else {
       // no pieces, or not all of them: the stored text is the note
-      items.push(noteBubble(note));
-      if (recording) items.push(...bubblesOf(recording, "").filter((entry) => entry.kind === "reply"));
+      add(label, [noteBubble(note)]);
+      if (recording) add(label, bubblesOf(recording, "").filter((entry) => entry.kind === "reply"));
     }
-    items.push(...afterNote(note, recording, job));
+    add(label, afterNote(note, recording, job));
   }
   const placed = new Set(notes.map((n) => n.id));
   for (const recording of recordings) {
     if (recording.entryId && placed.has(recording.entryId)) continue;
-    if (!recording.running && recording.label !== shownLabel) continue;
-    items.push(...bubblesOf(recording, recording.startedAt));
+    add(recording.label || "", bubblesOf(recording, recording.startedAt));
     // saved, not yet in the notes list: a run will read it
-    if (recording.entryId && !job.error) items.push({ kind: "thinking", text: "", time: "" });
+    if (recording.entryId && !job.error) add(recording.label || "", [{ kind: "thinking", text: "", time: "" }]);
   }
-  if (interim) items.push({ kind: "typing", text: interim, time: "" });
+  const running = recordings.find((r) => r.running);
+  if (interim) add(running ? running.label || "" : items[items.length - 1]?.label || "", [{ kind: "typing", text: interim, time: "" }]);
   return items;
+}
+
+// "2: Spin Coating" -> "at step 2 · Spin Coating"; a note made in the
+// full view has no step
+function dividerText(label) {
+  if (!label) return "in the full view";
+  const step = /^(\d+): (.*)$/.exec(label);
+  return step ? `at step ${step[1]} \u00b7 ${step[2]}` : "at " + label;
+}
+
+// The chat with a line wherever the step changes: the step on the
+// screen when the note was started, which is the step its words are
+// read for when they name none.
+export function stepDividers(items) {
+  const out = [];
+  let last = null;
+  for (const item of items) {
+    if (item.label !== last) out.push({ kind: "divider", text: dividerText(item.label), time: "" });
+    last = item.label;
+    out.push(item);
+  }
+  return out;
 }
 
 // The words of a stopped recording's live transcript that no piece

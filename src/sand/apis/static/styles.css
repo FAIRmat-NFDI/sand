@@ -2724,7 +2724,7 @@ body.lab-mode .section-record:has(.voice-recording) .record-status::after {
 }
 
 .lab-chat:empty::before {
-  content: "Nothing said at this step yet.";
+  content: "Nothing said yet.";
   margin: auto;
   color: #b3bac5;
   font-weight: 400;
@@ -2736,6 +2736,28 @@ body.lab-mode .section-record:has(.voice-recording) .record-status::after {
   padding: 10px 16px;
   border-radius: 18px;
   overflow-wrap: anywhere;
+}
+
+/* where the step changes: the step on the screen when the notes under
+   it were made */
+.lab-bubble-divider {
+  align-self: stretch;
+  max-width: none;
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+  padding: 4px 0 0;
+  font-size: 0.6em;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: #6f7885;
+}
+
+.lab-bubble-divider::before,
+.lab-bubble-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid #d5dae2;
 }
 
 /* yours, on the right */
